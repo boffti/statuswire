@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRightIcon, MaximizeIcon, MinimizeIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, MaximizeIcon, MinimizeIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/
 import { cn } from "@/lib/utils";
 
 const STORE_KEY = "statuswire:v1";
+const RAIL_KEY = "statuswire:rail";
 const REFRESH_MS = 2 * 60 * 1000;
 const DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -124,6 +125,13 @@ export default function Home() {
   const [clock, setClock] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Source | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [railOpen, setRailOpen] = useState(true);
+  useEffect(() => setRailOpen(localStorage.getItem(RAIL_KEY) !== "closed"), []);
+  const toggleRail = () =>
+    setRailOpen((o) => {
+      localStorage.setItem(RAIL_KEY, o ? "closed" : "open");
+      return !o;
+    });
 
   // The list lives in this browser only.
   useEffect(() => {
@@ -219,11 +227,16 @@ export default function Home() {
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Phones scroll normally.
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2">
-        <div className="flex items-center gap-2">
-          <Signal state="ok" className="size-2.5" />
-          <span className="text-[17px] font-medium tracking-tight">statuswire</span>
-        </div>
-        <div className="hidden h-5 w-px bg-border md:block" />
+        {/* On a wall the status line leads; the name only matters while setting it up. */}
+        {!fullscreen && (
+          <>
+            <div className="flex items-center gap-2">
+              <Signal state="ok" className="size-2.5" />
+              <span className="text-[17px] font-medium tracking-tight">statuswire</span>
+            </div>
+            <div className="hidden h-5 w-px bg-border md:block" />
+          </>
+        )}
         <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full">
           {ready && <Signal state={summaryState} live={summaryState !== "ok"} />}
           <h1 className="truncate text-[15px] font-medium">{summary}</h1>
@@ -236,6 +249,9 @@ export default function Home() {
           <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => refresh(sources)} disabled={loading}>
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} strokeWidth={1.5} />
           </Button>
+          <Button variant="ghost" size="icon" aria-label={railOpen ? "Hide resolved list" : "Show resolved list"} className="max-lg:hidden" onClick={toggleRail}>
+            {railOpen ? <PanelRightCloseIcon className="size-4" strokeWidth={1.5} /> : <PanelRightOpenIcon className="size-4" strokeWidth={1.5} />}
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -245,13 +261,15 @@ export default function Home() {
           >
             {fullscreen ? <MinimizeIcon className="size-4" strokeWidth={1.5} /> : <MaximizeIcon className="size-4" strokeWidth={1.5} />}
           </Button>
-          {saved && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} />}
+          {/* A wall display doesn't need editing controls; leave full screen to add services. */}
+          {saved && !fullscreen && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} />}
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
         {/* Tile wall: edge to edge, hairline seams */}
-        <main ref={grid.ref} className="min-h-0 flex-1 lg:min-w-0">
+        <main ref={grid.ref} className="min-h-0 flex-1">
           {saved && sources.length === 0 ? (
             <div className="grid h-full min-h-80 place-items-center p-8 text-center">
               <div>
@@ -268,16 +286,25 @@ export default function Home() {
               {Array.from({ length: grid.rows }, (_, r) => (
                 <div key={r} className="min-h-0 gap-px max-lg:contents lg:flex">
                   {tiles.slice(r * grid.cols, (r + 1) * grid.cols).map((s) => (
-                    <Tile key={s.id} source={s} result={results[s.id]} now={now} onOpen={() => setSelected(s)} />
+                    <Tile key={s.id} source={s} result={results[s.id]} tick={clock?.getTime() ?? now} onOpen={() => setSelected(s)} />
                   ))}
                 </div>
               ))}
             </div>
           )}
         </main>
+        {ready && sources.length > 0 && (
+          <section
+            className="shrink-0 border-t lg:h-[var(--tlh)]"
+            style={{ "--tlh": `clamp(150px, ${sources.length * 26 + 56}px, 36%)` } as React.CSSProperties}
+          >
+            <Timeline sources={sources} results={results} now={clock?.getTime() ?? now} onOpen={setSelected} />
+          </section>
+        )}
+        </div>
 
         {/* Rail: what already happened. Scrolls on its own; drifts back to the newest after a pause. */}
-        <aside className="flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l">
+        <aside className={cn("flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l", !railOpen && "lg:hidden")}>
           <div
             ref={rail.ref}
             onScroll={rail.onScroll}
@@ -315,7 +342,6 @@ export default function Home() {
               </ol>
             )}
           </div>
-          <Legend />
         </aside>
       </div>
 
@@ -366,35 +392,167 @@ function Strip({ items, now, className }: { items: Item[]; now: number; classNam
   );
 }
 
-function Legend() {
+// ---------- shared timeline: one lane per service, so outages that hit several at once line up ----------
+
+const TL_PAST = 7 * DAY_MS;
+const TL_FUTURE = 14 * 3_600_000; // a little room after "now" for planned maintenance
+const POINT_PAD = 15 * 60_000; // feeds with a single time per incident: treat it as ±15 min
+
+type Span = { id: string; from: number; to: number };
+
+// Stretches of time when two or more services had an incident at the same moment.
+function together(spans: Span[]) {
+  const edges = spans.flatMap((sp) => [{ t: sp.from, id: sp.id, d: 1 }, { t: sp.to, id: sp.id, d: -1 }]).sort((a, b) => a.t - b.t || a.d - b.d);
+  const live = new Map<string, number>();
+  const out: { from: number; to: number; ids: Set<string> }[] = [];
+  let cur: (typeof out)[number] | null = null;
+  for (const e of edges) {
+    live.set(e.id, (live.get(e.id) ?? 0) + e.d);
+    if (!live.get(e.id)) live.delete(e.id);
+    if (live.size > 1 && !cur) cur = { from: e.t, to: e.t, ids: new Set(live.keys()) };
+    else if (cur && live.size > 1) live.forEach((_, id) => cur!.ids.add(id));
+    else if (cur && live.size <= 1) {
+      cur.to = e.t;
+      out.push(cur);
+      cur = null;
+    }
+  }
+  return out;
+}
+
+function Timeline({
+  sources,
+  results,
+  now,
+  onOpen,
+}: {
+  sources: Source[];
+  results: Record<string, Result>;
+  now: number;
+  onOpen: (s: Source) => void;
+}) {
+  const from = now - TL_PAST;
+  const to = now + TL_FUTURE;
+  const pct = (t: number) => ((Math.min(Math.max(t, from), to) - from) / (to - from)) * 100;
+
+  const lanes = sources.map((s) => {
+    const items = (results[s.id]?.feed?.items ?? []).filter((i) => i.kind !== "notice");
+    const bars = items
+      .map((i) => {
+        const start = i.upcoming ? i.date.getTime() : i.start.getTime();
+        const end = i.upcoming ? start + 2 * 3_600_000 : (i.end?.getTime() ?? now);
+        const point = !i.upcoming && end - start < 60_000;
+        return { i, from: point ? start - POINT_PAD : start, to: point ? end + POINT_PAD : end };
+      })
+      .filter((b) => b.to >= from && b.from <= to);
+    return { s, bars, open: items.some((i) => i.state === "incident" && !i.upcoming) };
+  });
+
+  const bands = together(
+    lanes.flatMap(({ s, bars }) => bars.filter((b) => b.i.kind === "incident" && !b.i.upcoming).map((b) => ({ id: s.id, from: b.from, to: b.to }))),
+  ).filter((b) => b.to >= from);
+
+  const days: number[] = [];
+  for (let d = Math.ceil(from / DAY_MS) * DAY_MS; d < to; d += DAY_MS) days.push(d);
+
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 border-t px-5 py-3 text-[11px] text-muted-foreground">
-      <span className="w-full">Tiles show the last {DAYS} days, today on the right</span>
-      {[
-        ["bg-tick", "Quiet"],
-        ["bg-sig-down/35", "Incident"],
-        ["bg-sig-down", "Open"],
-        ["bg-sig-maint/45", "Maintenance"],
-        ["bg-tick-empty", "No data"],
-      ].map(([c, l]) => (
-        <span key={l} className="inline-flex items-center gap-1.5">
-          <span className={cn("h-2.5 w-1 rounded-[1px]", c)} />
-          {l}
-        </span>
-      ))}
+    <div className="flex h-full min-h-0 flex-col px-5 pt-3 pb-4 [--lw:clamp(88px,9vw,150px)]">
+      <div className="flex items-baseline gap-4 pb-2 text-[11px] text-muted-foreground">
+        <h2 className="text-xs text-secondary-foreground">Last 7 days, all services</h2>
+        <span className="ml-auto inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down/45" />Incident</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down" />Open</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-maint/50" />Maintenance</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-foreground/[0.08] ring-1 ring-sig-down/30" />Several at once</span>
+      </div>
+
+      <div className="relative grid min-h-0 flex-1 grid-cols-[var(--lw)_1fr]" style={{ gridTemplateRows: `16px repeat(${lanes.length}, minmax(14px, 1fr))` }}>
+        {/* plot overlay: day lines, shared-outage bands, now line */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 left-[var(--lw)]">
+          {days.map((d) => (
+            <div key={d} className="absolute inset-y-0 border-l border-border" style={{ left: `${pct(d)}%` }}>
+              {Math.abs(pct(d) - pct(now)) > 4 && <span className="absolute top-0 left-1.5 font-mono text-[10px] whitespace-nowrap text-muted-foreground">{utcDay(new Date(d))}</span>}
+            </div>
+          ))}
+          {bands.map((b) => (
+            <div
+              key={b.from}
+              title={`${b.ids.size} services at once`}
+              className="absolute top-4 bottom-0 rounded-sm bg-sig-down/[0.07] ring-1 ring-sig-down/25"
+              style={{ left: `${pct(b.from)}%`, width: `max(4px, ${pct(b.to) - pct(b.from)}%)` }}
+            />
+          ))}
+          <div className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: `${pct(now)}%` }}>
+            <span className="absolute top-0 left-1.5 font-mono text-[10px] text-foreground">now</span>
+          </div>
+        </div>
+
+        <div className="col-span-2" />
+        {lanes.map(({ s, bars, open }) => (
+          <div key={s.id} className="contents">
+            <button
+              type="button"
+              onClick={() => onOpen(s)}
+              className={cn("min-w-0 truncate pr-3 text-left text-[11px] xl:text-xs leading-none text-muted-foreground hover:text-foreground", open && "text-sig-down")}
+            >
+              {s.name}
+            </button>
+            <div className="relative min-h-0 border-t border-border/60">
+              {bars.map(({ i, from: f, to: t }) => (
+                <button
+                  key={i.link + i.date.getTime()}
+                  type="button"
+                  onClick={() => onOpen(s)}
+                  title={`${s.name}: ${i.title}\n${utcDay(i.start)} ${utcTime(i.start)}${i.end && i.end > i.start ? ` – ${utcTime(i.end)}` : ""}`}
+                  className={cn(
+                    "absolute top-[22%] bottom-[22%] rounded-[2px]",
+                    i.upcoming
+                      ? "border border-dashed border-sig-maint/70 bg-sig-maint/15"
+                      : i.kind === "maintenance"
+                        ? "bg-sig-maint/50"
+                        : i.state === "incident"
+                          ? "bg-sig-down"
+                          : "bg-sig-down/45",
+                  )}
+                  style={{ left: `${pct(f)}%`, width: `max(3px, ${pct(t) - pct(f)}%)` }}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 // ---------- tile ----------
-// Text and strip scale with the tile (container query units), so 4 services or 40 both fill the screen.
+// Text scales with the tile (container query units), so 4 services or 40 both fill the screen.
 
-function Tile({ source, result, now, onOpen }: { source: Source; result?: Result; now: number; onOpen: () => void }) {
+const STAGES = ["Investigating", "Identified", "Monitoring", "Resolved"];
+const stageOf = (phase: string) => (/identif/i.test(phase) ? 1 : /monitor|verif/i.test(phase) ? 2 : /resolv/i.test(phase) ? 3 : 0);
+
+function dur(ms: number) {
+  const m = Math.max(0, Math.round(ms / 60_000));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+// Typical time to resolve for this service, from its own feed. Needs real start/end times.
+function typical(items: Item[]) {
+  const d = items
+    .filter((i) => i.kind === "incident" && i.end && i.end.getTime() - i.start.getTime() > 60_000)
+    .map((i) => i.end!.getTime() - i.start.getTime())
+    .sort((a, b) => a - b);
+  return d.length >= 3 ? d[d.length >> 1] : undefined;
+}
+
+function Tile({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
   if (!result?.feed && !result?.error) {
     return (
       <div className="flex max-lg:min-h-36 min-w-0 flex-1 basis-0 flex-col justify-between gap-4 bg-background p-[clamp(12px,5cqmin,28px)] @container">
         <Skeleton className="h-4 w-1/3" />
-        <Skeleton className="h-[clamp(10px,12cqh,32px)] w-full" />
+        <Skeleton className="h-[clamp(16px,20cqh,48px)] w-1/2" />
       </div>
     );
   }
@@ -404,6 +562,9 @@ function Tile({ source, result, now, onOpen }: { source: Source; result?: Result
   const past = feed?.items.filter((i) => !i.upcoming) ?? [];
   const active = past.find((i) => i.state !== "ok");
   const lastIncident = past.find((i) => i.kind === "incident");
+  const planned = feed?.items
+    .filter((i) => i.upcoming && i.date.getTime() > tick)
+    .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
 
   return (
     <button
@@ -424,36 +585,88 @@ function Tile({ source, result, now, onOpen }: { source: Source; result?: Result
             <span className="size-2 rounded-full bg-muted-foreground/40" />
           )}
           <span className="truncate text-[clamp(15px,6.5cqw,34px)] font-medium leading-tight tracking-tight">{source.name}</span>
-          <span
-            className={cn(
-              "ml-auto shrink-0 font-mono text-[clamp(10px,2.8cqw,14px)] text-muted-foreground",
-              state === "incident" && "text-sig-down",
-              state === "maintenance" && "text-sig-maint",
-            )}
-          >
-            {state ? active?.phase || LABEL[state] : "No feed"}
-          </span>
+          {result.error && <span className="ml-auto shrink-0 font-mono text-[clamp(10px,2.8cqw,14px)] text-muted-foreground">No feed</span>}
         </div>
 
-        <div className="mt-[clamp(8px,4cqh,20px)] min-h-0 flex-1 overflow-hidden">
+        <div className="mt-auto min-h-0 pt-[clamp(8px,4cqh,20px)]">
           {result.error ? (
             <p className="text-[clamp(12px,3.2cqw,15px)] text-muted-foreground">Couldn’t read this feed</p>
           ) : active ? (
-            <>
-              <p className="tile-title line-clamp-2 text-[clamp(13px,4cqw,20px)] font-medium leading-snug">{active.title}</p>
-              <p className="tile-since mt-1 font-mono text-[clamp(10px,2.6cqw,13px)] text-muted-foreground tabular-nums">since {utcTime(active.date)}</p>
-              <p className="tile-update mt-2 line-clamp-3 text-[clamp(12px,3cqw,15px)] leading-relaxed text-secondary-foreground">{active.update}</p>
-            </>
+            <ActiveIncident item={active} tick={tick} usual={active.kind === "incident" ? typical(past) : undefined} />
           ) : (
-            <p className="text-[clamp(12px,3.2cqw,15px)] text-muted-foreground">
-              {lastIncident ? `Last incident ${ago(lastIncident.date, now)}` : "No incidents in this feed"}
-            </p>
+            <Quiet since={lastIncident ? (lastIncident.end ?? lastIncident.date).getTime() : undefined} tick={tick} planned={planned} />
           )}
         </div>
-
-        {feed && <Strip items={feed.items} now={now} className="mt-3 h-6 shrink-0 lg:h-[clamp(10px,11cqh,36px)]" />}
       </div>
     </button>
+  );
+}
+
+function ActiveIncident({ item, tick, usual }: { item: Item; tick: number; usual?: number }) {
+  const maint = item.kind === "maintenance";
+  const stage = Math.max(stageOf(item.phase), ...item.steps.map((s) => stageOf(s.phase)));
+  // When each stage was first reached, from the stamped updates.
+  const reached = STAGES.map((_, k) => (k === 0 ? item.start : item.steps.find((s) => stageOf(s.phase) === k)?.at));
+  const elapsed = tick - item.start.getTime();
+  const exact = item.steps.length > 0; // single-stamp feeds only know the latest update time
+
+  return (
+    <div className="flex flex-col gap-[clamp(6px,3cqh,16px)]">
+      <p className="tile-title line-clamp-2 text-[clamp(13px,4cqw,20px)] leading-snug font-medium">{item.title}</p>
+
+      <div className="flex items-end gap-3">
+        <span className={cn("font-mono text-[clamp(22px,11cqmin,64px)] leading-none font-medium tabular-nums", maint ? "text-sig-maint" : "text-sig-down")}>
+          {dur(elapsed)}
+          {!exact && "+"}
+        </span>
+        <span className="tile-since pb-[0.2em] text-[clamp(11px,2.6cqw,14px)] leading-tight text-muted-foreground">
+          {maint ? "in progress" : exact ? "and counting" : "since last update"}
+          {usual && (
+            <>
+              <br />
+              usually {dur(usual)}
+            </>
+          )}
+        </span>
+      </div>
+
+      {!maint && (
+        <ol className="tile-update grid grid-cols-4 gap-1">
+          {STAGES.slice(0, 4).map((name, k) => (
+            <li key={name} className="min-w-0">
+              <span className={cn("block h-[clamp(3px,1cqh,6px)] rounded-full", k < stage ? "bg-sig-down/50" : k === stage ? "bg-sig-down" : "bg-tick")} />
+              <span className={cn("mt-1 block truncate text-[clamp(9px,2.3cqw,12px)]", k === stage ? "text-foreground" : "text-muted-foreground")}>{name}</span>
+              {exact && reached[k] && k <= stage && (
+                <span className="block font-mono text-[clamp(9px,2.1cqw,11px)] text-muted-foreground tabular-nums">{utcTime(reached[k]!).replace(" UTC", "")}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function Quiet({ since, tick, planned }: { since?: number; tick: number; planned?: Item }) {
+  const q = since === undefined ? undefined : tick - since;
+  const [n, unit] = q === undefined ? [] : q < DAY_MS ? [Math.max(1, Math.floor(q / 3_600_000)), q < 2 * 3_600_000 ? "hour quiet" : "hours quiet"] : [Math.floor(q / DAY_MS), q < 2 * DAY_MS ? "day quiet" : "days quiet"];
+  return (
+    <div>
+      {n !== undefined ? (
+        <p className="flex items-baseline gap-[0.35em] leading-none">
+          <span className="text-[clamp(28px,16cqmin,104px)] font-medium tracking-tight tabular-nums">{n}</span>
+          <span className="text-[clamp(12px,3.4cqw,18px)] text-muted-foreground">{unit}</span>
+        </p>
+      ) : (
+        <p className="text-[clamp(12px,3.2cqw,15px)] text-muted-foreground">No incidents in this feed</p>
+      )}
+      {planned && (
+        <p className="tile-since mt-[clamp(6px,3cqh,14px)] flex items-center gap-2 text-[clamp(11px,2.8cqw,14px)] text-sig-maint">
+          <span className="size-1.5 rounded-full bg-sig-maint" />
+          Maintenance in {dur(planned.date.getTime() - tick)}
+        </p>
+      )}
+    </div>
   );
 }
 

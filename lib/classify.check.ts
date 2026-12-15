@@ -21,3 +21,20 @@ assert.deepEqual(
   { phase: "Identified", update: "We are aware of an issue." },
 );
 console.log("splitUpdate: all checks passed");
+
+import { steps, googleSpan } from "./parse.ts";
+const s = steps(
+  "Dec 13 , 21:00 UTC Resolved - Fine. Dec 13 , 19:47 UTC Update - Failed over. Dec 13 , 18:01 UTC Investigating - Looking.",
+  new Date("2026-12-13T21:05:00Z"),
+);
+assert.deepEqual(s.map((x) => [x.phase, x.at.toISOString()]), [
+  ["Investigating", "2026-12-13T18:01:00.000Z"],
+  ["Update", "2026-12-13T19:47:00.000Z"],
+  ["Resolved", "2026-12-13T21:00:00.000Z"],
+]);
+// December stamps on a January post belong to the previous year
+assert.equal(steps("Dec 31 , 23:50 UTC Investigating - x", new Date("2027-01-01T01:00:00Z"))[0].at.toISOString(), "2026-12-31T23:50:00.000Z");
+const g = googleSpan("Incident began at 2026-10-19 23:00 and ended at 2026-10-20 05:08 (all times are US/Pacific )")!;
+assert.equal(g.start.toISOString(), "2026-10-20T06:00:00.000Z"); // PDT, UTC-7
+assert.equal(g.end!.toISOString(), "2026-10-20T12:08:00.000Z");
+console.log("steps + googleSpan: all checks passed");

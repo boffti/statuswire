@@ -10,6 +10,9 @@ export type Item = {
   state: State; // is it still open?
   kind: Kind; // what sort of event it is, open or not
   upcoming: boolean;
+  start: Date; // when it began, as best the feed tells
+  end?: Date; // when it was resolved; undefined while open
+  steps: { at: Date; phase: string }[]; // every stamped update, oldest first (Statuspage only)
 };
 export type Feed = { title: string; items: Item[] };
 
@@ -51,6 +54,34 @@ export function splitUpdate(summary: string): { update: string; phase: string } 
   return { phase: "", update: summary };
 }
 
+// All of Statuspage's stamped updates. Stamps have no year, so take it from the item date
+// and step back a year when that lands in the future (a Dec incident posted in Jan).
+const STEP = new RegExp(`(${STAMP.source})\\s+([A-Za-z][A-Za-z ]{1,20}?)\\s+-\\s+`, "g");
+export function steps(summary: string, date: Date): { at: Date; phase: string }[] {
+  return [...summary.matchAll(STEP)]
+    .map((m) => {
+      let at = new Date(`${m[1].replace(/\s+,|,/g, "").replace(" UTC", "")} ${date.getUTCFullYear()} UTC`);
+      if (at.getTime() > date.getTime() + 86_400_000 * 31) at = new Date(at.setUTCFullYear(at.getUTCFullYear() - 1));
+      return { at, phase: m[2] };
+    })
+    .filter((x) => !isNaN(x.at.getTime()))
+    .reverse();
+}
+
+// Google Cloud: "Incident began at 2026-10-19 23:00 and ended at 2026-10-20 05:08 (all times are US/Pacific)".
+function pacific(local: string): Date {
+  const guess = new Date(`${local.replace(" ", "T")}:00Z`);
+  const off = new Intl.DateTimeFormat("en", { timeZone: "America/Los_Angeles", timeZoneName: "shortOffset" })
+    .formatToParts(guess)
+    .find((p) => p.type === "timeZoneName")?.value; // "GMT-7"
+  const h = Number(off?.replace("GMT", "") || 0);
+  return new Date(guess.getTime() - h * 3_600_000);
+}
+export function googleSpan(summary: string): { start: Date; end?: Date } | null {
+  const m = /began at (\d{4}-\d\d-\d\d \d\d:\d\d)(?: and ended at (\d{4}-\d\d-\d\d \d\d:\d\d))?/.exec(summary);
+  return m ? { start: pacific(m[1]), end: m[2] ? pacific(m[2]) : undefined } : null;
+}
+
 export function parseFeed(xml: string): Feed {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("Could not parse feed");
@@ -77,7 +108,14 @@ export function parseFeed(xml: string): Feed {
     let state: State = c === "scheduled" || upcoming ? "maintenance" : c;
     if (state !== "ok" && Date.now() - date.getTime() > STALE_MS) state = "ok";
     if (kind === "notice") state = "ok"; // announcements aren't outages
-    return { title, link, date, summary, update, phase, state, kind, upcoming };
+    const st = steps(summary, date);
+    const g = st.length ? null : googleSpan(summary);
+    // ponytail: feeds with one stamp (incident.io, Slack) give a point in time, not a span
+    // Maintenance is announced ("Scheduled") long before it starts; count from "In progress".
+    const begun = kind === "maintenance" ? st.find((x) => /in progress/i.test(x.phase)) : undefined;
+    const start = begun?.at ?? st[0]?.at ?? g?.start ?? date;
+    const end = state !== "ok" ? undefined : (st.at(-1)?.at ?? g?.end ?? date);
+    return { title, link, date, summary, update, phase, state, kind, upcoming, start, end, steps: st };
   });
   items.sort((a, b) => b.date.getTime() - a.date.getTime());
   return { title: text(doc.documentElement, "title"), items };
