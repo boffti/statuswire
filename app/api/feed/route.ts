@@ -1,93 +1,80 @@
-// Relay for status feeds whose servers don't allow browsers to read them (no CORS header).
-// Stateless: fetches on request, caches ~60s at the edge, stores nothing.
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+// Relay for status feeds whose servers don't let browsers read them (no CORS header), and for feeds a person pasted in.
+// Fetches on request, keeps a successful body for a minute, stores nothing else. The safety rules live in ./relay.ts,
+// the limits in ./limit.ts.
 import type { NextRequest } from "next/server";
+import { clientKey, Window } from "./limit.ts";
+import { RelayError, relayFetch, type Fetched } from "./relay.ts";
 
-const MAX_BYTES = 1_000_000;
-const MAX_REDIRECTS = 3;
+const MINUTE = 60_000;
+// A wall refreshes every two minutes and a catalogue of ~120 feeds goes through here, so a big wall plus a manual refresh
+// fits under the client limit. The host limit counts real upstream fetches only (cache hits don't reach the vendor).
+const perClient = new Window(240, MINUTE); // requests per client per minute
+const perHost = new Window(30, MINUTE); // upstream fetches per feed host per minute, redirect hops included
+const overall = new Window(600, MINUTE); // upstream fetches per minute in total: the backstop when client identity is weak
 
-// Block loopback, private, link-local and other internal ranges so this can't reach a private network.
-function isPrivate(ip: string): boolean {
-  if (ip.startsWith("::ffff:")) ip = ip.slice(7);
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split(".").map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19))
-    );
+// ponytail: in-process cache and request coalescing, per instance like the limits. The CDN's s-maxage does the same job
+// in front of us when there is one; this keeps a self-hosted copy from fetching the same feed once per viewer.
+const TTL = MINUTE;
+const MAX_CACHED_BYTES = 32_000_000;
+const cache = new Map<string, Fetched & { at: number }>();
+const inflight = new Map<string, Promise<Fetched>>();
+let cachedBytes = 0;
+
+function remember(key: string, got: Fetched) {
+  const old = cache.get(key);
+  if (old) cachedBytes -= old.body.length;
+  cache.delete(key);
+  cache.set(key, { ...got, at: Date.now() });
+  cachedBytes += got.body.length;
+  for (const [k, v] of cache) {
+    if (cachedBytes <= MAX_CACHED_BYTES) break;
+    cache.delete(k);
+    cachedBytes -= v.body.length;
   }
-  const v6 = ip.toLowerCase();
-  return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80");
 }
 
-async function assertPublic(url: URL) {
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Only http(s) URLs");
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const ips = isIP(host) ? [host] : (await lookup(host, { all: true })).map((r) => r.address);
-  if (!ips.length || ips.some(isPrivate)) throw new Error("Host not allowed");
-  // ponytail: DNS is checked, then fetch resolves again (rebinding window). Pin the IP with a custom dispatcher if this matters.
+function beforeHop(url: URL) {
+  const wait = overall.take("all") || perHost.take(url.hostname);
+  if (wait) throw new RelayError(429, `Too many requests to ${url.hostname} right now; try again in ${wait}s`, wait);
 }
 
-async function readCapped(res: Response): Promise<string> {
-  const reader = res.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel();
-      throw new Error("Feed too large");
-    }
-    chunks.push(value);
+async function read(raw: string): Promise<Fetched> {
+  const hit = cache.get(raw);
+  if (hit && Date.now() - hit.at < TTL) return hit;
+  let pending = inflight.get(raw);
+  if (!pending) {
+    pending = relayFetch(raw, { beforeHop })
+      .then((got) => (remember(raw, got), got))
+      .finally(() => inflight.delete(raw));
+    inflight.set(raw, pending);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return pending;
+}
+
+function refuse(err: RelayError) {
+  const headers: Record<string, string> = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  if (err.retryAfter) headers["retry-after"] = String(err.retryAfter);
+  return new Response(err.message, { status: err.status, headers });
 }
 
 export async function GET(request: NextRequest) {
+  const wait = perClient.take(clientKey(request.headers));
+  if (wait) return refuse(new RelayError(429, `Too many requests; try again in ${wait}s`, wait));
   const raw = request.nextUrl.searchParams.get("url");
-  if (!raw) return new Response("Missing ?url=", { status: 400 });
+  if (!raw) return refuse(new RelayError(400, "Missing ?url="));
 
   try {
-    let url = new URL(raw);
-    let res: Response | undefined;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      await assertPublic(url);
-      res = await fetch(url, {
-        redirect: "manual",
-        headers: { "user-agent": "statuswire/0.1 (+status feed reader)", accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.1" },
-        signal: AbortSignal.timeout(8000),
-      });
-      const next = res.headers.get("location");
-      if (res.status >= 300 && res.status < 400 && next) {
-        url = new URL(next, url);
-        continue;
-      }
-      break;
-    }
-    if (!res || !res.ok) return new Response(`Upstream returned ${res?.status ?? "no response"}`, { status: 502 });
-
-    const body = await readCapped(res);
-    // Only pass through things that look like feeds, so this isn't a general-purpose proxy.
-    // Feeds, and the JSON data files some status pages publish in place of one.
-    const json = /^\s*[{[]/.test(body) && /json|text\/plain/.test(res.headers.get("content-type") ?? "");
-    if (!json && !/<(rss|feed|rdf:RDF)[\s>]/i.test(body.slice(0, 2000))) {
-      return new Response("Not a feed or a status data file", { status: 422 });
-    }
+    const { body, json } = await read(raw);
     return new Response(body, {
       headers: {
         "content-type": json ? "application/json; charset=utf-8" : "application/xml; charset=utf-8",
         "cache-control": "public, s-maxage=60, stale-while-revalidate=120",
+        // Someone else's bytes served from our origin: never let a browser render them as a page.
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
       },
     });
   } catch (err) {
-    return new Response(err instanceof Error ? err.message : "Fetch failed", { status: 400 });
+    return refuse(err instanceof RelayError ? err : new RelayError(502, "Fetch failed"));
   }
 }
