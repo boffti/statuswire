@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { DEFAULT_IDS, type Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
-import { loadAll, loadOne, type Now, type Snapshot } from "~/lib/feed";
+import { loadOne, snapshot, type Now, type Snapshot } from "~/lib/feed";
+import { OpenNow } from "~/components/open-now";
 import { WallWindow } from "~/components/wall-window";
 
 const EDGE = "px-[clamp(20px,4vw,56px)]";
@@ -41,7 +42,7 @@ export function Live() {
 
   const refresh = useCallback(async () => {
     try {
-      const d = await loadAll();
+      const d = await snapshot();
       setData(d);
       setFailed(false);
       return d;
@@ -53,7 +54,7 @@ export function Live() {
   // First paint: the dashboard's default wall, plus the newest open incident anywhere, so the wall shows what one looks like.
   useEffect(() => {
     let alive = true;
-    loadAll().then((d) => {
+    snapshot().then((d) => {
       if (!alive) return;
       setData(d);
       const has = new Set(d.sources.map((s) => s.id));
@@ -130,6 +131,7 @@ export function Live() {
     for (const s of data?.sources ?? []) c[lookOf(now?.vendors[s.id])]++;
     return c;
   }, [data, now]);
+  const loadOpen = useCallback((id: string) => loadOne(byId.get(id) ?? { id, name: id, url: "", page: "", category: "" }, now?.vendors[id]), [byId, now]);
   const open = useMemo(
     () =>
       Object.entries(now?.vendors ?? {})
@@ -298,27 +300,9 @@ export function Live() {
               <h2 id="open-now" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em]">
                 Open right now
               </h2>
-              <p className="mt-3 max-w-[44ch] text-secondary-foreground">The newest incidents across every service. On your own wall you see only the services you chose.</p>
+              <p className="mt-3 max-w-[44ch] text-secondary-foreground">The newest incidents across every service, how far along each one is, and how long this vendor usually takes to fix one. On your own wall you see only the services you chose.</p>
             </div>
-            <ul className="border-t">
-              {open.map((o) => (
-                <li key={o.id + o.link}>
-                  <a
-                    href={safe(o.link) ?? "#"}
-                    target="_blank"
-                    rel="noopener"
-                    className="group grid grid-cols-[8px_minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-b py-3.5 text-[15px] sm:grid-cols-[8px_160px_minmax(0,1fr)_auto]"
-                  >
-                    <Signal state="incident" className="self-center" />
-                    <span>{o.name}</span>
-                    <span className="truncate text-secondary-foreground transition-colors duration-150 group-hover:text-foreground max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2">
-                      {o.title}
-                    </span>
-                    <span className="font-mono text-[13px] text-muted-foreground tabular-nums">{tick ? `${ago(o.at, tick)} ago` : ""}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
+            <OpenNow rows={open} tick={tick} load={loadOpen} />
           </div>
         </section>
       )}

@@ -26,6 +26,20 @@ export async function loadAll(): Promise<{ sources: Source[]; now: Snapshot }> {
   return { sources, now };
 }
 
+// One read shared by every section that only needs the snapshot. The feed answers are fresh for 30 seconds.
+let shared: { at: number; p: ReturnType<typeof loadAll> } | undefined;
+export function snapshot() {
+  if (!shared || Date.now() - shared.at > 30_000) shared = { at: Date.now(), p: loadAll() };
+  shared.p.catch(() => (shared = undefined));
+  return shared.p;
+}
+
+// One service's last 30 days, from the feed only.
+export async function loadHistory(id: string): Promise<Item[]> {
+  const hist = await get<{ incidents: Past[] }>(`vendors/${id}.json`);
+  return hist.incidents.map(toItem).sort((a, b) => b.date.getTime() - a.date.getTime());
+}
+
 const toItem = (e: Past): Item => {
   const said = e.updates?.findLast((u) => u.text)?.text ?? "";
   return {
@@ -49,11 +63,7 @@ const toItem = (e: Past): Item => {
 export async function loadOne(s: Source, now: Now | undefined): Promise<Result> {
   if (!now || now.unread) return { loading: false, error: now?.unread ?? "Not read" };
   try {
-    const [hist, health] = await Promise.all([
-      get<{ incidents: Past[] }>(`vendors/${s.id}.json`),
-      s.url ? loadHealth(s.url, s.health ? s.page : undefined) : Promise.resolve(null),
-    ]);
-    const items = hist.incidents.map(toItem).sort((a, b) => b.date.getTime() - a.date.getTime());
+    const [items, health] = await Promise.all([loadHistory(s.id), s.url ? loadHealth(s.url, s.health ? s.page : undefined) : Promise.resolve(null)]);
     return { loading: false, feed: { title: s.name, items }, health };
   } catch {
     return { loading: false, error: "The feed could not be read just now" };
