@@ -19,7 +19,7 @@ import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/
 import { cn } from "@/lib/utils";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict } from "@/lib/wall";
+import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots } from "@/lib/wall";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -157,9 +157,12 @@ export default function Home() {
   const press = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const on = (e: PointerEvent) => (press.current = { x: e.clientX, y: e.clientY });
+    const off = () => (press.current = null); // a key was used since: that press is no longer where the choice was made
     document.addEventListener("pointerdown", on, true);
-    return () => document.removeEventListener("pointerdown", on, true);
+    document.addEventListener("keydown", off, true);
+    return () => (document.removeEventListener("pointerdown", on, true), document.removeEventListener("keydown", off, true));
   }, []);
+  const wave = useRef<ViewTransition | null>(null);
   const setTheme = (t: string) => {
     const apply = () => {
       if (t === "system") localStorage.removeItem(THEME_KEY);
@@ -182,7 +185,8 @@ export default function Home() {
     // easing in and out, because a fast one is tiring too. The mask's solid part is the inner 60% of its radius, so it is sized to cover the far corner.
     const size = (2 * reach) / 0.6;
     root.classList.add("theme-wave");
-    const move = document.startViewTransition(apply);
+    const move = (wave.current = document.startViewTransition(apply));
+    // A second change before this one ends skips it; then there is nothing to animate.
     void move.ready.then(() =>
       root.animate(
         [
@@ -193,8 +197,8 @@ export default function Home() {
         // for a frame at the end and the old theme flashes through.
         { duration: WAVE_MS, easing: "cubic-bezier(0.45, 0, 0.25, 1)", fill: "both", pseudoElement: "::view-transition-new(root)" },
       ),
-    );
-    void move.finished.finally(() => root.classList.remove("theme-wave"));
+    ).catch(() => {});
+    void move.finished.finally(() => wave.current === move && root.classList.remove("theme-wave"));
   };
   useEffect(() => setRailOpen(localStorage.getItem(RAIL_KEY) !== "closed"), []);
   // "Since you last looked": while the wall is in view it stamps the time once a minute. Coming back after a
@@ -365,11 +369,12 @@ export default function Home() {
 
   const toggle = (id: string, on: boolean) => setSaved((s) => s && { ...s, ids: on ? [...s.ids, id] : s.ids.filter((x) => x !== id) });
   const remove = (s: Source) => {
-    setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] } });
+    setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) });
     setSelected(null);
   };
   // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
-  const place = (id: string, onto: string) => setSaved((x) => x && { ...x, order: moved(sources.map((s) => s.id), id, onto) });
+  // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
+  const place = (id: string, onto: string) => setSaved((x) => x && { ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) });
   const addCustom = (s: Source) => setSaved((x) => x && { ...x, custom: [...x.custom, s] });
 
   const away = useMemo(() => (since ? missed(all, since) : []), [all, since]);
@@ -392,8 +397,10 @@ export default function Home() {
   const keep = !saved ? calm.length : isWall() ? tilesThatFit(calm.length, area.w, area.h) : Math.min(calm.length, 6);
   const quiet = (s: Source) => (results[s.id]?.feed && currentState(results[s.id].feed!) === "ok" ? 1 : 0);
   const lastAt = (s: Source) => results[s.id]?.feed?.items.find((i) => i.kind === "incident")?.date.getTime() ?? 0;
-  // Once the person has arranged the wall, their order decides who keeps a full tile; anything not quiet still comes first.
-  const ordered = keep < calm.length ? calm.toSorted((a, b) => quiet(a) - quiet(b) || (saved?.order ? 0 : lastAt(b) - lastAt(a))) : calm;
+  // Until the person arranges a crowded wall, anything not quiet comes first, then the newest incident. Once they have,
+  // their order is exactly what is shown: a second sort here could undo a drop, leaving the page and React disagreeing
+  // about where each tile is (the drag library has already moved it).
+  const ordered = keep < calm.length && !saved?.order ? calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a)) : calm;
   const tiles = ordered.slice(0, keep);
   const chips = ordered.slice(keep);
   const grid = useFitGrid(tiles.length);
@@ -539,9 +546,8 @@ export default function Home() {
                   <DragDropProvider
                     onDragEnd={(e) => {
                       const from = e.operation.source;
-                      if (e.canceled || !isSortable(from) || from.initialIndex === from.index) return;
-                      const [a, b] = [tiles[from.initialIndex], tiles[from.index]];
-                      if (a && b) place(a.id, b.id);
+                      const onto = isSortable(from) && tiles[from.index];
+                      if (!e.canceled && onto && onto.id !== from.id) place(String(from.id), onto.id);
                     }}
                   >
                   {/* One container for every tile, so a tile can be dragged from one row to another without leaving its parent.
@@ -707,11 +713,12 @@ export default function Home() {
         onClose={() => setSelected(null)}
         onRemove={remove}
         // For keyboards and phones, and for chips, which cannot be dragged: step a service one place along the wall.
-        onMove={fullscreen || !selected ? undefined : (by) => {
-          const to = sources[sources.findIndex((s) => s.id === selected.id) + by];
+        // Steps among the tiles and chips as shown. A service with an open incident sits in its own card above, out of the order.
+        onMove={fullscreen || !selected || !ordered.includes(selected) ? undefined : (by) => {
+          const to = ordered[ordered.indexOf(selected) + by];
           if (to) place(selected.id, to.id);
         }}
-        place={selected ? [sources.findIndex((s) => s.id === selected.id), sources.length] : [0, 0]}
+        place={selected ? [ordered.indexOf(selected), ordered.length] : [0, 0]}
       />
     </div>
   );
@@ -1155,7 +1162,7 @@ function Tile({ source, result, tick, box, index, movable, onOpen }: { source: S
   const { ref, handleRef, isDragging } = useSortable({ id: source.id, index, disabled: !movable });
   if (!result?.feed && !result?.error) {
     return (
-      <div className="flex max-lg:min-h-36 min-w-0 flex-1 basis-0 flex-col justify-between gap-4 bg-background p-[clamp(12px,5cqmin,28px)] @container">
+      <div ref={movable ? ref : undefined} className={cn("flex max-lg:min-h-36 min-w-0 flex-1 basis-0 flex-col justify-between gap-4 bg-background p-[clamp(12px,5cqmin,28px)] @container", IN_GRID)}>
         <Skeleton className="h-4 w-1/3" />
         <Skeleton className="h-[clamp(16px,20cqh,48px)] w-1/2" />
       </div>
@@ -1186,7 +1193,7 @@ function Tile({ source, result, tick, box, index, movable, onOpen }: { source: S
 
   return (
     <button
-      ref={ref}
+      ref={movable ? ref : undefined}
       type="button"
       onClick={onOpen}
       className={cn(TILE, IN_GRID, state === "incident" && HOT, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
@@ -1197,6 +1204,7 @@ function Tile({ source, result, tick, box, index, movable, onOpen }: { source: S
         <span
           ref={handleRef}
           aria-hidden
+          tabIndex={-1} // or the drag library makes this hidden tab a keyboard stop
           onClick={(e) => e.stopPropagation()}
           className={cn(
             "absolute top-0 left-1/2 z-10 flex h-4 w-10 -translate-x-1/2 cursor-grab items-center justify-center rounded-b-md border border-t-0 bg-card text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground [@media(hover:none)]:opacity-70",
