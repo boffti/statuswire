@@ -48,10 +48,6 @@ export default function Page() {
             <p className="max-w-[24ch] text-[clamp(30px,3.8vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
               Tools that put status pages in one place charge $15 to $300 a month. statuswire has no paid tier.
             </p>
-            <p className="mt-6 max-w-[56ch] text-secondary-foreground">
-              There is nothing to sign up for. Your list of services is saved in your browser, and the wall, the reader and the feed service are public under
-              the MIT licence.
-            </p>
             <Button size="lg" className="mt-8" render={<a href="https://app.statuswire.foo" />}>
               Open the wall
             </Button>
@@ -63,8 +59,7 @@ export default function Page() {
           <div>
             <h2 className={H2}>Run your own</h2>
             <p className={LEDE}>
-              The wall is one container. Build it, run it, and it reads each vendor straight from the browser. It contacts no one else unless you set a feed
-              address.
+              One container, on your own machine.
             </p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Button variant="outline" render={<a href={`${GH}/blob/main/docs/docker.md`} />}>
@@ -82,8 +77,7 @@ export default function Page() {
           <div>
             <h2 className={H2}>Or just read the feed</h2>
             <p className={LEDE}>
-              One address returns the state of every service. No key, and any website may call it. This is the feed as it answers right now, and this page is
-              built on it.
+              Every service&rsquo;s state at one address. No key, open to any website.
             </p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Button variant="outline" render={<a href="https://github.com/boffti/statuswire-feeds" />}>
@@ -98,8 +92,7 @@ export default function Page() {
           <div>
             <h2 className={H2}>What it reads, stores and sends</h2>
             <p className={LEDE}>
-              This is every outside address the code names, read from the repo when this page was built. The full account of what is read, stored and sent is
-              one page.
+              No hidden traffic.
             </p>
             <Button variant="outline" className="mt-6" render={<a href={`${GH}/blob/main/TRUST.md`} />}>
               Read the trust page
@@ -110,9 +103,9 @@ export default function Page() {
             <dl className="mt-8 grid gap-x-10 gap-y-5 sm:grid-cols-2">
               {[
                 ["Read-only", "It never changes anything in a vendor account."],
-                ["Public pages only", "It reads what vendors already publish, and says so plainly when a page cannot be read."],
-                ["Stored in your browser", "Your list of services stays on your device. No account, no cookies."],
-                ["Nothing hidden", "A copy you run sends us nothing unless you point it at our feed."],
+                ["Public pages only", "Only what vendors already publish."],
+                ["Stored in your browser", "No account, no cookies."],
+                ["Self-hosted means yours", "Your copy sends us nothing unless you point it at our feed."],
               ].map(([k, v]) => (
                 <div key={k} className="text-[15px]">
                   <dt className="font-medium">{k}</dt>

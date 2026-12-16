@@ -152,8 +152,7 @@ export function Live() {
               or them?
             </h1>
             <p className="mt-6 max-w-[42ch] text-[clamp(17px,1.4vw,19px)] leading-relaxed text-secondary-foreground">
-              statuswire reads the status pages of {data ? data.sources.length : "hundreds of"} services and puts the ones you depend on side by side, so you know in a glance whether
-              the problem is yours.
+              The status pages of {data ? data.sources.length : "hundreds of"} services, side by side. Know in a glance whether the problem is yours.
             </p>
           </div>
 
@@ -166,7 +165,7 @@ export function Live() {
               }}
             >
               <label htmlFor="q" className="mb-2 block text-sm text-secondary-foreground">
-                Ask about a service you depend on
+                Which service is acting up?
               </label>
               <InputGroup className="h-12 rounded-xl text-base">
                 <InputGroupAddon>
@@ -205,7 +204,7 @@ export function Live() {
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-4">
           <p className="max-w-[60ch] text-sm text-muted-foreground">
-            This is the wall, live, drawn by the same code as the app. Hover a bar or a day for the vendor&rsquo;s own words; click a card to open their status page.
+            A live wall. Hover over a bar to see what the vendor said, or click a service to open its status page.
           </p>
           <div className="ml-auto flex gap-3">
             <Button size="lg" render={<a href="https://app.statuswire.foo" />}>
@@ -224,7 +223,7 @@ export function Live() {
             <h2 id="catalogue" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em] text-balance">
               Every service it reads, right now
             </h2>
-            <p className="mt-3 max-w-[44ch] text-secondary-foreground">One square per service, lit from the same feed. Click one to put it on the wall above.</p>
+            <p className="mt-3 max-w-[44ch] text-secondary-foreground">Click one to put it on the wall.</p>
             <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4">
               {(
                 [
@@ -300,7 +299,7 @@ export function Live() {
               <h2 id="open-now" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em]">
                 Open right now
               </h2>
-              <p className="mt-3 max-w-[44ch] text-secondary-foreground">The newest incidents across every service, how far along each one is, and how long this vendor usually takes to fix one. On your own wall you see only the services you chose.</p>
+              <p className="mt-3 max-w-[44ch] text-secondary-foreground">Across all {data ? data.sources.length : "of them"}. Your wall shows only yours.</p>
             </div>
             <OpenNow rows={open} tick={tick} load={loadOpen} />
           </div>
