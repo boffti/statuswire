@@ -35,6 +35,15 @@ assert.deepEqual(s.map((x) => [x.phase, x.at.toISOString()]), [
 ]);
 // December stamps on a January post belong to the previous year
 assert.equal(steps("Dec 31 , 23:50 UTC Investigating - x", new Date("2027-01-01T01:00:00Z"))[0].at.toISOString(), "2026-12-31T23:50:00.000Z");
+// Local-time stamps become real instants. Apify stamps in CET: 16:04 CET is 15:04 UTC.
+const cet = steps("Dec 9, 20:51 CET Resolved - done Dec 9, 16:04 CET Identified - x", new Date("2026-12-09T19:51:11Z"));
+assert.deepEqual(cet.map((x) => x.at.toISOString()), ["2026-12-09T15:04:00.000Z", "2026-12-09T19:51:00.000Z"]);
+// An abbreviation with two meanings is settled by the item's own date: here CST is China (+8), not US Central.
+const cst = steps("Mar 3, 18:30 CST Resolved - done Mar 3, 17:00 CST Investigating - x", new Date("2026-03-03T10:30:40Z"));
+assert.deepEqual(cst.map((x) => x.at.toISOString()), ["2026-03-03T09:00:00.000Z", "2026-03-03T10:30:00.000Z"]);
+// ...and when the date can't settle it, no times are claimed.
+assert.deepEqual(steps("Mar 3, 18:30 CST Resolved - done", new Date("2026-03-05T11:07:00Z")), []);
+
 const g = googleSpan("Incident began at 2026-10-19 23:00 and ended at 2026-10-20 05:08 (all times are US/Pacific )")!;
 assert.equal(g.start.toISOString(), "2026-10-20T06:00:00.000Z"); // PDT, UTC-7
 assert.equal(g.end!.toISOString(), "2026-10-20T12:08:00.000Z");
@@ -95,3 +104,22 @@ assert.equal(offPin(h, ["API"], "https://x.test/incidents/mnt2"), false); // ven
 assert.equal(offPin(h, ["API"], "https://x.test/incidents/unknown"), false);
 assert.equal(offPin(h, ["Renamed part"], "https://x.test/incidents/inc1"), false); // stale pins hide nothing
 console.log("pins: all checks passed");
+
+import { resolveTimes } from "./health.ts";
+const at = (h: number) => new Date(Date.UTC(2026, 0, 1) + h * 3_600_000).toISOString();
+assert.deepEqual(
+  resolveTimes({
+    incidents: [
+      { started_at: at(0), resolved_at: at(2) },
+      { created_at: at(0), resolved_at: at(5) }, // no started_at: fall back to created_at
+      { started_at: at(0), resolved_at: at(200) }, // the week-long outlier must not set the figure
+      { started_at: at(0) }, // still open
+      { started_at: at(3), resolved_at: at(3) }, // posted already resolved
+      { started_at: at(4), resolved_at: at(1) }, // back-dated
+    ],
+  }),
+  { usual: 5 * 3_600_000, n: 3 },
+);
+assert.equal(resolveTimes({ incidents: [{ started_at: at(0), resolved_at: at(2) }] }), undefined); // too few to call it usual
+assert.equal(resolveTimes({}), undefined);
+console.log("resolveTimes: all checks passed");

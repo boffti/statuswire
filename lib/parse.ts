@@ -41,10 +41,10 @@ export function stripHtml(html: string): string {
 
 // Statuspage stacks updates newest first: "Dec 13, 21:00 UTC Resolved - text Dec 13, 19:47 UTC Update - …".
 // incident.io starts with "Status: Identified …". Keep only the newest update.
-const STAMP = /[A-Z][a-z]{2} ?\d{1,2} ?, ?\d{1,2}:\d{2} UTC/;
+// Pages stamp in whatever zone their owner picked: "21:00 UTC", "20:51 CET", "10:26 PST".
+const STAMP = /[A-Z][a-z]{2} ?\d{1,2} ?, ?\d{1,2}:\d{2} [A-Z]{2,5}/;
 export function splitUpdate(summary: string): { update: string; phase: string } {
-  // Some pages stamp in local time ("10:26 PST"); fine for finding the newest update, not for doing maths on.
-  const anyZone = STAMP.source.replace("UTC", "[A-Z]{2,4}");
+  const anyZone = STAMP.source;
   const sp = new RegExp(`^${anyZone}\\s+([A-Za-z][A-Za-z ]{1,20}?)\\s+-\\s+`).exec(summary);
   if (sp) {
     const rest = summary.slice(sp[0].length);
@@ -56,18 +56,40 @@ export function splitUpdate(summary: string): { update: string; phase: string } 
   return { phase: "", update: summary };
 }
 
-// All of Statuspage's stamped updates. Stamps have no year, so take it from the item date
+// Hours ahead of UTC for abbreviations that mean one thing. CST (US or China) and IST (India, Ireland or Israel) are left out on purpose.
+const ZONES: Record<string, number> = {
+  UTC: 0, GMT: 0, WET: 0, BST: 1, CET: 1, WEST: 1, CEST: 2, EET: 2, EEST: 3, MSK: 3, JST: 9, KST: 9, AEST: 10, AEDT: 11, NZST: 12, NZDT: 13,
+  EDT: -4, EST: -5, CDT: -5, MDT: -6, MST: -7, PDT: -7, PST: -8, AKDT: -8, AKST: -9, HST: -10,
+};
+
+// How far a page's stamps run ahead of UTC, in ms. `newest` is the latest stamp read as if it were UTC.
+// Known abbreviation first. Otherwise use the feed itself: an item's date is its latest update with a real
+// offset, so the gap between the two, when it is a whole number of quarter hours, is the zone.
+export function zoneOffset(zone: string, newest: Date, date: Date): number | undefined {
+  if (zone in ZONES) return ZONES[zone] * 3_600_000;
+  const Q = 900_000;
+  const off = Math.round((newest.getTime() - date.getTime()) / Q) * Q;
+  const lag = date.getTime() - (newest.getTime() - off); // stamps drop the seconds, so the date trails by under a minute
+  return lag >= 0 && lag < 60_000 && Math.abs(off) <= 14 * 3_600_000 ? off : undefined;
+}
+
+// All of Statuspage's stamped updates, as real instants. Stamps have no year, so take it from the item date
 // and step back a year when that lands in the future (a Dec incident posted in Jan).
+// ponytail: one offset per item, so an incident that spans a clock change is an hour out on one side
 const STEP = new RegExp(`(${STAMP.source})\\s+([A-Za-z][A-Za-z ]{1,20}?)\\s+-\\s+`, "g");
 export function steps(summary: string, date: Date): { at: Date; phase: string }[] {
-  return [...summary.matchAll(STEP)]
+  const raw = [...summary.matchAll(STEP)]
     .map((m) => {
-      let at = new Date(`${m[1].replace(/\s+,|,/g, "").replace(" UTC", "")} ${date.getUTCFullYear()} UTC`);
+      const zone = / ([A-Z]{2,5})$/.exec(m[1])![1];
+      let at = new Date(`${m[1].replace(/\s+,|,/g, "").slice(0, -zone.length - 1)} ${date.getUTCFullYear()} UTC`);
       if (at.getTime() > date.getTime() + 86_400_000 * 31) at = new Date(at.setUTCFullYear(at.getUTCFullYear() - 1));
-      return { at, phase: m[2] };
+      return { at, phase: m[2], zone };
     })
-    .filter((x) => !isNaN(x.at.getTime()))
-    .reverse();
+    .filter((x) => !isNaN(x.at.getTime()));
+  if (!raw.length) return [];
+  const off = zoneOffset(raw[0].zone, raw[0].at, date);
+  if (off === undefined) return []; // a zone we can't place: claim no times rather than wrong ones
+  return raw.map((x) => ({ at: new Date(x.at.getTime() - off), phase: x.phase })).reverse();
 }
 
 // Google Cloud: "Incident began at 2026-10-19 23:00 and ended at 2026-10-20 05:08 (all times are US/Pacific)".

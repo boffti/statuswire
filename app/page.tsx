@@ -555,6 +555,18 @@ function RailRow({ source, item, meta }: { source: Source; item: Item; meta: str
 
 // ---------- 30-day strip ----------
 
+// The one hover treatment in the app: a styled card, never the browser's own tooltip.
+function Hint({ render, children, className }: { render: React.ReactElement; children: React.ReactNode; className?: string }) {
+  return (
+    <PreviewCard>
+      <PreviewCardTrigger delay={80} closeDelay={60} render={render} />
+      <PreviewCardPopup sideOffset={10} className={cn("w-auto max-w-80 flex-col gap-1.5 p-3 text-left text-xs text-pretty", className)}>
+        {children}
+      </PreviewCardPopup>
+    </PreviewCard>
+  );
+}
+
 type Day = { start: number; items: Item[]; covered: boolean };
 
 function buildDays(items: Item[], now: number): Day[] {
@@ -586,10 +598,30 @@ function Strip({ items, now, className }: { items: Item[]; now: number; classNam
             : maint
               ? "bg-sig-maint/45"
               : "bg-tick";
-        const label = `${utcDay(new Date(d.start))}: ${
-          !d.covered ? "feed doesn’t go back this far" : d.items.length ? d.items.map((i) => i.title).join(" · ") : "nothing reported"
-        }`;
-        return <span key={d.start} title={label} className={cn("min-w-[2px] flex-1 rounded-[2px]", tone)} />;
+        return (
+          <Hint key={d.start} className="w-72" render={<span className={cn("min-w-[2px] flex-1 rounded-[2px] transition-[filter] duration-150 hover:brightness-150", tone)} />}>
+            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">{utcDay(new Date(d.start))}</p>
+            {!d.covered ? (
+              <p className="text-secondary-foreground">The feed doesn’t go back this far</p>
+            ) : d.items.length === 0 ? (
+              <p className="text-secondary-foreground">Nothing reported</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {d.items.slice(0, 4).map((i) => {
+                  const span = i.end ? i.end.getTime() - i.start.getTime() : 0;
+                  return (
+                    <li key={i.link + i.date.getTime()} className="flex items-baseline gap-2">
+                      <span className={cn("size-1.5 shrink-0 translate-y-[-1px] rounded-full", i.kind === "maintenance" ? "bg-sig-maint" : i.kind === "notice" ? "bg-muted-foreground/50" : "bg-sig-down")} />
+                      <span className="line-clamp-2 text-[13px] leading-snug">{i.title}</span>
+                      {span > 60_000 && <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">{dur(span)}</span>}
+                    </li>
+                  );
+                })}
+                {d.items.length > 4 && <li className="text-muted-foreground">and {d.items.length - 4} more</li>}
+              </ul>
+            )}
+          </Hint>
+        );
       })}
     </div>
   );
@@ -750,12 +782,21 @@ function AllLane({ sources, results, now, onOpen }: { sources: Source[]; results
         <div className="absolute inset-x-0 top-4 bottom-0">
           <span className="absolute inset-x-0 top-1/2 h-px bg-tick" />
           {bands.map((b) => (
-            <div
+            <Hint
               key={b.from}
-              title={`${b.ids.size} services at once`}
-              className="absolute -inset-y-0.5 rounded-sm bg-foreground/[0.05] ring-1 ring-sig-down/40"
-              style={{ left: `${tlPct(b.from, now)}%`, width: `max(5px, ${tlPct(b.to, now) - tlPct(b.from, now)}%)` }}
-            />
+              render={
+                <div
+                  className="absolute -inset-y-0.5 rounded-sm bg-foreground/[0.05] ring-1 ring-sig-down/40"
+                  style={{ left: `${tlPct(b.from, now)}%`, width: `max(5px, ${tlPct(b.to, now) - tlPct(b.from, now)}%)` }}
+                />
+              }
+            >
+              <p className="text-[13px] font-medium">{b.ids.size} services had incidents at the same time</p>
+              <p className="text-secondary-foreground">{sources.filter((x) => b.ids.has(x.id)).map((x) => x.name).join(", ")}</p>
+              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {utcDay(new Date(b.from))} {utcTime(new Date(b.from))} to {utcTime(new Date(b.to))}
+              </p>
+            </Hint>
           ))}
           {bars.map((b) => (
             <BarCard
@@ -810,14 +851,14 @@ function typical(items: Item[]) {
 }
 
 // What a service's own feed says about its recent record.
-function record(past: Item[], tick: number) {
+function record(past: Item[], tick: number, known?: number) {
   const inc = past.filter((i) => i.kind === "incident");
   // ponytail: feeds hold their last ~25-60 events, so a busy feed covers fewer than 30 days; count over what it covers
   const oldest = past.length ? Math.min(...past.map((i) => i.date.getTime())) : tick;
   const days = Math.min(30, Math.max(1, Math.ceil((tick - oldest) / DAY_MS)));
   const last = inc.find((i) => i.state === "ok");
   const took = last?.end ? last.end.getTime() - last.start.getTime() : 0;
-  return { last, took: took > 60_000 ? took : undefined, days, count: inc.filter((i) => tick - i.start.getTime() < days * DAY_MS).length, usual: typical(past) };
+  return { last, took: took > 60_000 ? took : undefined, days, count: inc.filter((i) => tick - i.start.getTime() < days * DAY_MS).length, usual: known ?? typical(past) };
 }
 
 const PART: Record<PartStatus, string> = {
@@ -837,11 +878,23 @@ function Parts({ health, rows, cols }: { health: Health; rows: number; cols: num
   return (
     <ul className="grid gap-x-4 text-xs leading-5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {shown.map((p) => (
-        <li key={p.name} title={`${p.name}: ${p.status === "ok" ? "normal" : p.status}`} className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
-          <span className={cn("truncate", p.status === "ok" ? "text-muted-foreground" : "text-foreground")}>{p.name}</span>
-          {!!p.hit && <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{p.hit}/{p.of}</span>}
-        </li>
+        <Hint
+          key={p.name}
+          render={
+            <li className="flex min-w-0 items-center gap-1.5">
+              <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
+              <span className={cn("truncate", p.status === "ok" ? "text-muted-foreground" : "text-foreground")}>{p.name}</span>
+              {!!p.hit && <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{p.hit}/{p.of}</span>}
+            </li>
+          }
+        >
+          <p className="text-[13px] font-medium">{p.name}</p>
+          <p className="flex items-center gap-1.5 text-secondary-foreground">
+            <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
+            {p.status === "ok" ? "Normal" : p.status[0].toUpperCase() + p.status.slice(1)}
+            {!!p.of && ` · ${p.hit} of ${p.of} affected`}
+          </p>
+        </Hint>
       ))}
       {sorted.length > shown.length && <li className="text-muted-foreground">+{sorted.length - shown.length} more</li>}
     </ul>
@@ -881,7 +934,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
   const past = feed?.items.filter((i) => !i.upcoming) ?? [];
   const active = past.find((i) => i.state === "incident");
   const maintNow = past.filter((i) => i.state === "maintenance");
-  const rec = record(past, tick);
+  const rec = record(past, tick, result?.health?.resolve?.usual);
   const planned = feed?.items
     .filter((i) => i.upcoming && i.date.getTime() > tick)
     .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
@@ -992,17 +1045,29 @@ function Chip({ source, result, tick, onOpen }: { source: Source; result?: Resul
   const q = last ? tick - (last.end ?? last.date).getTime() : undefined;
   const note = result?.error ? "no feed" : state === "maintenance" ? "maintenance" : q === undefined ? "" : q < DAY_MS ? `${Math.max(1, Math.floor(q / 3_600_000))}h` : `${Math.floor(q / DAY_MS)}d`;
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title={q !== undefined && state === "ok" ? `${source.name}: quiet for ${dur(q)}` : source.name}
-      className="flex h-9 min-w-0 items-center gap-2 border-r border-b bg-background px-3 text-left text-[13px] transition-colors duration-150 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    <Hint
+      render={
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex h-9 min-w-0 items-center gap-2 border-r border-b bg-background px-3 text-left text-[13px] transition-colors duration-150 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
-      {state ? <Signal state={state} /> : <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
-      <Logo source={source} small />
-      <span className="truncate">{source.name}</span>
-      <span className={cn("ml-auto shrink-0 font-mono text-[11px] tabular-nums", state === "maintenance" ? "text-sig-maint" : "text-muted-foreground")}>{note}</span>
-    </button>
+          {state ? <Signal state={state} /> : <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
+          <Logo source={source} small />
+          <span className="truncate">{source.name}</span>
+          <span className={cn("ml-auto shrink-0 font-mono text-[11px] tabular-nums", state === "maintenance" ? "text-sig-maint" : "text-muted-foreground")}>{note}</span>
+        </button>
+      }
+    >
+      <p className="flex items-center gap-2 text-[13px] font-medium">
+        <Logo source={source} small />
+        {source.name}
+      </p>
+      <p className="text-secondary-foreground">
+        {result?.error ? "The feed could not be read" : state === "maintenance" ? "Planned maintenance under way" : state === "incident" ? "Open incident" : q !== undefined ? `Quiet for ${dur(q)}` : state ? "No incidents on record" : "Loading"}
+      </p>
+      {last && <p className="line-clamp-2 text-muted-foreground">Last incident: {last.title}</p>}
+    </Hint>
   );
 }
 
@@ -1055,7 +1120,7 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
                 ))}
               </ul>
             )}
-            <Clock item={item} tick={tick} usual={typical(past)} />
+            <Clock item={item} tick={tick} usual={result?.health?.resolve?.usual ?? typical(past)} />
             <Stages item={item} />
           </div>
         </div>
@@ -1147,7 +1212,7 @@ function DetailDialog({
   const active = past.filter((i) => i.state === "incident");
   const maintNow = past.filter((i) => i.state === "maintenance");
   const hidden = feed?.items.filter((i) => (i.state !== "ok" || i.upcoming) && offPin(health, pins, i.link)).length ?? 0;
-  const rec = record(past, now);
+  const rec = record(past, now, health?.resolve?.usual);
   const lastEnd = rec.last && (rec.last.end ?? rec.last.date).getTime();
   const panel = "rail min-h-0 flex-1 space-y-6 overflow-y-auto p-5";
   const heading = "mb-2 text-xs text-muted-foreground";
@@ -1162,7 +1227,7 @@ function DetailDialog({
     ? [
         [active.length ? "Open for" : "Quiet for", active.length ? dur(now - active[active.length - 1].start.getTime()) : lastEnd ? dur(now - lastEnd) : "No incidents on record"],
         [`Incidents, last ${rec.days} ${rec.days === 1 ? "day" : "days"}`, String(rec.count)],
-        ["Usually resolved in", rec.usual ? dur(rec.usual) : "Not enough history"],
+        ["Usually resolved in", rec.usual ? `${dur(rec.usual)}${health?.resolve ? ` · median of ${health.resolve.n}` : ""}` : "Not enough history"],
       ]
     : [];
 
