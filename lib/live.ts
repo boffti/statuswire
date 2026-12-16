@@ -2,8 +2,9 @@
 // then each service's own page fills in the history, and it stands in for a page this browser could not read.
 import { currentState, type Feed, type Item, type Kind, type State } from "./parse.ts";
 
-// Where the snapshot lives. Self-hosting the reader: set NEXT_PUBLIC_FEEDS_URL to yours, or to "" to do without one.
-export const LIVE = process.env.NEXT_PUBLIC_FEEDS_URL ?? "https://feeds.statuswire.foo";
+// Where the snapshot lives. Off unless NEXT_PUBLIC_FEEDS_URL is set at build time: a build that sets nothing
+// contacts nobody but the vendors on the wall.
+export const LIVE = process.env.NEXT_PUBLIC_FEEDS_URL ?? "";
 const FRESH_MS = 5 * 60_000; // the reader writes every minute; older than this and it has stopped, so it is not used
 
 type Event = { title: string; link: string; kind: Kind; phase: string; at: string };

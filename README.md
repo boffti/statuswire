@@ -103,7 +103,7 @@ pnpm start
 
 ### Settings
 
-`NEXT_PUBLIC_FEEDS_URL` is the address of the feed service the wall paints from first. It defaults to `https://feeds.statuswire.foo`. Set it to your own feed service, or to an empty value to read every vendor from the browser only. It is read at build time.
+`NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time.
 
 ## How it works
 
