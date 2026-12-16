@@ -4,7 +4,7 @@
 import { ADAPTERS, type Via } from "./adapters.ts";
 import { currentState, type Item, type Kind, type State } from "./parse.ts";
 
-export type Vendor = { id: string; url: string; via?: Via }; // `via` picks the adapter; a feed unless it says otherwise
+export type Vendor = { id: string; url: string; page?: string; via?: Via }; // `via` picks the adapter; a feed unless it says otherwise
 export type Event = { title: string; link: string; kind: Kind; phase: string; at: string };
 // What is known about one vendor. `unread` is why the last read failed; the rest is then the last good read.
 export type Row = {
@@ -81,7 +81,7 @@ async function check(env: Env, v: Vendor, row?: Row): Promise<{ row: Row; items?
     if (res.status === 304) return;
     if (!res.ok) throw new Error(`The status page answered ${res.status}`);
     // ponytail: no size cap while reading; the catalogue is ours. Cap the stream before reading feeds people paste in.
-    const items = adapter.read(await res.text());
+    const items = adapter.read(await res.text(), v.page);
     const next: Row = { ...rowFrom(v.id, items), etag: res.headers.get("etag") ?? undefined, modified: res.headers.get("last-modified") ?? undefined };
     return JSON.stringify(next) === JSON.stringify(row) ? undefined : { row: next, items };
   } catch (e) {
