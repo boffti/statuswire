@@ -16,6 +16,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/
 import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
+import { loadSeeds } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
@@ -35,7 +36,8 @@ const DAY_MS = 86_400_000;
 // `pins`: per service, the parts this person depends on. The wall ignores the rest of that service.
 // `order`: the person's own arrangement of the wall, as service ids. Absent until they move something.
 type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]>; order?: string[] };
-type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean };
+// `partial`: the feed holds only what the hosted reader publishes (what is open, what is planned, the last incident), not the history.
+type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean; partial?: boolean };
 
 // ---------- formatting ----------
 
@@ -276,6 +278,9 @@ export default function Home() {
 
   const refresh = useCallback(async (list: Source[]) => {
     setResults((r) => Object.fromEntries(list.map((s) => [s.id, { ...r[s.id], loading: true }])));
+    // One request paints every service that has nothing to show yet; each service's own page then replaces it.
+    const live = loadSeeds();
+    live.then((m) => setResults((r) => ({ ...r, ...Object.fromEntries(list.filter((s) => m[s.id] && r[s.id]?.loading && !r[s.id].feed).map((s) => [s.id, { feed: m[s.id], partial: true, loading: true }])) })));
     await Promise.all(
       list.map(async (s) => {
         try {
@@ -283,7 +288,11 @@ export default function Home() {
           const [feed, health] = await Promise.all([loadFeed(s.url, s.relay, feedReader(s.via, s.page)), loadHealth(s.url, s.health ? s.page : undefined)]);
           setResults((r) => ({ ...r, [s.id]: { feed, health, loading: false } }));
         } catch (e) {
-          setResults((r) => ({ ...r, [s.id]: { error: e instanceof Error ? e.message : "Failed", loading: false } }));
+          // This browser could not read the page. If the hosted reader just did, show its reading; otherwise say so.
+          // ponytail: the reader may link an incident differently, so a service that drops to this mid-incident can
+          // notify twice. Key notifications by the reader's ids once the wall reads history from it too.
+          const seed = (await live)[s.id];
+          setResults((r) => ({ ...r, [s.id]: seed ? { feed: seed, partial: true, loading: false } : { error: e instanceof Error ? e.message : "Failed", loading: false } }));
         }
       }),
     );
@@ -1260,7 +1269,8 @@ function Tile({ source, result, tick, box, index, movable, onOpen }: { source: S
             <Quiet since={rec.last ? (rec.last.end ?? rec.last.date).getTime() : undefined} tick={tick} />
           )}
 
-          {showFacts && rec.last && (
+          {result.partial && !result.loading && <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] text-[clamp(11px,2.8cqw,13px)] text-muted-foreground">Live state only. Its history could not be read from here</p>}
+          {showFacts && rec.last && !result.partial && (
             <dl className="mt-[clamp(8px,3cqh,14px)] space-y-0.5 text-[clamp(11px,2.9cqw,13px)] leading-snug">
               <div className="flex items-baseline justify-between gap-3">
                 <dt className="truncate text-secondary-foreground">{rec.last.title}</dt>
@@ -1290,7 +1300,7 @@ function Tile({ source, result, tick, box, index, movable, onOpen }: { source: S
               Maintenance in {dur(planned.date.getTime() - tick)}
             </p>
           )}
-          {showLane && feed && <Lane source={source} items={feed.items} now={tick} className="mt-[clamp(8px,3.5cqh,16px)]" />}
+          {showLane && feed && !(result.partial && !result.loading) && <Lane source={source} items={feed.items} now={tick} className="mt-[clamp(8px,3.5cqh,16px)]" />}
         </div>
       </div>
     </button>

@@ -331,6 +331,8 @@ import { googleItems, herokuItems, ohdearItems, posthogItems, slackItems } from 
 }
 
 import { inOrder, moved } from "./wall.ts";
+import { seeds, type Snapshot } from "./live.ts";
+import { currentState as stateOf } from "./parse.ts";
 {
   const wall = ["a", "b", "c", "d"].map((id) => ({ id }));
   assert.deepEqual(inOrder(wall).map((x) => x.id), ["a", "b", "c", "d"]); // no order yet: as it comes
@@ -349,4 +351,29 @@ import { inOrder, moved } from "./wall.ts";
   assert.deepEqual(fullFirst(["a", "b", "c"], 3, busy), ["a", "b", "c"]); // everything fits: untouched
   assert.deepEqual(fullFirst(["s", "t", "a"], 1, (x) => (x === "a" ? 1 : 0)), ["s", "t", "a"]); // more busy than tiles: first come
   console.log("order: all checks passed");
+
+  // The hosted reader's snapshot, as the wall's first paint.
+  const at = "2026-12-16T12:00:00.000Z";
+  const t = new Date(at).getTime();
+  const ev = (title: string, kind: "incident" | "maintenance") => ({ title, link: `https://x.test/${title}`, kind, phase: "", at });
+  const snap: Snapshot = {
+    v: 1,
+    at,
+    vendors: {
+      calm: { state: "ok", last: ev("old", "incident"), planned: [ev("soon", "maintenance")] },
+      hot: { state: "incident", open: [ev("work", "maintenance"), ev("down", "incident")] },
+      work: { state: "maintenance", open: [ev("work", "maintenance")] },
+      blind: { state: "ok", unread: "The status page answered 429" },
+      notice: { state: "incident", open: [ev("filed as work", "maintenance")] }, // the reader's verdict wins over the kind
+      odd: { state: "incident" }, // says incident, lists none: left out, never painted green
+    },
+  };
+  const seeded = seeds(snap, t + 60_000);
+  for (const id of ["calm", "hot", "work", "notice"]) assert.equal(stateOf(seeded[id]), snap.vendors[id].state, id);
+  assert.equal(seeded.odd, undefined);
+  assert.equal(seeded.blind, undefined); // the reader could not read it: never painted green
+  assert.ok(seeded.calm.items[0].upcoming && seeded.calm.items[1].end); // planned work is not "now"; the last incident is closed
+  assert.deepEqual(seeds(snap, t + 6 * 60_000), {}); // the reader has stopped: a stale snapshot paints nothing
+  assert.deepEqual(seeds({ ...snap, v: 2 }, t), {}); // a shape this wall does not know
+  console.log("live: all checks passed");
 }
