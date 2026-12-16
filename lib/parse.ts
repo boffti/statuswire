@@ -106,18 +106,15 @@ export function googleSpan(summary: string): { start: Date; end?: Date } | null 
   return m ? { start: pacific(m[1]), end: m[2] ? pacific(m[2]) : undefined } : null;
 }
 
-export function parseFeed(xml: string): Feed {
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (doc.querySelector("parsererror")) throw new Error("Could not parse feed");
-  const text = (el: Element | null, sel: string) => el?.querySelector(sel)?.textContent?.trim() ?? "";
-  const isAtom = !!doc.querySelector("feed > entry, feed");
-  const nodes = Array.from(doc.querySelectorAll(isAtom ? "entry" : "item"));
+// One feed entry before it is read: text fields only, the body already plain text.
+type Raw = { title: string; link: string; date: string; body: string };
 
-  const items = nodes.slice(0, 60).map((n): Item => {
-    const title = text(n, "title");
-    const summary = stripHtml(text(n, isAtom ? "summary, content" : "description")).slice(0, 2000);
-    const link = isAtom ? (n.querySelector("link")?.getAttribute("href") ?? "") : text(n, "link");
-    const date = new Date(text(n, isAtom ? "updated, published" : "pubDate") || 0);
+function build(title: string, raw: Raw[]): Feed {
+  const items = raw.slice(0, 60).map((r): Item => {
+    const title = r.title;
+    const summary = r.body.slice(0, 2000);
+    const link = r.link;
+    const date = new Date(r.date || 0);
     const c = classify(title, summary);
     const { update, phase } = splitUpdate(summary);
     // Statuspage uses "In progress" and "Completed" only for maintenance windows.
@@ -142,7 +139,62 @@ export function parseFeed(xml: string): Feed {
     return { title, link, date, summary, update, phase, state, kind, upcoming, start, end, steps: st };
   });
   items.sort((a, b) => b.date.getTime() - a.date.getTime());
-  return { title: text(doc.documentElement, "title"), items };
+  return { title, items };
+}
+
+// In a browser: the platform's own XML parser.
+export function parseFeed(xml: string): Feed {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.querySelector("parsererror")) throw new Error("Could not parse feed");
+  const text = (el: Element | null, sel: string) => el?.querySelector(sel)?.textContent?.trim() ?? "";
+  const isAtom = !!doc.querySelector("feed > entry, feed");
+  const nodes = Array.from(doc.querySelectorAll(isAtom ? "entry" : "item")).slice(0, 60);
+  return build(
+    text(doc.documentElement, "title"),
+    nodes.map((n) => ({
+      title: text(n, "title"),
+      body: stripHtml(text(n, isAtom ? "summary, content" : "description")),
+      link: isAtom ? (n.querySelector("link")?.getAttribute("href") ?? "") : text(n, "link"),
+      date: text(n, isAtom ? "updated, published" : "pubDate"),
+    })),
+  );
+}
+
+// Anywhere else (the reader runs in a worker or in Node, where there is no DOMParser).
+// ponytail: pattern matching, not a real XML parser. Enough for RSS and Atom as status pages write them;
+// swap in a parser library if a vendor's feed needs namespaces or nesting this can't see.
+const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s: string) =>
+  s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] !== "#") return ENT[e.toLowerCase()] ?? m;
+    const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+    return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+  });
+const plain = (html: string) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+function inner(block: string, names: string[]): string {
+  for (const n of names) {
+    const m = new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)</${n}>`, "i").exec(block);
+    if (!m) continue;
+    const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(m[1]);
+    return (cdata ? cdata[1] : decode(m[1])).trim();
+  }
+  return "";
+}
+export function readFeed(xml: string): Feed {
+  const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
+  if (!isAtom && !/<(rss|rdf:RDF)[\s>]/i.test(xml)) throw new Error("Not a feed"); // an error page served with 200
+  const blocks = xml.match(isAtom ? /<entry[\s>][\s\S]*?<\/entry>/gi : /<item[\s>][\s\S]*?<\/item>/gi) ?? [];
+  const first: string | undefined = blocks[0];
+  const head = first ? xml.slice(0, xml.indexOf(first)) : xml;
+  return build(
+    plain(inner(head, ["title"])),
+    blocks.slice(0, 60).map((b) => ({
+      title: plain(inner(b, ["title"])),
+      body: plain(inner(b, isAtom ? ["summary", "content"] : ["description"])),
+      link: isAtom ? decode(/<link\b[^>]*\bhref="([^"]*)"/i.exec(b)?.[1] ?? "") : inner(b, ["link"]),
+      date: inner(b, isAtom ? ["updated", "published"] : ["pubDate", "dc:date"]),
+    })),
+  );
 }
 
 // Worst current state across a feed's recent items.
@@ -155,12 +207,12 @@ export function currentState(feed: Feed): State {
 
 // Read directly when the status page allows it (CORS); otherwise go through our relay.
 const needsRelay = new Set<string>();
-export async function loadFeed(url: string, relay = false): Promise<Feed> {
+export async function loadFeed(url: string, relay = false, read: (body: string) => Feed = parseFeed): Promise<Feed> {
   // The catalogue already knows which pages refuse browsers, so those skip the doomed direct attempt.
   if (!relay && !needsRelay.has(url)) {
     try {
       const res = await fetch(url, { cache: "no-store" });
-      if (res.ok) return parseFeed(await res.text());
+      if (res.ok) return read(await res.text());
     } catch {
       // blocked by CORS or network: fall through to the relay
     }
@@ -168,5 +220,5 @@ export async function loadFeed(url: string, relay = false): Promise<Feed> {
   }
   const res = await fetch(`/api/feed?url=${encodeURIComponent(url)}`);
   if (!res.ok) throw new Error((await res.text()) || `Relay returned ${res.status}`);
-  return parseFeed(await res.text());
+  return read(await res.text());
 }

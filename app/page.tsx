@@ -14,6 +14,7 @@ import { DEFAULT_IDS, POPULAR, type Source } from "@/lib/feeds";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } from "@/lib/health";
+import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
 import { incidentChanges, tilesThatFit, verdict } from "@/lib/wall";
@@ -204,7 +205,7 @@ export default function Home() {
       list.map(async (s) => {
         try {
           // The feed says what happened; the component summary (where a page publishes one) says which parts are affected now.
-          const [feed, health] = await Promise.all([loadFeed(s.url, s.relay), loadHealth(s.url, s.health ? s.page : undefined)]);
+          const [feed, health] = await Promise.all([loadFeed(s.url, s.relay, feedReader(s.via)), loadHealth(s.url, s.health ? s.page : undefined)]);
           setResults((r) => ({ ...r, [s.id]: { feed, health, loading: false } }));
         } catch (e) {
           setResults((r) => ({ ...r, [s.id]: { error: e instanceof Error ? e.message : "Failed", loading: false } }));

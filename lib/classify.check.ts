@@ -123,3 +123,132 @@ assert.deepEqual(
 assert.equal(resolveTimes({ incidents: [{ started_at: at(0), resolved_at: at(2) }] }), undefined); // too few to call it usual
 assert.equal(resolveTimes({}), undefined);
 console.log("resolveTimes: all checks passed");
+
+// The reader: who is due, the failed-read case, and that a quiet cycle writes nothing.
+import { cycle, due, dueList, type Env, type Row } from "./reader.ts";
+import { readFeed } from "./parse.ts";
+{
+  const ok: Row = { id: "a", state: "ok", open: [], planned: [] };
+  const busy: Row = { ...ok, id: "b", state: "incident" };
+  const turns = (r: Row | undefined, id: string) => [0, 1, 2, 3, 4, 5, 6, 7].filter((m) => due({ id, url: "" }, r, m)).length;
+  assert.equal(turns(undefined, "new"), 8); // never read: every minute until it has been
+  assert.equal(turns(busy, "b"), 8); // open incident: every minute
+  assert.equal(turns(ok, "a"), 2); // quiet: once every four minutes
+  assert.equal(turns({ ...ok, unread: "x", fails: 1 }, "a"), 8); // one failure: try again next minute
+  assert.equal(turns({ ...ok, unread: "x", fails: 2 }, "a"), 2); // keeps failing: back off to the quiet pace
+  assert.equal(turns({ ...ok, planned: [{ title: "", link: "", kind: "maintenance", phase: "", at: "" }] }, "a"), 2); // planned work is not urgent
+  const order = dueList([{ id: "a", url: "" }, { id: "b", url: "" }, { id: "new", url: "" }], new Map([["a", ok], ["b", busy]]), 0);
+  assert.deepEqual(order.slice(0, 2).map((v) => v.id), ["new", "b"]); // a cap drops the quiet ones first
+
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toUTCString();
+  const feed = (state: string) =>
+    `<rss><channel><title>T &amp; Co</title><item><title>API errors</title><link>https://x.test/i/1</link><pubDate>${day(0.01)}</pubDate>` +
+    `<description><![CDATA[<p><strong>${state}</strong> - We are on it &amp; will update.</p>]]></description></item>` +
+    `<item><title>Old one</title><link>https://x.test/i/0</link><pubDate>${day(9)}</pubDate><description>&lt;strong&gt;Resolved&lt;/strong&gt; - Fixed.</description></item></channel></rss>`;
+  const parsed = readFeed(feed("Investigating"));
+  assert.equal(parsed.title, "T & Co");
+  assert.deepEqual(parsed.items.map((i) => [i.title, i.state, i.link]), [["API errors", "incident", "https://x.test/i/1"], ["Old one", "ok", "https://x.test/i/0"]]);
+  assert.equal(parsed.items[0].summary, "Investigating - We are on it & will update.");
+  assert.throws(() => readFeed("<html><body>Access denied</body></html>"));
+
+  // A tiny world: one vendor, an in-memory database and file store, a clock we move by hand.
+  const rows = new Map<string, Row>();
+  const puts: string[] = [];
+  let saves = 0, minute = 1, answer: () => Response = () => new Response(feed("Resolved"), { headers: { etag: "1" } });
+  const sent: (string | null)[] = [];
+  const env: Env = {
+    db: { rows: async () => [...rows.values()], save: async (r) => void (saves++, r.forEach((x) => rows.set(x.id, x))), record: async () => {} },
+    files: { put: async (_p, body) => void puts.push(body) },
+    clock: { now: () => minute * 60_000 },
+    fetch: (async (_u: string, init?: RequestInit) => (sent.push(new Headers(init?.headers).get("if-none-match")), answer())) as typeof fetch,
+  };
+  const v = [{ id: "a", url: "https://x.test/feed" }];
+  const seen = () => JSON.parse(puts.at(-1)!).vendors.a;
+
+  assert.deepEqual(await cycle(env, v), { read: 1, changed: 1, published: true }); // first read
+  assert.equal(seen().state, "ok");
+  assert.equal(seen().last.title, "API errors");
+
+  // Quiet: asks "anything new?" with the etag, hears no, and writes nothing at all.
+  answer = () => new Response(null, { status: 304 });
+  const before = [saves, puts.length];
+  for (minute = 6; minute <= 9; minute++) await cycle(env, v); // minute 5 and 10 are heartbeats; stay between them
+  assert.deepEqual([saves, puts.length], before);
+  assert.deepEqual(sent.slice(1), ["1"]); // read once in four minutes, conditionally
+
+  // The page stops answering: marked unread in that same cycle, and the last known state is kept.
+  answer = () => new Response("nope", { status: 503 });
+  for (minute = 11; !rows.get("a")!.unread; minute++) await cycle(env, v);
+  assert.equal(seen().unread, "The status page answered 503");
+  assert.equal(seen().state, "ok");
+
+  // It comes back with an open incident: unread clears, state flips, and it is now read every minute.
+  answer = () => new Response(feed("Investigating"), { headers: { etag: "2" } });
+  while (rows.get("a")!.unread) await cycle(env, v), minute++;
+  assert.equal(seen().unread, undefined);
+  assert.equal(seen().state, "incident");
+  assert.equal(seen().open[0].title, "API errors");
+  const n = sent.length;
+  await cycle(env, v), minute++, await cycle(env, v);
+  assert.equal(sent.length, n + 2);
+  assert.equal(sent.at(-1), null); // and never conditionally while something is open
+  console.log("reader: all checks passed");
+}
+
+// The Statuspage adapter, against a saved real answer (OpenAI's incidents, two Cloudflare maintenance windows).
+import { readFileSync } from "node:fs";
+import { statuspageItems } from "./adapters.ts";
+import { rowFrom } from "./reader.ts";
+{
+  const items = statuspageItems(readFileSync(new URL("./samples/statuspage-summary.json", import.meta.url), "utf8"));
+  const by = (t: string) => items.find((i) => i.title.startsWith(t))!;
+  assert.equal(items.length, 4);
+  const plugin = by("Some private plugin skills");
+  assert.deepEqual([plugin.state, plugin.kind, plugin.phase, plugin.upcoming, plugin.end], ["incident", "incident", "Identified", false, undefined]);
+  assert.equal(plugin.steps.length, 2);
+  assert.ok(plugin.steps[0].at < plugin.steps[1].at); // oldest first
+  assert.equal(plugin.start.toISOString(), "2026-12-15T20:25:28.000Z"); // no started_at here, so when it was opened
+  assert.ok(plugin.update.length > 20 && plugin.link.startsWith("https://"));
+  const lhr = by("LHR"), ewr = by("EWR");
+  assert.deepEqual([lhr.state, lhr.kind, lhr.phase, lhr.upcoming], ["maintenance", "maintenance", "In progress", false]);
+  assert.deepEqual([ewr.kind, ewr.upcoming, ewr.start.toISOString()], ["maintenance", true, "2026-12-16T07:00:00.000Z"]); // starts when scheduled, not when announced
+  const row = rowFrom("x", items);
+  assert.deepEqual([row.state, row.open.length, row.planned.map((p) => p.title)], ["incident", 3, ["EWR (Newark) on 2026-12-16"]]);
+  assert.throws(() => statuspageItems("<html>Access denied</html>"));
+  assert.throws(() => statuspageItems('{"error":"not found"}'));
+  console.log("statuspage adapter: all checks passed");
+}
+
+// The Better Stack adapter, against a saved real answer (three finished Modal reports), then the same
+// answer edited to cover what a quiet day's sample can't show: an open incident and a future window.
+import { betterstackItems } from "./adapters.ts";
+{
+  const raw = readFileSync(new URL("./samples/betterstack-index.json", import.meta.url), "utf8");
+  const items = betterstackItems(raw);
+  assert.deepEqual(items.map((i) => [i.title, i.kind, i.state, i.phase]), [
+    ["Control plane maintenance", "maintenance", "ok", "Completed"],
+    ["Image pulls from Dockerhub rate limited", "incident", "ok", "Resolved"],
+    ["Volume V1 and Deployment Degradation", "incident", "ok", "Resolved"],
+  ]);
+  assert.equal(items[0].link, "https://status.modal.com/incident/1150795");
+  assert.equal(items[0].end!.toISOString(), "2026-12-13T15:50:55.428Z");
+  assert.ok(items[1].end! > items[1].start && items[1].update.length > 20); // no end given: the last update closes it
+  const quiet = rowFrom("modal", items);
+  assert.deepEqual([quiet.state, quiet.open.length, quiet.last?.title], ["ok", 0, "Image pulls from Dockerhub rate limited"]);
+
+  const j = JSON.parse(raw);
+  const report = (id: string) => j.included.find((x: { id: string; type: string }) => x.type === "status_report" && x.id === id).attributes;
+  report("1150460").aggregate_state = "some new word"; // wording never seen before must not read as fine
+  Object.assign(report("1150795"), { starts_at: new Date(Date.now() + 86_400_000).toISOString(), ends_at: new Date(Date.now() + 90_000_000).toISOString(), aggregate_state: "maintenance" });
+  const live = rowFrom("modal", betterstackItems(JSON.stringify(j)));
+  assert.deepEqual([live.state, live.open.map((o) => o.title), live.planned.map((p) => p.title)], ["incident", ["Image pulls from Dockerhub rate limited"], ["Control plane maintenance"]]);
+  assert.throws(() => betterstackItems('{"data":{}}'));
+  console.log("better stack adapter: all checks passed");
+}
+
+// A real open Better Stack incident (Apollo, December 2026): the page calls it "degraded", not resolved.
+{
+  const row = rowFrom("apollo", betterstackItems(readFileSync(new URL("./samples/betterstack-open.json", import.meta.url), "utf8")));
+  assert.deepEqual([row.state, row.open.map((o) => [o.title, o.phase])], ["incident", [["Upstream Integrations Provider Outage", "Degraded"]]]);
+  console.log("better stack open incident: all checks passed");
+}
