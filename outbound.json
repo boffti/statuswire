@@ -2,5 +2,6 @@
   "icons.duckduckgo.com": "Vendor logos. The browser loads one icon per service on the wall, by domain.",
   "www.w3.org": "The SVG namespace in icon markup. Not a request.",
   "statuswire.example": "A made-up origin that scripts/build-catalog.mjs sends as a header when it tests a feed. Not a request.",
-  "0x7f.1": "An example of a disguised loopback address in a comment in the relay. Not a request."
+  "0x7f.1": "An example of a disguised loopback address in a comment in the relay. Not a request.",
+  "statuswire-feeds.boffti.workers.dev": "The feed service. The browser asks it for the current state of every vendor, unless NEXT_PUBLIC_FEEDS_URL is set to another address or to an empty value."
 }
