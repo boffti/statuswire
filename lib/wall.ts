@@ -52,3 +52,19 @@ export function missed<T extends Timed>(all: T[], since: number) {
   }
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }
+
+// The wall in the person's own order. Ids they have not placed (newly added) keep their place at the end.
+export function inOrder<T extends { id: string }>(list: T[], order: string[] = []) {
+  const at = new Map(order.map((id, i) => [id, i]));
+  return list.toSorted((a, b) => (at.get(a.id) ?? order.length) - (at.get(b.id) ?? order.length));
+}
+
+// Move one id to sit where another is now, shifting the ones between. `ids` is the whole wall as it stands.
+export function moved(ids: string[], id: string, onto: string) {
+  const from = ids.indexOf(id);
+  const to = ids.indexOf(onto);
+  if (from < 0 || to < 0 || from === to) return ids;
+  const next = ids.filter((x) => x !== id);
+  next.splice(to, 0, id);
+  return next;
+}

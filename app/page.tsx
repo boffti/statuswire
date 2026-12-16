@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, GripHorizontalIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -17,7 +17,9 @@ import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } f
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
-import { incidentChanges, missed, tilesThatFit, verdict } from "@/lib/wall";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict } from "@/lib/wall";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -29,7 +31,8 @@ const DAYS = 30;
 const DAY_MS = 86_400_000;
 
 // `pins`: per service, the parts this person depends on. The wall ignores the rest of that service.
-type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]> };
+// `order`: the person's own arrangement of the wall, as service ids. Absent until they move something.
+type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]>; order?: string[] };
 type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean };
 
 // ---------- formatting ----------
@@ -216,7 +219,7 @@ export default function Home() {
   }, []);
 
   const sources = useMemo<Source[]>(
-    () => (saved ? [...POPULAR.filter((p) => saved.ids.includes(p.id)), ...saved.custom] : []),
+    () => (saved ? inOrder([...POPULAR.filter((p) => saved.ids.includes(p.id)), ...saved.custom], saved.order) : []),
     [saved],
   );
 
@@ -318,6 +321,8 @@ export default function Home() {
     setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] } });
     setSelected(null);
   };
+  // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
+  const place = (id: string, onto: string) => setSaved((x) => x && { ...x, order: moved(sources.map((s) => s.id), id, onto) });
   const addCustom = (s: Source) => setSaved((x) => x && { ...x, custom: [...x.custom, s] });
 
   const away = useMemo(() => (since ? missed(all, since) : []), [all, since]);
@@ -340,7 +345,8 @@ export default function Home() {
   const keep = !saved ? calm.length : isWall() ? tilesThatFit(calm.length, area.w, area.h) : Math.min(calm.length, 6);
   const quiet = (s: Source) => (results[s.id]?.feed && currentState(results[s.id].feed!) === "ok" ? 1 : 0);
   const lastAt = (s: Source) => results[s.id]?.feed?.items.find((i) => i.kind === "incident")?.date.getTime() ?? 0;
-  const ordered = keep < calm.length ? calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a)) : calm;
+  // Once the person has arranged the wall, their order decides who keeps a full tile; anything not quiet still comes first.
+  const ordered = keep < calm.length ? calm.toSorted((a, b) => quiet(a) - quiet(b) || (saved?.order ? 0 : lastAt(b) - lastAt(a))) : calm;
   const tiles = ordered.slice(0, keep);
   const chips = ordered.slice(keep);
   const grid = useFitGrid(tiles.length);
@@ -474,18 +480,25 @@ export default function Home() {
                 {/* Tile wall: edge to edge, hairline seams. Rows of tiles; a short last row stretches so there are no empty cells. */}
                 <div ref={areaRef} className={cn("flex min-h-0 flex-col", hot.length ? "lg:flex-[58_1_0%]" : "lg:flex-1", !calm.length && "hidden")}>
                  <div ref={grid.ref} className={cn("min-h-0 lg:flex-1", !tiles.length && "hidden")}>
-                  <div
-                    className="grid gap-px bg-border max-lg:!grid-rows-none sm:max-lg:grid-cols-2 lg:h-full"
-                    style={{ gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}
+                  <DragDropProvider
+                    onDragEnd={(e) => {
+                      const from = e.operation.source;
+                      if (e.canceled || !isSortable(from) || from.initialIndex === from.index) return;
+                      const [a, b] = [tiles[from.initialIndex], tiles[from.index]];
+                      if (a && b) place(a.id, b.id);
+                    }}
                   >
-                    {Array.from({ length: grid.rows }, (_, r) => (
-                      <div key={r} className="min-h-0 gap-px max-lg:contents lg:flex">
-                        {tiles.slice(r * grid.cols, (r + 1) * grid.cols).map((s) => (
-                          <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} onOpen={() => setSelected(s)} />
-                        ))}
-                      </div>
+                  {/* One container for every tile, so a tile can be dragged from one row to another without leaving its parent.
+                      Tiles wrap into rows and grow, which is what stretches a short last row. */}
+                  <div
+                    className="gap-px bg-border max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap"
+                    style={{ "--cols": grid.cols, "--rows": grid.rows } as React.CSSProperties}
+                  >
+                    {tiles.map((s, i) => (
+                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen} onOpen={() => setSelected(s)} />
                     ))}
                   </div>
+                  </DragDropProvider>
                  </div>
                   {chips.length > 0 && (
                     <div className={cn("grid shrink-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] overflow-y-auto lg:max-h-full", tiles.length > 0 && "border-t")}>
@@ -637,6 +650,12 @@ export default function Home() {
         now={now}
         onClose={() => setSelected(null)}
         onRemove={remove}
+        // For keyboards and phones, and for chips, which cannot be dragged: step a service one place along the wall.
+        onMove={fullscreen || !selected ? undefined : (by) => {
+          const to = sources[sources.findIndex((s) => s.id === selected.id) + by];
+          if (to) place(selected.id, to.id);
+        }}
+        place={selected ? [sources.findIndex((s) => s.id === selected.id), sources.length] : [0, 0]}
       />
     </div>
   );
@@ -1068,10 +1087,16 @@ function Earlier({ items }: { items: Item[] }) {
 // tiles sit on a lighter ground that draws the dividing lines, and a see-through tile lets that grey show.
 const HOT = "bg-linear-to-b from-sig-down/[0.14] to-transparent to-55% hover:from-sig-down/[0.18]";
 
+// A tile's share of the wall on a desktop: one column wide and one row tall, less the 1px seams. It may grow, never shrink.
+const IN_GRID = "lg:h-[calc((100%-(var(--rows)-1)*1px)/var(--rows))] lg:shrink-0 lg:basis-[calc((100%-(var(--cols)-1)*1px)/var(--cols)-1px)]";
+
 const TILE =
   "group relative flex max-lg:min-h-56 min-w-0 flex-1 basis-0 flex-col overflow-hidden bg-background text-left @container tile transition-colors duration-150 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: Result; tick: number; box: Box; onOpen: () => void }) {
+function Tile({ source, result, tick, box, index, movable, onOpen }: { source: Source; result?: Result; tick: number; box: Box; index: number; movable: boolean; onOpen: () => void }) {
+  // Rearranging takes two steps on purpose: hover a tile, then drag it by the tab that appears. The rest of the tile only
+  // ever opens it, so nobody moves a card by accident.
+  const { ref, handleRef, isDragging } = useSortable({ id: source.id, index, disabled: !movable });
   if (!result?.feed && !result?.error) {
     return (
       <div className="flex max-lg:min-h-36 min-w-0 flex-1 basis-0 flex-col justify-between gap-4 bg-background p-[clamp(12px,5cqmin,28px)] @container">
@@ -1105,11 +1130,26 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
 
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onOpen}
-      className={cn(TILE, state === "incident" && HOT)}
+      className={cn(TILE, IN_GRID, state === "incident" && HOT, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
     >
       {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
+      {movable && (
+        // A span, not a button: it sits inside the tile, which is one. Keyboards use Move earlier and Move later in the detail view.
+        <span
+          ref={handleRef}
+          aria-hidden
+          onClick={(e) => e.stopPropagation()}
+          className={cn(
+            "absolute top-0 left-1/2 z-10 flex h-4 w-10 -translate-x-1/2 cursor-grab items-center justify-center rounded-b-md border border-t-0 bg-card text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground [@media(hover:none)]:opacity-70",
+            isDragging && "cursor-grabbing opacity-100",
+          )}
+        >
+          <GripHorizontalIcon className="size-3.5" strokeWidth={1.5} />
+        </span>
+      )}
       <div className="flex w-full flex-1 flex-col p-[clamp(12px,5cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
         <div className="flex items-center gap-[clamp(6px,2cqw,12px)]">
           {state ? (
@@ -1371,6 +1411,8 @@ function DetailDialog({
   now,
   onClose,
   onRemove,
+  onMove,
+  place,
 }: {
   source: Source | null;
   result?: Result;
@@ -1379,6 +1421,8 @@ function DetailDialog({
   now: number;
   onClose: () => void;
   onRemove: (s: Source) => void;
+  onMove?: (by: -1 | 1) => void;
+  place: [at: number, of: number];
 }) {
   const feed = result?.feed;
   const health = result?.health;
@@ -1510,6 +1554,16 @@ function DetailDialog({
               <Button variant="ghost" size="sm" className="sm:mr-auto" onClick={() => onRemove(source)}>
                 <XIcon className="size-3.5" strokeWidth={1.5} /> Remove from wall
               </Button>
+              {onMove && place[1] > 1 && (
+                <>
+                  <Button variant="ghost" size="sm" disabled={place[0] <= 0} onClick={() => onMove(-1)}>
+                    <ChevronLeftIcon className="size-3.5" strokeWidth={1.5} /> Move earlier
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={place[0] >= place[1] - 1} onClick={() => onMove(1)}>
+                    Move later <ChevronRightIcon className="size-3.5" strokeWidth={1.5} />
+                  </Button>
+                </>
+              )}
               <Button variant="outline" size="sm" render={<a href={source.page || source.url} target="_blank" rel="noreferrer" />}>
                 Status page <ArrowUpRightIcon className="size-3.5" strokeWidth={1.5} />
               </Button>
