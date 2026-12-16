@@ -19,7 +19,7 @@ const HAND: Source[] = [
   { id: "cloudflare", name: "Cloudflare", category: "Cloud", url: "https://www.cloudflarestatus.com/history.rss", page: "https://www.cloudflarestatus.com" },
   { id: "aws", name: "AWS", category: "Cloud", url: "https://status.aws.amazon.com/rss/all.rss", page: "https://health.aws.amazon.com/health/status" },
   { id: "gcp", name: "Google Cloud", category: "Cloud", url: "https://status.cloud.google.com/en/feed.atom", page: "https://status.cloud.google.com" },
-  { id: "openai", name: "OpenAI", category: "AI", url: "https://status.openai.com/history.rss", page: "https://status.openai.com" },
+  { id: "openai", name: "OpenAI", category: "AI", url: "https://status.openai.com/history.rss", page: "https://status.openai.com", relay: true },
   { id: "anthropic", name: "Claude", category: "AI", url: "https://status.claude.com/history.rss", page: "https://status.claude.com" },
   { id: "slack", name: "Slack", category: "Communication", url: "https://slack-status.com/feed/rss", page: "https://slack-status.com" },
   { id: "discord", name: "Discord", category: "Communication", url: "https://www.discordstatus.com/history.rss", page: "https://www.discordstatus.com" },

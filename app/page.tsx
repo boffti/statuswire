@@ -914,9 +914,9 @@ function Parts({ health, rows, cols }: { health: Health; rows: number; cols: num
   const shown = sorted.length > max ? sorted.slice(0, max - 1) : sorted;
   return (
     <ul className="grid gap-x-4 text-xs leading-5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-      {shown.map((p) => (
+      {shown.map((p, i) => (
         <Hint
-          key={p.name}
+          key={i} // a page can list two parts under one name
           render={
             <li className="flex min-w-0 items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
@@ -1172,8 +1172,8 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
           <div className="flex shrink-0 flex-col justify-end gap-[clamp(8px,3cqh,16px)] @4xl:w-[36%]">
             {bad.length > 0 && (
               <ul className="tile-since flex max-h-10 flex-wrap gap-x-4 overflow-hidden text-xs leading-5">
-                {bad.map((p) => (
-                  <li key={p.name} className="flex items-center gap-1.5">
+                {bad.map((p, i) => (
+                  <li key={i} className="flex items-center gap-1.5">
                     <span className={cn("size-1.5 rounded-full", PART[p.status])} />
                     {p.name} <span className="text-muted-foreground">{p.status}</span>
                   </li>
@@ -1436,7 +1436,7 @@ function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: 
       </div>
       {health.total > 12 && <Input size="sm" type="search" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)} className="mb-2.5" />}
       <ul className="rounded-lg border text-[13px]">
-        {rows.map((p) => {
+        {rows.map((p, i) => {
           const kids = p.kids?.filter((k) => !q.trim() || hit(p.name) || hit(k.name)) ?? [];
           const some = p.kids?.filter((k) => has(pinKey(p.name, k.name))).length ?? 0;
           const head = (
@@ -1446,9 +1446,9 @@ function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: 
               <span className="truncate">{p.name}</span>
             </label>
           );
-          if (!p.kids) return <li key={p.name} className="flex border-b last:border-b-0">{head}</li>;
+          if (!p.kids) return <li key={i} className="flex border-b last:border-b-0">{head}</li>;
           return (
-            <li key={p.name} className="border-b last:border-b-0">
+            <li key={i} className="border-b last:border-b-0">
               {/* Searching opens the matching groups; otherwise they stay folded so a page with hundreds of parts stays short. */}
               <Collapsible open={!!q.trim() || open.has(p.name)} onOpenChange={(o) => setOpen((x) => { const n = new Set(x); if (o) n.add(p.name); else n.delete(p.name); return n; })}>
                 <div className="flex items-stretch">
@@ -1463,8 +1463,8 @@ function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: 
                 </div>
                 <CollapsiblePanel>
                   <ul className="border-t bg-foreground/[0.02]">
-                    {kids.map((k) => (
-                      <li key={k.name}>
+                    {kids.map((k, j) => (
+                      <li key={j}>
                         <label className={cn(row, "pl-9")}>
                           <Checkbox checked={has(p.name) || has(pinKey(p.name, k.name))} disabled={has(p.name)} onCheckedChange={() => toggle(pinKey(p.name, k.name))} />
                           <span className={cn("size-1.5 shrink-0 rounded-full", PART[k.status])} />
