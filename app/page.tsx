@@ -1063,6 +1063,11 @@ function Earlier({ items }: { items: Item[] }) {
   );
 }
 
+// How a card says "incident": red at the top that fades out by the middle, so the timeline at the bottom sits on the
+// page's own colour and reads the same as on a calm card. Drawn over the tile's solid background, never in place of it:
+// tiles sit on a lighter ground that draws the dividing lines, and a see-through tile lets that grey show.
+const HOT = "bg-linear-to-b from-sig-down/[0.14] to-transparent to-55% hover:from-sig-down/[0.18]";
+
 const TILE =
   "group relative flex max-lg:min-h-56 min-w-0 flex-1 basis-0 flex-col overflow-hidden bg-background text-left @container tile transition-colors duration-150 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
@@ -1102,7 +1107,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
     <button
       type="button"
       onClick={onOpen}
-      className={cn(TILE, state === "incident" && "bg-sig-down/[0.06] hover:bg-sig-down/[0.09]")}
+      className={cn(TILE, state === "incident" && HOT)}
     >
       {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
       <div className="flex w-full flex-1 flex-col p-[clamp(12px,5cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
@@ -1251,7 +1256,7 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
   const bad = result?.health?.bad ?? [];
 
   return (
-    <button type="button" onClick={onOpen} className={cn(TILE, "bg-sig-down/[0.06] hover:bg-sig-down/[0.09] max-lg:flex-none")}>
+    <button type="button" onClick={onOpen} className={cn(TILE, HOT, "max-lg:flex-none")}>
       <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />
       <div className="flex w-full flex-1 flex-col gap-[clamp(8px,3cqh,16px)] p-[clamp(14px,4cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
         <div className="flex items-center gap-[clamp(8px,1.5cqw,12px)]">
