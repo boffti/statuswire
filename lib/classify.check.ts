@@ -252,3 +252,72 @@ import { betterstackItems } from "./adapters.ts";
   assert.deepEqual([row.state, row.open.map((o) => [o.title, o.phase])], ["incident", [["Upstream Integrations Provider Outage", "Degraded"]]]);
   console.log("better stack open incident: all checks passed");
 }
+
+// The adapters from the December 2026 survey, each against a saved real answer.
+import { googleItems, herokuItems, ohdearItems, posthogItems, slackItems } from "./adapters.ts";
+{
+  const sample = (name: string) => readFileSync(new URL(`./samples/${name}`, import.meta.url), "utf8");
+  const edit = (name: string, change: (j: any) => void) => { const j = JSON.parse(sample(name)); change(j); return JSON.stringify(j); }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const notJson = (read: (b: string) => unknown) => { assert.throws(() => read("<html>Access denied</html>")); assert.throws(() => read('{"error":"nope"}')); };
+
+  // PostHog: two finished incidents and a finished maintenance window; then one made active.
+  const ph = posthogItems(sample("posthog-status.json"), "https://www.posthogstatus.com");
+  assert.deepEqual(ph.map((i) => [i.kind, i.state, i.phase]), [["incident", "ok", "Resolved"], ["incident", "ok", "Resolved"], ["maintenance", "ok", "Complete"]]);
+  assert.equal(ph[0].title, "Application: elevated failure of /query API and Endpoints queries");
+  assert.deepEqual([ph[0].start.toISOString(), ph[0].end!.toISOString(), ph[0].steps.map((s) => s.phase)], ["2026-12-15T15:59:26.914Z", "2026-12-15T16:24:30.962Z", ["Identified", "Resolved"]]);
+  assert.ok(!ph[0].update.includes("<") && ph[0].update.startsWith("We’ve resolved")); // HTML stripped, newest update
+  const phLive = rowFrom("posthog", posthogItems(edit("posthog-status.json", (j) => { const e = j.recent_incidents[0]; e.status = "identified"; e.updates.pop(); j.active_incidents = [e]; })));
+  assert.deepEqual([phLive.state, phLive.open.length, phLive.open[0].phase], ["incident", 1, "Identified"]); // listed as both active and recent, counted once
+  notJson(posthogItems);
+
+  // Oh Dear: a past maintenance notice and two warnings that each recovered.
+  const od = ohdearItems(sample("ohdear.json"), "https://status.laravel.com");
+  assert.deepEqual(od.map((i) => [i.kind, i.state, i.phase]), [["incident", "ok", "Resolved"], ["incident", "ok", "Resolved"], ["maintenance", "ok", "Completed"]]);
+  assert.equal(od[0].end!.getTime() - od[0].start.getTime(), 59_000); // closed by the recovery that followed it
+  assert.equal(rowFrom("forge", od).state, "ok");
+  const odOpen = rowFrom("forge", ohdearItems(edit("ohdear.json", (j) => { for (const d of Object.values<any>(j.updatesPerDay)) for (const u of Object.values<any>(d)) if (u.time === 1797072542) u.severity = "warning"; }))); // eslint-disable-line @typescript-eslint/no-explicit-any
+  assert.equal(odOpen.state, "incident"); // the last word is a warning
+  const odDown = rowFrom("forge", ohdearItems(edit("ohdear.json", (j) => { j.monitors.ungrouped[0].status = "down"; j.summarizedStatus = "down"; })));
+  assert.deepEqual([odDown.state, odDown.open[0].title], ["incident", "laravel.com is down"]); // nothing posted, but a monitor is down
+  notJson(ohdearItems);
+
+  // Google's format (Firebase): finished incidents; one with its end removed is open.
+  const go = googleItems(sample("google-incidents.json"), "https://status.firebase.google.com");
+  assert.deepEqual([go[0].state, go[0].phase, go[0].link], ["ok", "Resolved", "https://status.firebase.google.com/incidents/QQmQonpc4qppYhymd5rT"]);
+  assert.ok(go[0].title.startsWith("Cloud Messaging: Safari users") && go[0].title.length <= 160);
+  assert.deepEqual([go[0].start.toISOString(), go[0].end!.toISOString()], ["2026-11-26T14:57:00.000Z", "2026-11-26T17:31:00.000Z"]);
+  const goOpen = rowFrom("firebase", googleItems(edit("google-incidents.json", (j) => { delete j[0].end; j[0].updates = j[0].updates.map((u: any) => ({ ...u, status: "SERVICE_DISRUPTION" })); }))); // eslint-disable-line @typescript-eslint/no-explicit-any
+  assert.deepEqual([goOpen.state, goOpen.open[0].phase], ["incident", "Disruption"]);
+  notJson(googleItems);
+
+  // Slack: an active notice is an announcement, not an outage; finished incidents keep their times.
+  const sl = slackItems(sample("slack-history.json"), "https://slack-status.com");
+  assert.deepEqual(sl.map((i) => [i.kind, i.state, i.phase]), [["notice", "ok", "Notice"], ["incident", "ok", "Resolved"], ["incident", "ok", "Resolved"]]);
+  assert.ok(sl[0].link.startsWith("https://slack-status.com/2026-12/") && !sl[0].update.includes("<p>"));
+  assert.equal(rowFrom("slack", sl).state, "ok");
+  const slOpen = rowFrom("slack", slackItems(edit("slack-history.json", (j) => { j[1].status = "active"; j[1].type = "outage"; })));
+  assert.deepEqual([slOpen.state, slOpen.open.map((o) => o.phase)], ["incident", ["Outage"]]);
+  notJson(slackItems);
+
+  // Heroku: maintenance told apart from incidents; the end is the "resolved" update, not later edits.
+  const he = herokuItems(sample("heroku-incidents.json"), "https://status.heroku.com");
+  assert.deepEqual(he.map((i) => [i.title, i.kind, i.state, i.phase]), [
+    ["Heroku Platform Maintenance", "maintenance", "ok", "Completed"],
+    ["Heroku Service Degradation", "incident", "ok", "Resolved"],
+    ["Heroku Feature Degradation", "incident", "ok", "Resolved"],
+  ]);
+  assert.deepEqual([he[2].end!.toISOString().slice(0, 16), he[2].link], ["2026-10-28T14:21", "https://status.heroku.com/incidents/" + he[2].link.split("/").pop()]);
+  const heOpen = rowFrom("heroku", herokuItems(edit("heroku-incidents.json", (j) => { j[1].state = "open"; j[1].updates = j[1].updates.filter((u: any) => u.update_type !== "resolved"); }))); // eslint-disable-line @typescript-eslint/no-explicit-any
+  assert.deepEqual([heOpen.state, heOpen.open.map((o) => o.title)], ["incident", ["Heroku Service Degradation"]]);
+  notJson(herokuItems);
+
+  // The Statuspage shape from other hosts: xAI's incident file, Webex's index file, incident.io's history.
+  const xai = statuspageItems(sample("xai-incidents.json"), "https://status.x.ai");
+  assert.deepEqual([xai[0].title, xai[0].state, xai[0].link, xai[0].steps.map((s) => s.phase)], ["Some Grok Bot messages not getting a reply", "ok", "https://status.x.ai", ["Investigating", "Resolved"]]);
+  const webex = rowFrom("webex", statuspageItems(sample("webex-index.json"), "https://status.webex.com"));
+  assert.deepEqual([webex.state, webex.open.length, webex.planned.length], ["ok", 0, 2]);
+  assert.equal(statuspageItems(sample("webex-index.json"))[0].start.toISOString().slice(11, 16), "12:00"); // start_at, not when it was announced
+  const fin = statuspageItems(sample("incidentio-incidents.json"));
+  assert.deepEqual([fin[0].title, fin[0].state, fin[0].link.startsWith("https://www.finstatus.com/incidents/")], ["WhatsApp Conversations Failing", "ok", true]);
+  console.log("survey adapters: all checks passed");
+}

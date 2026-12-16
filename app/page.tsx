@@ -205,7 +205,7 @@ export default function Home() {
       list.map(async (s) => {
         try {
           // The feed says what happened; the component summary (where a page publishes one) says which parts are affected now.
-          const [feed, health] = await Promise.all([loadFeed(s.url, s.relay, feedReader(s.via)), loadHealth(s.url, s.health ? s.page : undefined)]);
+          const [feed, health] = await Promise.all([loadFeed(s.url, s.relay, feedReader(s.via, s.page)), loadHealth(s.url, s.health ? s.page : undefined)]);
           setResults((r) => ({ ...r, [s.id]: { feed, health, loading: false } }));
         } catch (e) {
           setResults((r) => ({ ...r, [s.id]: { error: e instanceof Error ? e.message : "Failed", loading: false } }));
