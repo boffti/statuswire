@@ -329,3 +329,14 @@ import { googleItems, herokuItems, ohdearItems, posthogItems, slackItems } from 
   assert.deepEqual([fin[0].title, fin[0].state, fin[0].link.startsWith("https://www.finstatus.com/incidents/")], ["WhatsApp Conversations Failing", "ok", true]);
   console.log("survey adapters: all checks passed");
 }
+
+import { inOrder, moved } from "./wall.ts";
+{
+  const wall = ["a", "b", "c", "d"].map((id) => ({ id }));
+  assert.deepEqual(inOrder(wall).map((x) => x.id), ["a", "b", "c", "d"]); // no order yet: as it comes
+  assert.deepEqual(inOrder(wall, ["c", "gone", "a"]).map((x) => x.id), ["c", "a", "b", "d"]); // unplaced ones follow, removed ones are ignored
+  assert.deepEqual(moved(["a", "b", "c", "d"], "a", "c"), ["b", "c", "a", "d"]); // later: lands where c was
+  assert.deepEqual(moved(["a", "b", "c", "d"], "d", "b"), ["a", "d", "b", "c"]); // earlier
+  assert.deepEqual(moved(["a", "b"], "a", "zzz"), ["a", "b"]);
+  console.log("order: all checks passed");
+}
