@@ -170,7 +170,7 @@ const decode = (s: string) =>
     const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
     return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
   });
-const plain = (html: string) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+export const plain = (html: string) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 function inner(block: string, names: string[]): string {
   for (const n of names) {
     const m = new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)</${n}>`, "i").exec(block);
