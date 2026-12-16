@@ -19,7 +19,7 @@ import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/
 import { cn } from "@/lib/utils";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots } from "@/lib/wall";
+import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst } from "@/lib/wall";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -397,10 +397,11 @@ export default function Home() {
   const keep = !saved ? calm.length : isWall() ? tilesThatFit(calm.length, area.w, area.h) : Math.min(calm.length, 6);
   const quiet = (s: Source) => (results[s.id]?.feed && currentState(results[s.id].feed!) === "ok" ? 1 : 0);
   const lastAt = (s: Source) => results[s.id]?.feed?.items.find((i) => i.kind === "incident")?.date.getTime() ?? 0;
-  // Until the person arranges a crowded wall, anything not quiet comes first, then the newest incident. Once they have,
-  // their order is exactly what is shown: a second sort here could undo a drop, leaving the page and React disagreeing
-  // about where each tile is (the drag library has already moved it).
-  const ordered = keep < calm.length && !saved?.order ? calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a)) : calm;
+  // On a crowded wall anything not quiet (maintenance, a failed read) gets a full tile before a quiet service does.
+  // Not yet arranged: those first, then the newest incident. Arranged: the same services get the tiles, but they are
+  // shown in the person's order. A second sort here could undo a drop and leave the page and React disagreeing about
+  // where each tile is, because the drag library has already moved it.
+  const ordered = keep >= calm.length ? calm : saved?.order ? fullFirst(calm, keep, quiet) : calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a));
   const tiles = ordered.slice(0, keep);
   const chips = ordered.slice(keep);
   const grid = useFitGrid(tiles.length);
@@ -1149,6 +1150,8 @@ function Earlier({ items }: { items: Item[] }) {
 // page's own colour and reads the same as on a calm card. Drawn over the tile's solid background, never in place of it:
 // tiles sit on a lighter ground that draws the dividing lines, and a see-through tile lets that grey show.
 const HOT = "bg-linear-to-b from-sig-down/[0.14] to-transparent to-55% hover:from-sig-down/[0.18]";
+// Maintenance under way: the same idea in blue, fainter and shorter, with no top line, so it never competes with an incident.
+const COOL = "bg-linear-to-b from-sig-maint/[0.10] to-transparent to-45% hover:from-sig-maint/[0.14]";
 
 // A tile's share of the wall on a desktop: one column wide and one row tall, less the 1px seams. It may grow, never shrink.
 const IN_GRID = "lg:h-[calc((100%-(var(--rows)-1)*1px)/var(--rows))] lg:shrink-0 lg:basis-[calc((100%-(var(--cols)-1)*1px)/var(--cols)-1px)]";
@@ -1196,7 +1199,7 @@ function Tile({ source, result, tick, box, index, movable, onOpen }: { source: S
       ref={movable ? ref : undefined}
       type="button"
       onClick={onOpen}
-      className={cn(TILE, IN_GRID, state === "incident" && HOT, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
+      className={cn(TILE, IN_GRID, state === "incident" && HOT, state === "maintenance" && COOL, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
     >
       {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
       {movable && (

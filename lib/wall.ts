@@ -67,6 +67,13 @@ export function inSlots(all: string[], shown: string[]) {
   return all.map((id) => (set.has(id) ? shown[i++] : id));
 }
 
+// Who gets a full tile when only `keep` fit: anything not quiet first, then whoever comes first. The list keeps its
+// own order within the tiles and within the rest, so an arranged wall still reads in the order it was arranged.
+export function fullFirst<T>(list: T[], keep: number, quiet: (x: T) => number): T[] {
+  const top = new Set(list.toSorted((a, b) => quiet(a) - quiet(b)).slice(0, keep));
+  return [...list.filter((x) => top.has(x)), ...list.filter((x) => !top.has(x))];
+}
+
 // Move one id to sit where another is now, shifting the ones between. `ids` is the whole wall as it stands.
 export function moved(ids: string[], id: string, onto: string) {
   const from = ids.indexOf(id);
