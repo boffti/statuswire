@@ -1107,6 +1107,29 @@ function Chip({ source, result, tick, onOpen }: { source: Source; result?: Resul
   );
 }
 
+// Text that fills the height it is given and stops on a whole line, with an ellipsis. With no room for even one line it shows nothing.
+function FitLines({ children, className }: { children: string; className?: string }) {
+  const [el, ref] = useState<HTMLElement | null>(null);
+  const [lines, setLines] = useState<number>();
+  useLayoutEffect(() => {
+    if (!el) return;
+    const fit = () => {
+      const lh = parseFloat(getComputedStyle(el.firstElementChild!).lineHeight);
+      if (lh > 0) setLines(Math.floor((el.clientHeight + 1) / lh));
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return (
+    <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
+      <p className={className} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: lines || 1, overflow: "hidden", visibility: lines === 0 ? "hidden" : undefined }}>
+        {children}
+      </p>
+    </div>
+  );
+}
+
 // An open incident gets the room: what the vendor last said, which parts are hit, how long it has run.
 function IncidentCard({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
   const past = result?.feed?.items.filter((i) => !i.upcoming) ?? [];
@@ -1128,11 +1151,11 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
         <div className="flex flex-col gap-[clamp(8px,3cqh,16px)] lg:min-h-0 lg:flex-1 @4xl:flex-row @4xl:gap-12">
           <div className="flex flex-col gap-[clamp(6px,2.5cqh,12px)] lg:min-h-0 lg:flex-1">
             <p className="tile-title line-clamp-2 text-[clamp(15px,2.9cqw,22px)] leading-snug font-medium">{item.title}</p>
-            {/* The vendor's latest words. Takes whatever room is left and fades out rather than cutting mid-line. */}
-            <div className="tile-update max-lg:max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-24px),transparent)] lg:min-h-0 lg:flex-1">
-              <p className="max-w-[75ch] text-[clamp(13px,2cqw,15px)] leading-relaxed text-secondary-foreground">{item.update}</p>
+            {/* The vendor's latest words. Takes whatever room is left and ends on a whole line. */}
+            <div className="tile-update flex flex-col overflow-hidden max-lg:max-h-40 lg:min-h-0 lg:flex-1">
+              <FitLines className="max-w-[75ch] text-[clamp(13px,2cqw,15px)] leading-relaxed text-secondary-foreground">{item.update}</FitLines>
               {openNow.length > 1 && (
-                <ul className="mt-3 space-y-1 text-[13px]">
+                <ul className="mt-3 shrink-0 space-y-1 text-[13px]">
                   {openNow.slice(1).map((o) => (
                     <li key={o.link + o.date.getTime()} className="flex min-w-0 items-baseline gap-2">
                       <span className="shrink-0 text-sig-down">Also open</span>
