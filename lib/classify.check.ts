@@ -51,9 +51,11 @@ const h = parseHealth({
     { name: "API", status: "operational", position: 1 },
     { name: "Visit example.com for more information", status: "operational", position: 3 },
   ],
+  incidents: [{ id: "inc1", components: [{ name: "Ashburn", group_id: "g1" }] }],
+  scheduled_maintenances: [{ id: "mnt1", components: [{ name: "Paris", group_id: "g1" }] }, { id: "mnt2", components: [] }],
 })!;
 assert.deepEqual(h.parts.map((p) => p.name), ["API", "Regions"]);
-assert.deepEqual(h.bad, [{ name: "Regions", status: "partial outage", hit: 1, of: 2 }]);
+assert.deepEqual(h.bad, [{ name: "Regions", status: "partial outage", hit: 1, of: 2, kids: [{ name: "Ashburn", status: "partial outage" }, { name: "Paris", status: "maintenance" }] }]);
 assert.deepEqual([h.total, h.affected, h.maint], [3, 1, 1]); // API, Ashburn, Paris
 assert.equal(parseHealth({ page: {} }), null);
 console.log("health: all checks passed");
@@ -78,3 +80,18 @@ const after = new Map([["a|x", "ax"], ["d|w", "dw"]]);
 // b's feed was read and its incident is gone: resolved. c's feed failed: say nothing.
 assert.deepEqual(incidentChanges(before, after, new Set(["a", "b", "d"])), { opened: ["dw"], resolved: ["by"] });
 console.log("incidentChanges: all checks passed");
+
+import { offPin, pinHealth } from "./health.ts";
+// Pinning Paris only: the Ashburn outage no longer counts, the Paris maintenance does.
+const paris = pinHealth(h, ["Regions / Paris"]);
+assert.deepEqual([paris.total, paris.affected, paris.maint], [1, 0, 1]);
+assert.deepEqual(paris.parts.map((p) => [p.name, p.status, p.hit, p.of]), [["Regions", "maintenance", 0, 1]]);
+assert.equal(pinHealth(h, []), h); // no pins: untouched
+assert.equal(pinHealth(h, ["Renamed part"]), h); // stale pins: full picture, not an empty one
+assert.equal(offPin(h, ["Regions / Paris"], "https://x.test/incidents/inc1"), true); // Ashburn only
+assert.equal(offPin(h, ["Regions / Paris"], "https://x.test/incidents/mnt1"), false);
+assert.equal(offPin(h, ["Regions"], "https://x.test/incidents/inc1"), false); // whole group pinned
+assert.equal(offPin(h, ["API"], "https://x.test/incidents/mnt2"), false); // vendor listed no parts: can't judge, keep
+assert.equal(offPin(h, ["API"], "https://x.test/incidents/unknown"), false);
+assert.equal(offPin(h, ["Renamed part"], "https://x.test/incidents/inc1"), false); // stale pins hide nothing
+console.log("pins: all checks passed");
