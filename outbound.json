@@ -1,0 +1,5 @@
+{
+  "icons.duckduckgo.com": "Vendor logos. The browser loads one icon per service on the wall, by domain.",
+  "www.w3.org": "The SVG namespace in icon markup. Not a request.",
+  "statuswire.example": "A made-up origin that scripts/build-catalog.mjs sends as a header when it tests a feed. Not a request."
+}

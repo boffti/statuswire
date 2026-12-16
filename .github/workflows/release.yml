@@ -1,0 +1,143 @@
+# Release: on a version tag, build the release files, sign a build record (provenance) and a software bill
+# of materials (SBOM) for them, and attach everything to a GitHub release.
+#
+# Sources, read on 2026-12-16:
+#   Attestation action and its required permissions: https://github.com/actions/attest (README)
+#     and https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations
+#   actions/attest-build-provenance and actions/attest-sbom are wrappers over actions/attest (the SBOM one is being
+#     deprecated), so this file uses actions/attest for both: https://github.com/actions/attest-build-provenance
+#   SBOM generator (Syft): https://github.com/anchore/sbom-action
+#   Creating a release: https://cli.github.com/manual/gh_release_create
+#   Action versions and hashes: resolved from each repo's git tags through the GitHub API on the same date.
+#
+# While this repo is private this workflow cannot finish. The attestation action's README says that artifact
+# attestations in private repos need GitHub Enterprise Cloud. A failed run publishes nothing: the release is the last
+# step and runs only after both attestations succeed.
+# When the repo is public:
+#   - Signing uses the public Sigstore instance (a public transparency log) instead of GitHub's private one.
+#     Source: the actions/attest README.
+#   - Anyone can run `gh attestation verify` without access to the repo.
+#   - Nothing in this file needs to change.
+# npm provenance (the `--provenance` flag of `npm publish`) is not used: this package is private and is not published
+# to npm. It would become possible only if it were published from a public repo.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+# No permissions by default. Each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build release files
+    runs-on: ubuntu-latest
+    # Install scripts and build tools run in this job, so it gets read-only access and no signing rights.
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make the output folder
+        run: mkdir release
+
+      # Scanned before install, so it lists what the lockfile pins and not whatever the install happened to leave.
+      # The action downloads Syft when it runs. TODO: set `syft-version` to pin it, once a version is chosen.
+      - name: SBOM from the lockfile
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: release/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false # a release build reads no cache
+
+      # Same version as `packageManager` in package.json.
+      - name: Install pnpm
+        run: npm install --global pnpm@12.4.2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Proves the tagged source builds, and writes the route types the type check needs.
+      # next build fetches the Geist fonts from Google Fonts here.
+      - name: Build
+        run: pnpm build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      # After the build: it needs the route types the build writes.
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+
+      - name: Run the checks
+        run: node --experimental-strip-types lib/classify.check.ts
+
+      # The release file is the source of the tagged commit. TODO: ship a standalone build as well. It needs
+      # `output: "standalone"` in next.config.ts, which this workflow does not change.
+      - name: Archive the source
+        run: git archive --format=tar.gz --prefix=statuswire/ --output=release/statuswire-source.tar.gz HEAD
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attest and publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # request the short-lived signing certificate
+      attestations: write # store the attestations
+      artifact-metadata: write # listed in the actions/attest README; GitHub's own page lists only the three above. Try removing it after the first public run.
+    steps:
+      - name: Fetch the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/statuswire-source.tar.gz
+
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/statuswire-source.tar.gz
+          sbom-path: release/sbom.spdx.json
+
+      - name: Create the release
+        run: >
+          gh release create "$TAG"
+          release/statuswire-source.tar.gz
+          release/sbom.spdx.json
+          --repo "$GITHUB_REPOSITORY"
+          --verify-tag
+          --generate-notes
+          --title "$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
