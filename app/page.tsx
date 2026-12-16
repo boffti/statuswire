@@ -990,7 +990,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
     <button
       type="button"
       onClick={onOpen}
-      className={cn(TILE, state === "incident" && "bg-sig-down/[0.06] hover:bg-sig-down/[0.09]", state === "maintenance" && "bg-sig-maint/[0.03]")}
+      className={cn(TILE, state === "incident" && "bg-sig-down/[0.06] hover:bg-sig-down/[0.09]")}
     >
       {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
       <div className="flex w-full flex-1 flex-col p-[clamp(12px,5cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
@@ -1051,7 +1051,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
             </dl>
           )}
           {maintNow[0] && (
-            <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] flex min-w-0 items-center gap-2 text-[clamp(11px,2.8cqw,13px)] text-sig-maint">
+            <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] flex min-w-0 items-center gap-2 text-[clamp(11px,2.8cqw,13px)] text-muted-foreground">
               <span className="size-1.5 shrink-0 rounded-full bg-sig-maint" />
               <span className="truncate">
                 Planned maintenance under way: {maintNow[0].title}
@@ -1061,7 +1061,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
             </p>
           )}
           {planned && !maintNow.length && !result.error && (
-            <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] flex items-center gap-2 text-[clamp(11px,2.8cqw,13px)] text-sig-maint">
+            <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] flex items-center gap-2 text-[clamp(11px,2.8cqw,13px)] text-muted-foreground">
               <span className="size-1.5 rounded-full bg-sig-maint" />
               Maintenance in {dur(planned.date.getTime() - tick)}
             </p>
