@@ -41,3 +41,7 @@ yarn-error.log*
 next-env.d.ts
 scripts/catalog-report.txt
 .reader/
+
+# landing page (site/)
+/site/.next/
+/site/out/

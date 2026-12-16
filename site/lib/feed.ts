@@ -1,0 +1,61 @@
+// What the landing page reads: the hosted feed service, and nothing else of ours.
+// The wall's tiles want the dashboard's own Feed shape, so each service's history is turned into that here.
+import type { Result } from "@/components/wall";
+import { POPULAR, type Source } from "@/lib/feeds";
+import { loadHealth } from "@/lib/health";
+import { LIVE } from "@/lib/live";
+import type { Item, Kind, State } from "@/lib/parse";
+
+type Event = { title: string; link: string; kind: Kind; phase: string; at: string };
+export type Now = { state: State; open?: Event[]; planned?: Event[]; last?: Event; unread?: string };
+export type Snapshot = { v: number; at: string; vendors: Record<string, Now> };
+type Listed = { id: string; name: string; category: string; page: string; domain?: string };
+type Past = Event & { state: State; start: string; end?: string; upcoming?: boolean; updates?: { at: string; phase: string; text?: string }[] };
+
+const get = async <T,>(path: string): Promise<T> => {
+  const res = await fetch(`${LIVE}/v1/${path}`);
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json();
+};
+
+// Every service the feed reads, as the dashboard's Source. The catalogue adds what the feed list leaves out (the feed address).
+const known = new Map(POPULAR.map((s) => [s.id, s]));
+export async function loadAll(): Promise<{ sources: Source[]; now: Snapshot }> {
+  const [list, now] = await Promise.all([get<{ vendors: Listed[] }>("vendors.json"), get<Snapshot>("current.json")]);
+  const sources = list.vendors.map((v) => known.get(v.id) ?? { ...v, url: "" });
+  return { sources, now };
+}
+
+const toItem = (e: Past): Item => {
+  const said = e.updates?.findLast((u) => u.text)?.text ?? "";
+  return {
+    title: e.title,
+    link: e.link,
+    date: new Date(e.at),
+    summary: said,
+    update: said,
+    phase: e.phase,
+    state: e.state,
+    kind: e.kind,
+    upcoming: !!e.upcoming,
+    start: new Date(e.start),
+    end: e.end ? new Date(e.end) : undefined,
+    steps: (e.updates ?? []).map((u) => ({ at: new Date(u.at), phase: u.phase })),
+  };
+};
+
+// One service's last 30 days, plus its component summary where the vendor publishes one (read from the vendor, as the wall does).
+// A service the feed could not read is shown as unread, never as fine.
+export async function loadOne(s: Source, now: Now | undefined): Promise<Result> {
+  if (!now || now.unread) return { loading: false, error: now?.unread ?? "Not read" };
+  try {
+    const [hist, health] = await Promise.all([
+      get<{ incidents: Past[] }>(`vendors/${s.id}.json`),
+      s.url ? loadHealth(s.url, s.health ? s.page : undefined) : Promise.resolve(null),
+    ]);
+    const items = hist.incidents.map(toItem).sort((a, b) => b.date.getTime() - a.date.getTime());
+    return { loading: false, feed: { title: s.name, items }, health };
+  } catch {
+    return { loading: false, error: "The feed could not be read just now" };
+  }
+}
