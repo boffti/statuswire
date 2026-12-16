@@ -12,7 +12,7 @@ Free, open source and self-hostable. No login, no pricing page, no paid tier.
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-171717?style=flat-square&logo=nextdotjs)
 ![PRs welcome](https://img.shields.io/badge/PRs-welcome-171717?style=flat-square)
 
-[Quick start](#quick-start) · [Features](#features) · [Add a vendor](#add-a-vendor) · [Architecture](#architecture) · [Roadmap](#roadmap)
+[Quick start](#quick-start) · [Features](#features) · [Add a vendor](#add-a-vendor) · [Architecture](#architecture) · [Trust](TRUST.md)
 
 <br />
 
@@ -139,22 +139,9 @@ Vendors that the finder could not match are listed in `scripts/catalog-report.tx
 
 ## Architecture
 
-There are two repos: this dashboard, and [statuswire-feeds](https://github.com/boffti/statuswire-feeds), a service that reads every vendor once a minute and publishes the result for everyone. The feeds service is live on Cloudflare. The dashboard does not use it yet; it still reads each vendor from the browser.
+There are two repos: this dashboard, and [statuswire-feeds](https://github.com/boffti/statuswire-feeds), a service that reads every vendor once a minute and publishes the result for everyone. The dashboard reads each vendor from the browser.
 
 A map of the stack as it is built today is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
-
-## Roadmap
-
-| Status | Item |
-| :---: | --- |
-| ✅ | No-scroll wall with incident cards, component health and a shared timeline |
-| ✅ | Catalogue of 350 verified vendors and a searchable picker |
-| 🔜 | Adapters for vendors that publish JSON instead of a feed (Shopify, Salesforce, Microsoft 365 and others) |
-| 🔜 | Hosted version at `statuswire.foo` |
-| 🔜 | Feeds service: one reader for every vendor, published as plain files |
-| 🔜 | Alerts by email, Slack, Teams and Discord |
-| 🔜 | Shareable wall links |
-| 🔜 | Docker image and a team server with single sign-on, teams and an audit log |
 
 ## Contributing
 
@@ -164,7 +151,7 @@ Before you open one, run the checks:
 
 ```bash
 npx tsc --noEmit
-node --experimental-strip-types lib/classify.check.ts
+pnpm check
 ```
 
 ## License
