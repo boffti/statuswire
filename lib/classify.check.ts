@@ -90,6 +90,14 @@ const after = new Map([["a|x", "ax"], ["d|w", "dw"]]);
 assert.deepEqual(incidentChanges(before, after, new Set(["a", "b", "d"])), { opened: ["dw"], resolved: ["by"] });
 console.log("incidentChanges: all checks passed");
 
+import { missed } from "./wall.ts";
+{
+  const ev = (name: string, start: number, end?: number, over = {}) => ({ name, item: { kind: "incident", state: end ? "ok" : "incident", upcoming: false, start: new Date(start), ...(end && { end: new Date(end) }), ...over } });
+  const list = missed([ev("old", 10, 20), ev("closed while away", 10, 150), ev("came and went", 110, 120), ev("still open", 130), ev("open before", 50), ev("maintenance", 140, undefined, { kind: "maintenance" })], 100);
+  assert.deepEqual(list.map((x) => [x.name, x.what]), [["closed while away", "resolved"], ["still open", "opened"], ["came and went", "resolved"]]);
+  console.log("missed: all checks passed");
+}
+
 import { offPin, pinHealth } from "./health.ts";
 // Pinning Paris only: the Ashburn outage no longer counts, the Paris maintenance does.
 const paris = pinHealth(h, ["Regions / Paris"]);

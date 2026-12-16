@@ -17,11 +17,13 @@ import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } f
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
-import { incidentChanges, tilesThatFit, verdict } from "@/lib/wall";
+import { incidentChanges, missed, tilesThatFit, verdict } from "@/lib/wall";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
 const NOTIFY_KEY = "statuswire:notify";
+const SEEN_KEY = "statuswire:seen"; // when this browser last had the wall in view
+const AWAY_MS = 30 * 60_000; // gone for longer than this and the rail says what changed meanwhile
 const REFRESH_MS = 2 * 60 * 1000;
 const DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -145,6 +147,25 @@ export default function Home() {
   const [fullscreen, setFullscreen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   useEffect(() => setRailOpen(localStorage.getItem(RAIL_KEY) !== "closed"), []);
+  // "Since you last looked": while the wall is in view it stamps the time once a minute. Coming back after a
+  // long gap, the last stamp is where the catching up starts.
+  const [since, setSince] = useState<number | null>(null);
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      const last = Number(localStorage.getItem(SEEN_KEY));
+      if (last && Date.now() - last > AWAY_MS) setSince(last);
+      localStorage.setItem(SEEN_KEY, String(Date.now()));
+    };
+    look();
+    const t = setInterval(look, 60_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
+  const [allRecent, setAllRecent] = useState(false);
   const [notify, setNotify] = useState(false);
   useEffect(() => setNotify(localStorage.getItem(NOTIFY_KEY) === "on" && "Notification" in window && Notification.permission === "granted"), []);
   const toggleNotify = async () => {
@@ -275,7 +296,7 @@ export default function Home() {
     () =>
       Object.values(
         Object.groupBy(
-          all.filter(({ item }) => now && item.upcoming && item.date.getTime() > now).sort((a, b) => a.item.date.getTime() - b.item.date.getTime()),
+          all.filter(({ item }) => now && item.upcoming && item.date.getTime() > now && item.date.getTime() - now < DAY_MS).sort((a, b) => a.item.date.getTime() - b.item.date.getTime()),
           (x) => x.source.id,
         ),
       )
@@ -299,7 +320,16 @@ export default function Home() {
   };
   const addCustom = (s: Source) => setSaved((x) => x && { ...x, custom: [...x.custom, s] });
 
-  const rail = useAutoTop(RAIL_RETURN_MS, recent.length + planned.length);
+  const away = useMemo(() => (since ? missed(all, since) : []), [all, since]);
+  // One line per service with something open: its incident if it has one, else its maintenance. Incidents first, oldest first.
+  const rank = (x: (typeof open)[number]) => (x.item.state === "incident" ? 0 : 1);
+  const nowRows = Object.values(Object.groupBy(open, (o) => o.source.id))
+    .map((g) => ({ ...g!.toSorted((a, b) => rank(a) - rank(b) || a.item.start.getTime() - b.item.start.getTime())[0], n: g!.length }))
+    .sort((a, b) => rank(a) - rank(b) || a.item.start.getTime() - b.item.start.getTime());
+  const lastEnd = Math.max(0, ...all.filter(({ item }) => item.kind === "incident" && item.state === "ok").map(({ item }) => (item.end ?? item.date).getTime()));
+  const quietMs = lastEnd ? (clock?.getTime() ?? now) - lastEnd : undefined;
+  const quietFor = quietMs === undefined ? undefined : quietMs < DAY_MS ? ([Math.max(1, Math.floor(quietMs / 3_600_000)), quietMs < 2 * 3_600_000 ? "hour" : "hours"] as const) : ([Math.floor(quietMs / DAY_MS), quietMs < 2 * DAY_MS ? "day" : "days"] as const);
+  const rail = useAutoTop(RAIL_RETURN_MS, `${recent.length} ${planned.length} ${away.length} ${allRecent}`);
   // Open incidents get the big cards on top; everything else shares the grid below.
   const hot = sources.filter((s) => down.has(s.id));
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
@@ -475,7 +505,7 @@ export default function Home() {
           )}
         </div>
 
-        {/* Rail: the week in numbers, what is planned, what already happened. Scrolls on its own; drifts back to the top after a pause. */}
+        {/* Rail: what needs attention, most urgent first: now, next, what you missed, the week, the recent past. Drifts back to the top after a pause. */}
         <Button
           variant="ghost"
           aria-label={railOpen ? "Hide side panel" : "Show side panel"}
@@ -501,56 +531,97 @@ export default function Home() {
               </div>
             ) : (
               <>
-                <h2 className="mb-2 text-xs text-muted-foreground">Last 7 days</h2>
-                <dl className="mb-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-                  <dt className="text-secondary-foreground">Incidents</dt>
-                  <dd className="text-right font-mono tabular-nums">{week.count}</dd>
-                  {week.longest && (
+                {/* Now: the largest thing here. The wall's cards carry the detail, so this is an index: one line per service with something open. */}
+                <RailSection>
+                  {nowRows.length === 0 ? (
+                    <BigLine n={quietFor?.[0]} unit={quietFor ? `${quietFor[1]} ${unread ? "since the last incident we could see" : "all clear"}` : unread ? "Nothing open that we could see" : "All clear"} />
+                  ) : (
                     <>
-                      <dt className="text-secondary-foreground">Longest</dt>
-                      <dd className="truncate text-right">
-                        <span className="text-muted-foreground">{week.longest.source.name}</span> <span className="font-mono tabular-nums">{dur(week.longest.ms)}</span>
-                      </dd>
+                      <BigLine
+                        n={down.size || nowRows.length}
+                        tone={down.size ? "text-sig-down" : "text-sig-maint"}
+                        unit={down.size ? `open ${down.size === 1 ? "incident" : "incidents"}${nowRows.length > down.size ? ` · ${nowRows.length - down.size} in maintenance` : ""}` : "in maintenance"}
+                      />
+                      <ul className="mt-3">
+                        {nowRows.map(({ source, item, n }) => (
+                          <li key={source.id}>
+                            <button type="button" onClick={() => setSelected(source)} className={cn(RAIL_ROW, "flex w-full items-center gap-2.5 text-left text-[13px]")}>
+                              <Signal state={item.state} live />
+                              <span className="shrink-0 font-medium">{source.name}</span>
+                              <span className="truncate text-secondary-foreground">
+                                {item.phase || LABEL[item.state]}
+                                {n > 1 && ` +${n - 1}`}
+                              </span>
+                              {/* Only where the feed gives real update times: one with a single time per incident knows only its latest update. */}
+                              {item.state === "incident" && item.steps.length > 0 && (
+                                <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{dur(tick - item.start.getTime())}</span>
+                              )}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
                     </>
                   )}
-                  {week.most && week.most.n > 1 && (
-                    <>
-                      <dt className="text-secondary-foreground">Most incidents</dt>
-                      <dd className="truncate text-right">
-                        <span className="text-muted-foreground">{week.most.name}</span> <span className="font-mono tabular-nums">{week.most.n}</span>
-                      </dd>
-                    </>
-                  )}
-                </dl>
+                </RailSection>
 
                 {planned.length > 0 && (
-                  <>
-                    <h2 className="mb-2 text-xs text-muted-foreground">Planned maintenance</h2>
-                    <ol className="mb-6">
+                  <RailSection>
+                    <RailHead n={planned.reduce((n, p) => n + p.n, 0)}>Next 24 hours</RailHead>
+                    <ol>
                       {planned.map(({ source, item, n }) => (
-                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`${n > 1 ? `${n} windows · next ` : ""}in ${dur(item.date.getTime() - tick)}`} />
+                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`in ${dur(item.date.getTime() - tick)}`} more={n > 1 ? `+${n - 1} more` : undefined} />
                       ))}
                     </ol>
-                  </>
+                  </RailSection>
                 )}
 
-                <h2 className="mb-2 text-xs text-muted-foreground">Resolved in the last 14 days</h2>
-                {recent.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nothing reported</p>
-                ) : (
-                  <ol>
-                    {recent.map(({ source, item }) => {
-                      const took = item.end ? item.end.getTime() - item.start.getTime() : 0;
-                      return (
-                        <RailRow
-                          key={source.id + item.link + item.date.getTime()}
-                          source={source}
-                          item={item}
-                          meta={`${took > 60_000 ? `${dur(took)} · ` : ""}${utcDay(item.date)}`}
-                        />
-                      );
-                    })}
-                  </ol>
+                {away.length > 0 && (
+                  <RailSection>
+                    <RailHead n={away.length}>
+                      Since you last looked
+                      <Button variant="ghost" size="xs" className="ml-2 text-muted-foreground" onClick={() => setSince(null)}>
+                        Clear
+                      </Button>
+                    </RailHead>
+                    <ol>
+                      {away.map(({ source, item, what, at }) => (
+                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} dot={what === "opened" ? "incident" : "ok"} meta={`${what} ${ago(at, tick)}`} />
+                      ))}
+                    </ol>
+                  </RailSection>
+                )}
+
+                <RailSection>
+                  <RailHead>Last 7 days</RailHead>
+                  <dl className="grid grid-cols-3 gap-3">
+                    <Figure label="incidents">{week.count}</Figure>
+                    {week.longest && <Figure label="longest" by={week.longest.source.name}>{dur(week.longest.ms)}</Figure>}
+                    {week.most && week.most.n > 1 && <Figure label="most" by={week.most.name}>{week.most.n}</Figure>}
+                  </dl>
+                </RailSection>
+
+                {recent.length > 0 && (
+                  <RailSection>
+                    <RailHead>Recently resolved</RailHead>
+                    <ol>
+                      {recent.slice(0, allRecent ? undefined : RECENT_SHOWN).map(({ source, item }) => {
+                        const took = item.end ? item.end.getTime() - item.start.getTime() : 0;
+                        return (
+                          <RailRow
+                            key={source.id + item.link + item.date.getTime()}
+                            source={source}
+                            item={item}
+                            meta={`${took > 60_000 ? `${dur(took)} · ` : ""}${utcDay(item.date)}`}
+                          />
+                        );
+                      })}
+                    </ol>
+                    {recent.length > RECENT_SHOWN && (
+                      <Button variant="ghost" size="xs" className="mt-1 -ml-2 text-muted-foreground" onClick={() => setAllRecent((x) => !x)}>
+                        {allRecent ? "Show fewer" : `Show all ${recent.length}`}
+                      </Button>
+                    )}
+                  </RailSection>
                 )}
               </>
             )}
@@ -571,20 +642,60 @@ export default function Home() {
   );
 }
 
-function RailRow({ source, item, meta }: { source: Source; item: Item; meta: string }) {
+const RECENT_SHOWN = 5;
+const RAIL_ROW = "-mx-2 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-foreground/[0.04]";
+
+// The rail reads top to bottom by urgency. Each block is a section; one with nothing to say is not drawn.
+function RailSection({ children }: { children: React.ReactNode }) {
+  return <section className="border-t py-4 first:border-t-0 first:pt-0 last:pb-0">{children}</section>;
+}
+
+function RailHead({ children, n }: { children: React.ReactNode; n?: number }) {
+  return (
+    <h2 className="mb-1.5 flex items-center text-[13px] font-medium">
+      {children}
+      {n !== undefined && <span className="ml-auto font-mono text-xs font-normal text-muted-foreground tabular-nums">{n}</span>}
+    </h2>
+  );
+}
+
+// The rail's one big figure, in the tiles' own style: how long it has been quiet, or how many things are open.
+function BigLine({ n, unit, tone }: { n?: number; unit: string; tone?: string }) {
+  return (
+    <p className="flex items-baseline gap-2 leading-none">
+      {n !== undefined && <span className={cn("text-[44px] font-medium tracking-tight tabular-nums", tone)}>{n}</span>}
+      <span className={n === undefined ? "text-[15px]" : "text-muted-foreground"}>{unit}</span>
+    </p>
+  );
+}
+
+function Figure({ label, by, children }: { label: string; by?: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dd className="truncate text-[22px] leading-tight font-medium tracking-tight tabular-nums">{children}</dd>
+      <dt className="truncate text-xs text-muted-foreground">
+        {label}
+        {by && <span className="block truncate text-secondary-foreground">{by}</span>}
+      </dt>
+    </div>
+  );
+}
+
+function RailRow({ source, item, meta, more, dot }: { source: Source; item: Item; meta: string; more?: string; dot?: State }) {
   return (
     <li>
-      <a
-        href={item.link || source.page}
-        target="_blank"
-        rel="noreferrer"
-        className="-mx-2 block rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-foreground/[0.04]"
-      >
+      <a href={item.link || source.page} target="_blank" rel="noreferrer" className={cn(RAIL_ROW, "block")}>
         <span className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="font-medium">{source.name}</span>
+          <span className="flex min-w-0 items-center gap-2 font-medium">
+            {dot && <Signal state={dot} className="size-1.5" />}
+            <span className="truncate">{source.name}</span>
+          </span>
           <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{meta}</span>
         </span>
-        <span className="line-clamp-1 block text-[13px] text-secondary-foreground">{item.title}</span>
+        <span className="flex items-baseline justify-between gap-2 text-[13px] text-secondary-foreground">
+          <span className="line-clamp-1">{item.title}</span>
+          {more && <span className="shrink-0 text-xs text-muted-foreground">{more}</span>}
+        </span>
       </a>
     </li>
   );
@@ -1603,9 +1714,22 @@ function AddDialog({
 
   return (
     <Dialog>
-      <DialogTrigger render={<Button size="sm" className="ml-2" />}>
-        <PlusIcon className="size-4" strokeWidth={1.5} /> <span className="max-sm:hidden">Add services</span>
-      </DialogTrigger>
+      {/* Loud only when it is the one thing to do. Once the wall has services, it is a quiet icon beside the menu. */}
+      {saved.ids.length + saved.custom.length === 0 ? (
+        <DialogTrigger render={<Button size="sm" className="ml-2" />}>
+          <PlusIcon className="size-4" strokeWidth={1.5} /> <span className="max-sm:hidden">Add services</span>
+        </DialogTrigger>
+      ) : (
+        <Hint
+          render={
+            <DialogTrigger render={<Button variant="ghost" size="icon" aria-label="Add services" />}>
+              <PlusIcon className="size-4" strokeWidth={1.5} />
+            </DialogTrigger>
+          }
+        >
+          Add services
+        </Hint>
+      )}
       <DialogPopup className="h-[min(760px,calc(100dvh-2rem))] sm:max-w-5xl">
         <div className="border-b px-5 pt-5 pb-4">
           <DialogTitle>Add services</DialogTitle>
