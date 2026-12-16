@@ -7,7 +7,9 @@ export type Part = { name: string; status: PartStatus; hit?: number; of?: number
 // An open incident or planned maintenance, with the parts the vendor says it touches (as pin keys).
 export type PartEvent = { id: string; parts: string[] };
 // `total`, `affected` and `maint` count the smallest parts (a group's children, not the group).
-export type Health = { parts: Part[]; bad: Part[]; total: number; affected: number; maint: number; events: PartEvent[] };
+export type Health = { parts: Part[]; bad: Part[]; total: number; affected: number; maint: number; events: PartEvent[]; resolve?: Resolve };
+// How long past incidents at this vendor took, from its own incident list: the median, over `n` resolved incidents.
+export type Resolve = { usual: number; n: number };
 
 // A pin names a top-level part ("API") or one child of a group ("Europe / Frankfurt, Germany - (FRA)").
 export const pinKey = (group: string | undefined, name: string) => (group ? `${group} / ${name}` : name);
@@ -106,16 +108,42 @@ export function healthUrl(feedUrl: string): string | null {
   }
 }
 
+// Statuspage lists its last 50 incidents with exact start and resolve times at /api/v2/incidents.json.
+// The median, not the mean: one week-long incident would otherwise swamp forty short ones.
+export function resolveTimes(json: unknown): Resolve | undefined {
+  const list = (json as { incidents?: { started_at?: string; created_at?: string; resolved_at?: string }[] } | null)?.incidents;
+  if (!Array.isArray(list)) return undefined;
+  const d = list
+    .map((i) => Date.parse(i.resolved_at ?? "") - Date.parse(i.started_at ?? i.created_at ?? ""))
+    .filter((ms) => ms > 60_000) // skips unresolved, back-dated and posted-already-resolved incidents
+    .sort((a, b) => a - b);
+  return d.length >= 3 ? { usual: d[d.length >> 1], n: d.length } : undefined;
+}
+
+// Past incidents change slowly: ask once an hour per vendor, not on every refresh.
+const past = new Map<string, { at: number; value?: Resolve }>();
+async function loadResolve(origin: string): Promise<Resolve | undefined> {
+  const hit = past.get(origin);
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.value;
+  let value = hit?.value; // a failed refresh keeps the last good answer
+  try {
+    const res = await fetch(`${origin}/api/v2/incidents.json`);
+    if (res.ok) value = resolveTimes(await res.json());
+  } catch {}
+  past.set(origin, { at: Date.now(), value });
+  return value;
+}
+
 const none = new Set<string>(); // don't keep asking pages that have no summary
 // `page` is given when the catalogue has already verified that this status page publishes a summary.
 export async function loadHealth(feedUrl: string, page?: string): Promise<Health | null> {
   const url = page ? `${new URL(page).origin}/api/v2/summary.json` : healthUrl(feedUrl);
   if (!url || none.has(url)) return null;
   try {
-    const res = await fetch(url, { cache: "no-store" });
+    const [res, resolve] = await Promise.all([fetch(url, { cache: "no-store" }), loadResolve(new URL(url).origin)]);
     const health = res.ok ? parseHealth(await res.json()) : null;
     if (!health) none.add(url);
-    return health;
+    return health && { ...health, resolve };
   } catch {
     none.add(url); // ponytail: a CORS block and a network blip look the same; a reload retries
     return null;
