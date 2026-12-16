@@ -1,0 +1,527 @@
+# name,domain,category[,status host if it isn't status.<domain> or <name>status.com]
+GitHub,github.com,Dev tools,www.githubstatus.com
+GitLab,gitlab.com,Dev tools,status.gitlab.com
+Bitbucket,bitbucket.org,Dev tools,bitbucket.status.atlassian.com
+npm,npmjs.org,Dev tools
+PyPI,python.org,Dev tools
+RubyGems,rubygems.org,Dev tools
+Docker,docker.com,Dev tools,www.dockerstatus.com
+CircleCI,circleci.com,Dev tools
+Travis CI,travis-ci.com,Dev tools,www.traviscistatus.com
+Buildkite,buildkite.com,Dev tools,www.buildkitestatus.com
+Sentry,sentry.io,Dev tools
+Linear,linear.app,Dev tools,linearstatus.com
+Jira,atlassian.com,Dev tools,jira-software.status.atlassian.com
+Confluence,atlassian.com,Productivity,confluence.status.atlassian.com
+Trello,trello.com,Productivity,trello.status.atlassian.com
+Atlassian,atlassian.com,Dev tools,status.atlassian.com
+Jira Service Management,atlassian.com,Support,jira-service-management.status.atlassian.com
+Opsgenie,opsgenie.com,Monitoring,opsgenie.status.atlassian.com
+Statuspage,statuspage.io,Monitoring,metastatuspage.com
+Codecov,codecov.io,Dev tools
+SonarCloud,sonarcloud.io,Dev tools,sonarcloud.statuspage.io
+Snyk,snyk.io,Security
+JFrog,jfrog.com,Dev tools
+Postman,postman.com,Dev tools
+LaunchDarkly,launchdarkly.com,Dev tools
+Split,split.io,Dev tools
+Bitrise,bitrise.io,Dev tools
+Codemagic,codemagic.io,Dev tools
+Expo,expo.dev,Dev tools
+Sourcegraph,sourcegraph.com,Dev tools
+Gitpod,gitpod.io,Dev tools,www.gitpodstatus.com
+Replit,replit.com,Dev tools
+CodeSandbox,codesandbox.io,Dev tools
+StackBlitz,stackblitz.com,Dev tools
+JetBrains,jetbrains.com,Dev tools
+Unity,unity.com,Dev tools
+Unreal Engine,epicgames.com,Dev tools
+Terraform Cloud,hashicorp.com,Dev tools
+HashiCorp,hashicorp.com,Dev tools
+Pulumi,pulumi.com,Dev tools
+Ansible,redhat.com,Dev tools
+Red Hat,redhat.com,Cloud
+Quay,quay.io,Dev tools
+Packagist,packagist.org,Dev tools
+crates.io,crates.io,Dev tools
+NuGet,nuget.org,Dev tools
+Maven Central,sonatype.com,Dev tools,status.maven.org
+Homebrew,brew.sh,Dev tools
+Depot,depot.dev,Dev tools
+Nx Cloud,nx.app,Dev tools
+Turborepo,turbo.build,Dev tools
+Chromatic,chromatic.com,Dev tools
+Percy,percy.io,Dev tools
+BrowserStack,browserstack.com,Dev tools
+Sauce Labs,saucelabs.com,Dev tools
+LambdaTest,lambdatest.com,Dev tools
+Cypress,cypress.io,Dev tools,www.cypressstatus.com
+Checkly,checklyhq.com,Monitoring,is.checkly.online
+Readme,readme.com,Dev tools,www.readmestatus.com
+GitBook,gitbook.com,Dev tools,www.gitbookstatus.com
+Mintlify,mintlify.com,Dev tools
+Read the Docs,readthedocs.org,Dev tools
+Swagger,smartbear.com,Dev tools
+Apollo GraphQL,apollographql.com,Dev tools
+Hasura,hasura.io,Dev tools
+Prisma,prisma.io,Dev tools,www.prisma-status.com
+Vercel,vercel.com,Hosting,www.vercel-status.com
+Netlify,netlify.com,Hosting,www.netlifystatus.com
+Render,render.com,Hosting
+Fly.io,fly.io,Hosting,status.flyio.net
+Railway,railway.app,Hosting
+Heroku,heroku.com,Hosting
+Supabase,supabase.com,Hosting
+Firebase,firebase.google.com,Hosting
+Deno Deploy,deno.com,Hosting,www.denostatus.com
+Koyeb,koyeb.com,Hosting
+Northflank,northflank.com,Hosting
+Platform.sh,platform.sh,Hosting
+Pantheon,pantheon.io,Hosting
+WP Engine,wpengine.com,Hosting,wpenginestatus.com
+Kinsta,kinsta.com,Hosting
+WordPress.com,wordpress.com,Hosting,wpcomstatus.com
+Squarespace,squarespace.com,Hosting
+Wix,wix.com,Hosting
+Webflow,webflow.com,Hosting
+Framer,framer.com,Hosting,www.framerstatus.com
+Ghost,ghost.org,Hosting
+GoDaddy,godaddy.com,Hosting
+Namecheap,namecheap.com,Hosting
+Hostinger,hostinger.com,Hosting,statuspage.hostinger.com
+DreamHost,dreamhost.com,Hosting,www.dreamhoststatus.com
+SiteGround,siteground.com,Hosting
+Bluehost,bluehost.com,Hosting
+Glitch,glitch.com,Hosting
+PythonAnywhere,pythonanywhere.com,Hosting
+Laravel Forge,laravel.com,Hosting
+Laravel Cloud,laravel.com,Hosting,status.cloud.laravel.com
+Coolify,coolify.io,Hosting
+Zeabur,zeabur.com,Hosting
+Convex,convex.dev,Hosting
+Appwrite,appwrite.io,Hosting
+Cloudflare,cloudflare.com,Cloud,www.cloudflarestatus.com
+DigitalOcean,digitalocean.com,Cloud
+Linode,linode.com,Cloud
+Vultr,vultr.com,Cloud
+Hetzner,hetzner.com,Cloud
+OVHcloud,ovhcloud.com,Cloud
+Scaleway,scaleway.com,Cloud
+Oracle Cloud,oracle.com,Cloud,ocistatus.oraclecloud.com
+IBM Cloud,ibm.com,Cloud
+Backblaze,backblaze.com,Cloud
+Wasabi,wasabi.com,Cloud
+Fastly,fastly.com,Cloud,www.fastlystatus.com
+Akamai,akamai.com,Cloud,www.akamaistatus.com
+Bunny,bunny.net,Cloud
+KeyCDN,keycdn.com,Cloud
+jsDelivr,jsdelivr.com,Cloud
+unpkg,unpkg.com,Cloud
+Imgix,imgix.com,Cloud
+Cloudinary,cloudinary.com,Cloud
+ImageKit,imagekit.io,Cloud
+Uploadcare,uploadcare.com,Cloud
+NS1,ns1.com,Cloud
+DNSimple,dnsimple.com,Cloud,dnsimplestatus.com
+Dyn,dyn.com,Cloud
+Equinix,equinix.com,Cloud
+Packet,equinixmetal.com,Cloud
+UpCloud,upcloud.com,Cloud
+Civo,civo.com,Cloud
+CoreWeave,coreweave.com,Cloud
+Lambda,lambdalabs.com,Cloud
+RunPod,runpod.io,Cloud,uptime.runpod.io
+Paperspace,paperspace.com,Cloud
+Tailscale,tailscale.com,Cloud
+ngrok,ngrok.com,Cloud
+ZeroTier,zerotier.com,Cloud
+OpenAI,openai.com,AI
+Claude,claude.com,AI
+Google AI Studio,ai.google.dev,AI
+Mistral,mistral.ai,AI
+Cohere,cohere.com,AI
+Perplexity,perplexity.ai,AI,status.perplexity.com
+Hugging Face,huggingface.co,AI
+Replicate,replicate.com,AI,www.replicatestatus.com
+Together AI,together.ai,AI
+Groq,groq.com,AI,groqstatus.com
+Fireworks AI,fireworks.ai,AI
+OpenRouter,openrouter.ai,AI
+DeepSeek,deepseek.com,AI
+xAI,x.ai,AI
+ElevenLabs,elevenlabs.io,AI
+Stability AI,stability.ai,AI
+Midjourney,midjourney.com,AI
+Runway,runwayml.com,AI
+Pinecone,pinecone.io,AI
+Weaviate,weaviate.io,AI
+Qdrant,qdrant.io,AI
+LangSmith,langchain.com,AI,status.smith.langchain.com
+Langfuse,langfuse.com,AI
+Weights & Biases,wandb.ai,AI
+Modal,modal.com,AI
+Baseten,baseten.co,AI
+Anyscale,anyscale.com,AI
+AssemblyAI,assemblyai.com,AI
+Deepgram,deepgram.com,AI
+Cerebras,cerebras.ai,AI
+Vapi,vapi.ai,AI
+Lovable,lovable.dev,AI
+Bolt,bolt.new,AI
+v0,v0.dev,AI
+Windsurf,windsurf.com,AI
+Slack,slack.com,Communication,slack-status.com
+Discord,discord.com,Communication,discordstatus.com
+Zoom,zoom.us,Communication,www.zoomstatus.com
+Microsoft Teams,microsoft.com,Communication
+Google Workspace,google.com,Productivity
+Twilio,twilio.com,Communication
+SendGrid,sendgrid.com,Email
+Mailgun,mailgun.com,Email
+Postmark,postmarkapp.com,Email
+Resend,resend.com,Email,resend-status.com
+Mailchimp,mailchimp.com,Email
+Mandrill,mandrill.com,Email
+Brevo,brevo.com,Email
+Amazon SES,aws.amazon.com,Email
+SparkPost,sparkpost.com,Email
+Mailjet,mailjet.com,Email
+Loops,loops.so,Email
+Customer.io,customer.io,Email
+Klaviyo,klaviyo.com,Email
+ConvertKit,kit.com,Email
+Buttondown,buttondown.email,Email
+Beehiiv,beehiiv.com,Email
+Substack,substack.com,Email
+Fastmail,fastmail.com,Email,fastmailstatus.com
+Proton,proton.me,Email
+Telegram,telegram.org,Communication
+WhatsApp Business,whatsapp.com,Communication
+Vonage,vonage.com,Communication,www.vonagestatus.com
+Plivo,plivo.com,Communication
+MessageBird,bird.com,Communication
+Sinch,sinch.com,Communication
+Telnyx,telnyx.com,Communication
+Bandwidth,bandwidth.com,Communication
+RingCentral,ringcentral.com,Communication
+Dialpad,dialpad.com,Communication
+Aircall,aircall.io,Communication
+Webex,webex.com,Communication
+GoTo,goto.com,Communication
+Loom,loom.com,Communication,www.loomstatus.com
+Calendly,calendly.com,Productivity,www.calendlystatus.com
+Cal.com,cal.com,Productivity
+Daily,daily.co,Communication
+LiveKit,livekit.io,Communication
+Agora,agora.io,Communication
+Stream,getstream.io,Communication
+Pusher,pusher.com,Communication
+Ably,ably.com,Communication
+PubNub,pubnub.com,Communication
+OneSignal,onesignal.com,Communication
+Knock,knock.app,Communication
+Courier,courier.com,Communication
+Mattermost,mattermost.com,Communication
+Front,front.com,Support,www.frontstatus.com
+Figma,figma.com,Design
+Canva,canva.com,Design,www.canvastatus.com
+Adobe,adobe.com,Design
+Miro,miro.com,Design
+Sketch,sketch.com,Design
+InVision,invisionapp.com,Design
+Zeplin,zeplin.io,Design
+Lucid,lucid.co,Design
+Whimsical,whimsical.com,Design
+Storyblok,storyblok.com,Design
+Stripe,stripe.com,Payments
+PayPal,paypal.com,Payments,www.paypal-status.com
+Braintree,braintreepayments.com,Payments
+Square,squareup.com,Payments,www.issquareup.com
+Adyen,adyen.com,Payments
+Checkout.com,checkout.com,Payments
+Paddle,paddle.com,Payments,paddlestatus.com
+Lemon Squeezy,lemonsqueezy.com,Payments
+Chargebee,chargebee.com,Payments
+Recurly,recurly.com,Payments
+Plaid,plaid.com,Payments
+Wise,wise.com,Payments
+Razorpay,razorpay.com,Payments
+Mollie,mollie.com,Payments
+Klarna,klarna.com,Payments
+Affirm,affirm.com,Payments
+Coinbase,coinbase.com,Payments
+Kraken,kraken.com,Payments
+Binance,binance.com,Payments
+Mercury,mercury.com,Payments
+Brex,brex.com,Payments
+Ramp,ramp.com,Payments
+QuickBooks,intuit.com,Payments,status.quickbooks.intuit.com
+Xero,xero.com,Payments
+Gusto,gusto.com,HR
+Rippling,rippling.com,HR
+Deel,deel.com,HR
+BambooHR,bamboohr.com,HR
+Workday,workday.com,HR
+ADP,adp.com,HR
+Greenhouse,greenhouse.io,HR
+Lever,lever.co,HR
+Ashby,ashbyhq.com,HR
+Lattice,lattice.com,HR
+RevenueCat,revenuecat.com,Payments
+Polar,polar.sh,Payments
+Avalara,avalara.com,Payments
+TaxJar,taxjar.com,Payments
+MongoDB,mongodb.com,Data
+Redis,redis.io,Data
+Upstash,upstash.com,Data
+PlanetScale,planetscale.com,Data,www.planetscalestatus.com
+Neon,neon.tech,Data,neonstatus.com
+Turso,turso.tech,Data
+CockroachDB,cockroachlabs.com,Data
+Snowflake,snowflake.com,Data
+Databricks,databricks.com,Data
+Elastic,elastic.co,Data
+Algolia,algolia.com,Data
+Meilisearch,meilisearch.com,Data
+Typesense,typesense.org,Data
+Confluent,confluent.io,Data
+Fivetran,fivetran.com,Data
+Airbyte,airbyte.com,Data
+dbt Cloud,getdbt.com,Data
+Segment,segment.com,Data
+ClickHouse,clickhouse.com,Data
+Timescale,timescale.com,Data
+InfluxDB,influxdata.com,Data
+Fauna,fauna.com,Data
+Couchbase,couchbase.com,Data
+Aiven,aiven.io,Data
+Xata,xata.io,Data
+SingleStore,singlestore.com,Data
+Tinybird,tinybird.co,Data
+MotherDuck,motherduck.com,Data
+Airtable,airtable.com,Productivity
+Contentful,contentful.com,Data,www.contentfulstatus.com
+Sanity,sanity.io,Data,www.sanity-status.com
+Strapi,strapi.io,Data
+Prismic,prismic.io,Data
+Hygraph,hygraph.com,Data
+Directus,directus.io,Data
+Auth0,auth0.com,Security
+Okta,okta.com,Security
+Clerk,clerk.com,Security
+WorkOS,workos.com,Security
+Stytch,stytch.com,Security
+1Password,1password.com,Security
+Bitwarden,bitwarden.com,Security
+LastPass,lastpass.com,Security
+Dashlane,dashlane.com,Security
+Duo,duo.com,Security
+OneLogin,onelogin.com,Security
+JumpCloud,jumpcloud.com,Security
+Ping Identity,pingidentity.com,Security
+CrowdStrike,crowdstrike.com,Security
+Vanta,vanta.com,Security
+Drata,drata.com,Security
+Doppler,doppler.com,Security,www.dopplerstatus.com
+Infisical,infisical.com,Security
+Let's Encrypt,letsencrypt.org,Security,letsencrypt.status.io
+DigiCert,digicert.com,Security
+Zscaler,zscaler.com,Security
+Wiz,wiz.io,Security
+hCaptcha,hcaptcha.com,Security
+Datadog,datadoghq.com,Monitoring
+New Relic,newrelic.com,Monitoring
+Grafana Cloud,grafana.com,Monitoring
+PagerDuty,pagerduty.com,Monitoring
+Honeycomb,honeycomb.io,Monitoring
+Splunk,splunk.com,Monitoring
+Dynatrace,dynatrace.com,Monitoring
+Better Stack,betterstack.com,Monitoring
+UptimeRobot,uptimerobot.com,Monitoring
+Pingdom,pingdom.com,Monitoring
+StatusCake,statuscake.com,Monitoring
+incident.io,incident.io,Monitoring
+Rollbar,rollbar.com,Monitoring
+Bugsnag,bugsnag.com,Monitoring
+LogRocket,logrocket.com,Monitoring
+Logtail,logtail.com,Monitoring
+Papertrail,papertrailapp.com,Monitoring,www.papertrailstatus.com
+Loggly,loggly.com,Monitoring
+Sumo Logic,sumologic.com,Monitoring
+Axiom,axiom.co,Monitoring
+Cronitor,cronitor.io,Monitoring
+Healthchecks.io,healthchecks.io,Monitoring
+FireHydrant,firehydrant.com,Monitoring,firehydrant.statuspage.io
+Rootly,rootly.com,Monitoring
+Instatus,instatus.com,Monitoring
+AppSignal,appsignal.com,Monitoring
+Raygun,raygun.com,Monitoring
+Highlight,highlight.io,Monitoring
+PostHog,posthog.com,Analytics
+Mixpanel,mixpanel.com,Analytics
+Amplitude,amplitude.com,Analytics
+Heap,heap.io,Analytics
+Plausible,plausible.io,Analytics
+Fathom,usefathom.com,Analytics
+Hotjar,hotjar.com,Analytics
+FullStory,fullstory.com,Analytics
+Looker,looker.com,Analytics
+Tableau,tableau.com,Analytics,trust.tableau.com
+Metabase,metabase.com,Analytics
+Mode,mode.com,Analytics
+Hex,hex.tech,Analytics
+Optimizely,optimizely.com,Analytics
+Statsig,statsig.com,Analytics
+Pendo,pendo.io,Analytics
+AppsFlyer,appsflyer.com,Analytics
+Branch,branch.io,Analytics
+Adjust,adjust.com,Analytics
+Notion,notion.so,Productivity,www.notion-status.com
+Asana,asana.com,Productivity
+ClickUp,clickup.com,Productivity
+monday.com,monday.com,Productivity
+Basecamp,basecamp.com,Productivity,www.basecampstatus.com
+Todoist,todoist.com,Productivity
+Evernote,evernote.com,Productivity
+Dropbox,dropbox.com,Productivity
+Box,box.com,Productivity
+Zapier,zapier.com,Productivity
+Make,make.com,Productivity
+n8n,n8n.io,Productivity
+IFTTT,ifttt.com,Productivity
+Retool,retool.com,Productivity
+Coda,coda.io,Productivity
+Smartsheet,smartsheet.com,Productivity
+Wrike,wrike.com,Productivity
+Shortcut,shortcut.com,Productivity
+Height,height.app,Productivity
+Typeform,typeform.com,Productivity
+Jotform,jotform.com,Productivity
+Tally,tally.so,Productivity
+DocuSign,docusign.com,Productivity
+PandaDoc,pandadoc.com,Productivity
+Dropbox Sign,hellosign.com,Productivity
+Grammarly,grammarly.com,Productivity
+Obsidian,obsidian.md,Productivity
+Raycast,raycast.com,Productivity
+Superhuman,superhuman.com,Productivity
+Bubble,bubble.io,Productivity
+Glide,glideapps.com,Productivity
+Softr,softr.io,Productivity
+HubSpot,hubspot.com,Marketing
+Salesforce,salesforce.com,Marketing
+Marketo,marketo.com,Marketing
+Pipedrive,pipedrive.com,Marketing
+Close,close.com,Marketing
+Attio,attio.com,Marketing
+Apollo,apollo.io,Marketing
+Outreach,outreach.io,Marketing
+Salesloft,salesloft.com,Marketing
+Gong,gong.io,Marketing
+ActiveCampaign,activecampaign.com,Marketing
+Braze,braze.com,Marketing
+Iterable,iterable.com,Marketing
+Hootsuite,hootsuite.com,Marketing
+Buffer,buffer.com,Marketing
+Sprout Social,sproutsocial.com,Marketing
+Semrush,semrush.com,Marketing
+Ahrefs,ahrefs.com,Marketing
+Unbounce,unbounce.com,Marketing
+Clearbit,clearbit.com,Marketing
+ZoomInfo,zoominfo.com,Marketing
+Zendesk,zendesk.com,Support
+Intercom,intercom.com,Support,www.intercomstatus.com
+Freshdesk,freshworks.com,Support
+Help Scout,helpscout.com,Support
+Crisp,crisp.chat,Support
+Drift,drift.com,Support
+Gorgias,gorgias.com,Support
+Kustomer,kustomer.com,Support
+ServiceNow,servicenow.com,Support
+Plain,plain.com,Support
+Pylon,usepylon.com,Support
+Tawk.to,tawk.to,Support
+LiveChat,livechat.com,Support
+Olark,olark.com,Support
+Canny,canny.io,Support
+Shopify,shopify.com,Commerce,www.shopifystatus.com
+BigCommerce,bigcommerce.com,Commerce
+WooCommerce,woocommerce.com,Commerce
+Magento,adobe.com,Commerce
+Etsy,etsy.com,Commerce
+eBay,ebay.com,Commerce
+Gumroad,gumroad.com,Commerce
+Printful,printful.com,Commerce
+ShipStation,shipstation.com,Commerce
+Shippo,goshippo.com,Commerce
+EasyPost,easypost.com,Commerce,www.easypoststatus.com
+Recharge,rechargepayments.com,Commerce
+Yotpo,yotpo.com,Commerce
+commercetools,commercetools.com,Commerce
+Medusa,medusajs.com,Commerce
+Snipcart,snipcart.com,Commerce
+Instacart,instacart.com,Commerce
+DoorDash,doordash.com,Commerce
+Mux,mux.com,Media
+Vimeo,vimeo.com,Media,www.vimeostatus.com
+Wistia,wistia.com,Media
+Twitch,twitch.tv,Media
+Spotify,spotify.com,Media
+SoundCloud,soundcloud.com,Media
+Brightcove,brightcove.com,Media
+JW Player,jwplayer.com,Media
+Descript,descript.com,Media
+Riverside,riverside.fm,Media
+Transistor,transistor.fm,Media
+Reddit,reddit.com,Social,www.redditstatus.com
+X,x.com,Social,api.twitterstat.us
+Meta,meta.com,Social,metastatus.com
+LinkedIn,linkedin.com,Social,www.linkedin-apistatus.com
+Pinterest,pinterest.com,Social,www.pintereststatus.com
+Snap,snap.com,Social
+Tumblr,tumblr.com,Social
+Medium,medium.com,Social,medium.statuspage.io
+DEV,dev.to,Social,status.dev.to
+Stack Overflow,stackoverflow.com,Social,www.stackstatus.net
+Hacker News,ycombinator.com,Social
+Bluesky,bsky.app,Social
+Mastodon,mastodon.social,Social
+Duolingo,duolingo.com,Social
+Strava,strava.com,Social
+Epic Games,epicgames.com,Gaming
+Steam,steampowered.com,Gaming
+Roblox,roblox.com,Gaming
+Riot Games,riotgames.com,Gaming
+PlayStation,playstation.com,Gaming
+Xbox,xbox.com,Gaming
+Nintendo,nintendo.com,Gaming
+Minecraft,minecraft.net,Gaming
+Mapbox,mapbox.com,Data
+Google Maps Platform,google.com,Data
+HERE,here.com,Data
+Radar,radar.com,Data
+Twilio Segment,segment.com,Data
+Apple Developer,apple.com,Dev tools
+Google Play,google.com,Dev tools
+TestFlight,apple.com,Dev tools
+Fastlane,fastlane.tools,Dev tools
+Sanity Studio,sanity.io,Data
+Temporal,temporal.io,Dev tools
+Inngest,inngest.com,Dev tools
+Trigger.dev,trigger.dev,Dev tools
+Svix,svix.com,Dev tools
+Hookdeck,hookdeck.com,Dev tools
+Kong,konghq.com,Dev tools
+Zuplo,zuplo.com,Dev tools
+Stainless,stainless.com,Dev tools
+Speakeasy,speakeasy.com,Dev tools
+Liveblocks,liveblocks.io,Dev tools
+PartyKit,partykit.io,Dev tools
+Sanity CDN,sanity.io,Data
+Browserbase,browserbase.com,Dev tools
+Apify,apify.com,Dev tools
+Firecrawl,firecrawl.dev,Dev tools
+ScrapingBee,scrapingbee.com,Dev tools
+Bright Data,brightdata.com,Dev tools
+E2B,e2b.dev,Dev tools
+Daytona,daytona.io,Dev tools

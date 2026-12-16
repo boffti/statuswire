@@ -1,7 +1,10 @@
-export type Source = { id: string; name: string; url: string; page: string; category: string };
+import catalog from "./catalog.json";
 
-// Curated starting set. Each URL was checked to return RSS/Atom on 2026-12-15.
-export const POPULAR: Source[] = [
+// `relay`: the page refuses browsers, so read it through our relay. `health`: it publishes a component summary.
+export type Source = { id: string; name: string; url: string; page: string; category: string; domain?: string; relay?: boolean; health?: boolean };
+
+// Hand-checked entries, including pages whose feeds sit at unusual addresses (AWS, Google Cloud, GitLab, Slack).
+const HAND: Source[] = [
   { id: "github", name: "GitHub", category: "Dev tools", url: "https://www.githubstatus.com/history.rss", page: "https://www.githubstatus.com" },
   { id: "gitlab", name: "GitLab", category: "Dev tools", url: "https://status.gitlab.com/pages/5b36dc6502d06804c08349f7/rss", page: "https://status.gitlab.com" },
   { id: "npm", name: "npm", category: "Dev tools", url: "https://status.npmjs.org/history.rss", page: "https://status.npmjs.org" },
@@ -21,5 +24,13 @@ export const POPULAR: Source[] = [
   { id: "zoom", name: "Zoom", category: "Communication", url: "https://status.zoom.us/history.rss", page: "https://status.zoom.us" },
   { id: "figma", name: "Figma", category: "Design", url: "https://status.figma.com/history.rss", page: "https://status.figma.com" },
 ];
+
+// The rest comes from scripts/build-catalog.mjs, which finds and verifies feeds. Hand-checked entries win.
+const key = (s: Source) => s.name.toLowerCase();
+const taken = new Set(HAND.flatMap((h) => [h.id, key(h), new URL(h.page).hostname]));
+export const POPULAR: Source[] = [
+  ...HAND,
+  ...(catalog as Source[]).filter((c) => !taken.has(c.id) && !taken.has(key(c)) && !taken.has(new URL(c.page).hostname)),
+].sort((a, b) => a.name.localeCompare(b.name));
 
 export const DEFAULT_IDS = ["github", "vercel", "cloudflare", "openai", "anthropic", "slack"];

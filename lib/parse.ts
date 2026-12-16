@@ -43,10 +43,12 @@ export function stripHtml(html: string): string {
 // incident.io starts with "Status: Identified …". Keep only the newest update.
 const STAMP = /[A-Z][a-z]{2} ?\d{1,2} ?, ?\d{1,2}:\d{2} UTC/;
 export function splitUpdate(summary: string): { update: string; phase: string } {
-  const sp = new RegExp(`^${STAMP.source}\\s+([A-Za-z][A-Za-z ]{1,20}?)\\s+-\\s+`).exec(summary);
+  // Some pages stamp in local time ("10:26 PST"); fine for finding the newest update, not for doing maths on.
+  const anyZone = STAMP.source.replace("UTC", "[A-Z]{2,4}");
+  const sp = new RegExp(`^${anyZone}\\s+([A-Za-z][A-Za-z ]{1,20}?)\\s+-\\s+`).exec(summary);
   if (sp) {
     const rest = summary.slice(sp[0].length);
-    const next = STAMP.exec(rest);
+    const next = new RegExp(anyZone).exec(rest);
     return { phase: sp[1], update: (next ? rest.slice(0, next.index) : rest).trim() };
   }
   const io = /^Status:\s*([A-Za-z ]+?)\s+(?=[A-Z])/.exec(summary);
@@ -131,8 +133,9 @@ export function currentState(feed: Feed): State {
 
 // Read directly when the status page allows it (CORS); otherwise go through our relay.
 const needsRelay = new Set<string>();
-export async function loadFeed(url: string): Promise<Feed> {
-  if (!needsRelay.has(url)) {
+export async function loadFeed(url: string, relay = false): Promise<Feed> {
+  // The catalogue already knows which pages refuse browsers, so those skip the doomed direct attempt.
+  if (!relay && !needsRelay.has(url)) {
     try {
       const res = await fetch(url, { cache: "no-store" });
       if (res.ok) return parseFeed(await res.text());

@@ -20,6 +20,7 @@ assert.deepEqual(
   splitUpdate("Status: Identified We are aware of an issue. Affected components Plugins (Degraded performance)"),
   { phase: "Identified", update: "We are aware of an issue." },
 );
+assert.deepEqual(splitUpdate("Dec 15 , 10:26 PST Identified - Root cause found. Dec 15 , 09:00 PST Investigating - Looking."), { phase: "Identified", update: "Root cause found." });
 console.log("splitUpdate: all checks passed");
 
 import { steps, googleSpan } from "./parse.ts";
@@ -38,3 +39,21 @@ const g = googleSpan("Incident began at 2026-10-19 23:00 and ended at 2026-10-20
 assert.equal(g.start.toISOString(), "2026-10-20T06:00:00.000Z"); // PDT, UTC-7
 assert.equal(g.end!.toISOString(), "2026-10-20T12:08:00.000Z");
 console.log("steps + googleSpan: all checks passed");
+
+import { healthUrl, parseHealth } from "./health.ts";
+assert.equal(healthUrl("https://www.githubstatus.com/history.rss"), "https://www.githubstatus.com/api/v2/summary.json");
+assert.equal(healthUrl("https://slack-status.com/feed/rss"), null); // not a Statuspage feed
+const h = parseHealth({
+  components: [
+    { id: "g1", name: "Regions", status: "partial_outage", position: 2, group: true },
+    { name: "Ashburn", status: "partial_outage", position: 1, group_id: "g1" }, // child: folded into its group
+    { name: "Paris", status: "under_maintenance", position: 2, group_id: "g1" },
+    { name: "API", status: "operational", position: 1 },
+    { name: "Visit example.com for more information", status: "operational", position: 3 },
+  ],
+})!;
+assert.deepEqual(h.parts.map((p) => p.name), ["API", "Regions"]);
+assert.deepEqual(h.bad, [{ name: "Regions", status: "partial outage", hit: 1, of: 2 }]);
+assert.deepEqual([h.total, h.affected, h.maint], [3, 1, 1]); // API, Ashburn, Paris
+assert.equal(parseHealth({ page: {} }), null);
+console.log("health: all checks passed");
