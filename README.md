@@ -135,9 +135,9 @@ Vendors that the finder could not match are listed in `scripts/catalog-report.tx
 
 ## Architecture
 
-The plan is two public repos: this dashboard, and a feeds service that reads every vendor once and publishes the result for everyone. Every part has a self-hosted equivalent, down to the mail server.
+There are two repos: this dashboard, and [statuswire-feeds](https://github.com/boffti/statuswire-feeds), a service that reads every vendor once a minute and publishes the result for everyone. The feeds service is live on Cloudflare. The dashboard does not use it yet; it still reads each vendor from the browser.
 
-The full design, with diagrams, is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
+A map of the stack as it is built today is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
 
 ## Roadmap
 
