@@ -92,7 +92,7 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:3000. The wall starts with six popular vendors; press **Add services** to choose your own.
+Open http://localhost:3500. The wall starts with six popular vendors; press **Add services** to choose your own.
 
 For a production build:
 
@@ -100,6 +100,10 @@ For a production build:
 pnpm build
 pnpm start
 ```
+
+### Settings
+
+`NEXT_PUBLIC_FEEDS_URL` is the address of the feed service the wall reads its first paint from. It defaults to `https://statuswire-feeds.boffti.workers.dev`. It is read at build time, so set it before `pnpm build`. A self-hosted install should point it at its own feed service.
 
 ## How it works
 
