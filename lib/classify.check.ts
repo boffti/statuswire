@@ -69,7 +69,7 @@ assert.deepEqual([h.total, h.affected, h.maint], [3, 1, 1]); // API, Ashburn, Pa
 assert.equal(parseHealth({ page: {} }), null);
 console.log("health: all checks passed");
 
-import { tilesThatFit, verdict } from "./wall.ts";
+import { tilesThatFit, verdict, inSlots } from "./wall.ts";
 assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
 assert.equal(verdict({ total: 6, down: [{ name: "OpenAI", for: "2h 5m" }], maint: ["Cloudflare"], unread: 0 }), "Likely them: OpenAI has an open incident, 2h 5m so far");
 assert.equal(verdict({ total: 9, down: [{ name: "A" }, { name: "B" }, { name: "C" }], maint: [], unread: 0 }), "Likely them: A, B and 1 more have open incidents");
@@ -338,5 +338,10 @@ import { inOrder, moved } from "./wall.ts";
   assert.deepEqual(moved(["a", "b", "c", "d"], "a", "c"), ["b", "c", "a", "d"]); // later: lands where c was
   assert.deepEqual(moved(["a", "b", "c", "d"], "d", "b"), ["a", "d", "b", "c"]); // earlier
   assert.deepEqual(moved(["a", "b"], "a", "zzz"), ["a", "b"]);
+  // A crowded wall shows its calm services newest-incident-first. The first move must start from that, not from the
+  // catalogue order, and a service with an open incident (x) keeps its place.
+  assert.deepEqual(inSlots(["a", "x", "b", "c"], ["c", "a", "b"]), ["c", "x", "a", "b"]);
+  assert.deepEqual(moved(inSlots(["a", "x", "b", "c"], ["c", "a", "b"]), "c", "a"), ["x", "a", "c", "b"]); // shown calm order becomes a, c, b
+  assert.deepEqual(inSlots(["a", "b"], ["a", "b"]), ["a", "b"]); // shown as stored: nothing changes
   console.log("order: all checks passed");
 }

@@ -59,6 +59,14 @@ export function inOrder<T extends { id: string }>(list: T[], order: string[] = [
   return list.toSorted((a, b) => (at.get(a.id) ?? order.length) - (at.get(b.id) ?? order.length));
 }
 
+// The wall's order as it is shown. `shown` is some of `all`, perhaps rearranged for display; each takes one of the
+// places those ids hold in `all`, and the rest stay put. Moves start from this, so a first drag keeps what was on screen.
+export function inSlots(all: string[], shown: string[]) {
+  const set = new Set(shown);
+  let i = 0;
+  return all.map((id) => (set.has(id) ? shown[i++] : id));
+}
+
 // Move one id to sit where another is now, shifting the ones between. `ids` is the whole wall as it stands.
 export function moved(ids: string[], id: string, onto: string) {
   const from = ids.indexOf(id);
