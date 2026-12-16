@@ -1,14 +1,17 @@
 "use client";
 
-import { ArrowUpRightIcon, BellIcon, BellOffIcon, CheckIcon, MaximizeIcon, MinimizeIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, BellIcon, BellOffIcon, CheckIcon, ChevronDownIcon, MaximizeIcon, MinimizeIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { DEFAULT_IDS, POPULAR, type Source } from "@/lib/feeds";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } from "@/lib/health";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
@@ -1137,28 +1140,82 @@ function DetailDialog({
   onRemove: (s: Source) => void;
 }) {
   const feed = result?.feed;
+  const health = result?.health;
   const state = feed ? currentState(feed) : undefined;
   const past = feed?.items.filter((i) => !i.upcoming) ?? [];
   const upcoming = feed?.items.filter((i) => i.upcoming) ?? [];
   const active = past.filter((i) => i.state === "incident");
   const maintNow = past.filter((i) => i.state === "maintenance");
-  const hidden = feed?.items.filter((i) => (i.state !== "ok" || i.upcoming) && offPin(result?.health, pins, i.link)).length ?? 0;
+  const hidden = feed?.items.filter((i) => (i.state !== "ok" || i.upcoming) && offPin(health, pins, i.link)).length ?? 0;
+  const rec = record(past, now);
+  const lastEnd = rec.last && (rec.last.end ?? rec.last.date).getTime();
+  const panel = "rail min-h-0 flex-1 space-y-6 overflow-y-auto p-5";
+  const heading = "mb-2 text-xs text-muted-foreground";
+  const status = !state
+    ? (result?.error ?? "Loading")
+    : state === "incident"
+      ? `${active.length > 1 ? `${active.length} open incidents` : "Open incident"}`
+      : state === "maintenance"
+        ? "Planned maintenance under way"
+        : "Operational";
+  const facts: [string, string][] = feed
+    ? [
+        [active.length ? "Open for" : "Quiet for", active.length ? dur(now - active[active.length - 1].start.getTime()) : lastEnd ? dur(now - lastEnd) : "No incidents on record"],
+        [`Incidents, last ${rec.days} ${rec.days === 1 ? "day" : "days"}`, String(rec.count)],
+        ["Usually resolved in", rec.usual ? dur(rec.usual) : "Not enough history"],
+      ]
+    : [];
 
   return (
     <Dialog open={!!source} onOpenChange={(o) => !o && onClose()}>
-      <DialogPopup className="sm:max-w-xl">
+      <DialogPopup className="h-[min(720px,calc(100dvh-2rem))] sm:max-w-3xl">
         {source && (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2.5">
-                {state && <Signal state={state} live={state !== "ok"} />}
-                {source.name}
-              </DialogTitle>
-              <DialogDescription>{state ? LABEL[state] : (result?.error ?? "Loading")}</DialogDescription>
-            </DialogHeader>
-            <DialogPanel className="space-y-6">
-              {feed && <Strip items={feed.items} now={now} className="h-8" />}
+          <Tabs key={source.id} defaultValue="now" className="min-h-0 flex-1 gap-0">
+            <div className="border-b px-5 pt-5">
+              <div className="flex items-center gap-3.5 pr-10">
+                <Logo source={source} />
+                <div className="min-w-0">
+                  <DialogTitle className="truncate">{source.name}</DialogTitle>
+                  <DialogDescription className="mt-1.5 flex items-center gap-2">
+                    {state && <Signal state={state} live />}
+                    <span className={cn(state === "incident" && "text-sig-down", state === "maintenance" && "text-sig-maint")}>{status}</span>
+                    {health && (
+                      <span className="truncate text-muted-foreground">
+                        · {health.affected ? `${health.affected} of ${health.total} parts affected` : `${health.total} ${health.total === 1 ? "part" : "parts"}`}
+                      </span>
+                    )}
+                  </DialogDescription>
+                </div>
+              </div>
 
+              {feed && (
+                <>
+                  <dl className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
+                    {facts.map(([k, v]) => (
+                      <div key={k} className="bg-popover px-3.5 py-2.5">
+                        <dt className="truncate text-xs text-muted-foreground">{k}</dt>
+                        <dd className="mt-0.5 truncate font-mono text-sm tabular-nums">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="mt-4">
+                    <Strip items={feed.items} now={now} className="h-6" />
+                    <p className="mt-1.5 flex justify-between font-mono text-[11px] text-muted-foreground">
+                      <span>{DAYS} days ago</span>
+                      <span>today</span>
+                    </p>
+                  </div>
+                </>
+              )}
+
+              <TabsList variant="underline" className="mt-3 -mb-px">
+                <TabsTab value="now">Now{active.length + maintNow.length + upcoming.length > 0 && <Count n={active.length + maintNow.length + upcoming.length} />}</TabsTab>
+                {health && <TabsTab value="parts">Parts you use{pins.length > 0 && <Count n={pins.length} />}</TabsTab>}
+                <TabsTab value="history">History{past.length > 0 && <Count n={past.length} />}</TabsTab>
+              </TabsList>
+            </div>
+
+            <TabsPanel value="now" className={panel}>
               {active.map((i) => (
                 <div key={i.link + i.date.getTime()} className="rounded-xl border border-sig-down/25 bg-sig-down/[0.05] p-4">
                   <p className="flex items-center justify-between gap-2 text-xs">
@@ -1170,111 +1227,129 @@ function DetailDialog({
                 </div>
               ))}
 
-              {result?.health && <PartPicker health={result.health} pins={pins} hidden={hidden} onChange={onPins} />}
-
               {maintNow.length > 0 && (
                 <div>
-                  <h3 className="mb-2 text-xs text-muted-foreground">Planned maintenance under way</h3>
-                  <EventList items={maintNow.slice(0, 6)} source={source} />
+                  <h3 className={heading}>Planned maintenance under way</h3>
+                  <EventList items={maintNow} source={source} />
                 </div>
               )}
 
               {upcoming.length > 0 && (
                 <div>
-                  <h3 className="mb-2 text-xs text-muted-foreground">Planned</h3>
-                  <EventList items={upcoming.slice(0, 4)} source={source} />
+                  <h3 className={heading}>Planned</h3>
+                  <EventList items={upcoming} source={source} />
                 </div>
               )}
 
-              <div>
-                <h3 className="mb-2 text-xs text-muted-foreground">History</h3>
-                {past.length ? <EventList items={past.slice(0, 10)} source={source} /> : <p className="text-sm text-muted-foreground">No events in this feed</p>}
-              </div>
+              {feed && active.length + maintNow.length + upcoming.length === 0 && (
+                <div>
+                  <p className="text-sm text-secondary-foreground">Nothing open and nothing planned</p>
+                  {rec.last && (
+                    <div className="mt-6">
+                      <h3 className={heading}>Most recent incident</h3>
+                      <EventList items={[rec.last]} source={source} />
+                    </div>
+                  )}
+                </div>
+              )}
+              {!feed && <p className="text-sm text-muted-foreground">{result?.error ?? "Loading"}</p>}
+            </TabsPanel>
 
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" render={<a href={source.page || source.url} target="_blank" rel="noreferrer" />}>
-                  Status page <ArrowUpRightIcon className="size-3.5" strokeWidth={1.5} />
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => onRemove(source)}>
-                  <XIcon className="size-3.5" strokeWidth={1.5} /> Remove from wall
-                </Button>
-              </div>
-            </DialogPanel>
-          </>
+            {health && (
+              <TabsPanel value="parts" className={panel}>
+                <PartPicker health={health} pins={pins} hidden={hidden} onChange={onPins} />
+              </TabsPanel>
+            )}
+
+            <TabsPanel value="history" className={panel}>
+              {past.length ? <EventList items={past} source={source} /> : <p className="text-sm text-muted-foreground">No events in this feed</p>}
+            </TabsPanel>
+
+            <DialogFooter className="px-5 py-3">
+              <Button variant="ghost" size="sm" className="sm:mr-auto" onClick={() => onRemove(source)}>
+                <XIcon className="size-3.5" strokeWidth={1.5} /> Remove from wall
+              </Button>
+              <Button variant="outline" size="sm" render={<a href={source.page || source.url} target="_blank" rel="noreferrer" />}>
+                Status page <ArrowUpRightIcon className="size-3.5" strokeWidth={1.5} />
+              </Button>
+            </DialogFooter>
+          </Tabs>
         )}
       </DialogPopup>
     </Dialog>
   );
 }
 
+const Count = ({ n }: { n: number }) => <span className="ml-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">{n}</span>;
+
 // Choose the parts of a service you depend on. Groups (regions, product families) open to show their children.
 function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: string[]; hidden: number; onChange: (next: string[]) => void }) {
   const [q, setQ] = useState("");
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const has = (k: string) => pins.includes(k);
   const toggle = (k: string) => onChange(has(k) ? pins.filter((x) => x !== k) : [...pins, k]);
   const hit = (name: string) => name.toLowerCase().includes(q.trim().toLowerCase());
   const active = pinHealth(health, pins) !== health;
-  const box = "size-3.5 shrink-0 accent-foreground";
   const row = "flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-1.5 hover:bg-foreground/[0.04]";
   const rows = health.parts.filter((p) => hit(p.name) || p.kids?.some((k) => hit(k.name)));
 
   return (
     <div>
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h3 className="text-xs text-muted-foreground">Parts you use</h3>
-        {pins.length > 0 && (
-          <button type="button" onClick={() => onChange([])} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
-            Watch every part
-          </button>
-        )}
-      </div>
-      <p className="mb-2.5 text-xs leading-relaxed text-secondary-foreground">
+      <div className="mb-3 flex items-start justify-between gap-4">
+      <p className="text-sm leading-relaxed text-secondary-foreground">
         {active
           ? `The wall counts only the parts ticked here.${hidden ? ` ${hidden} current or planned ${hidden === 1 ? "event" : "events"} on other parts ${hidden === 1 ? "is" : "are"} left off the wall.` : ""}`
           : pins.length
             ? "None of your ticked parts exist on this page any more, so the wall is watching every part."
             : "Tick the parts you depend on and the wall ignores the rest of this service."}
       </p>
-      {health.total > 12 && <Input size="sm" type="search" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)} className="mb-2" />}
-      <ul className="rail max-h-60 overflow-y-auto rounded-lg border text-[13px]">
+        {pins.length > 0 && (
+          <Button variant="outline" size="xs" className="shrink-0" onClick={() => onChange([])}>
+            Watch every part
+          </Button>
+        )}
+      </div>
+      {health.total > 12 && <Input size="sm" type="search" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)} className="mb-2.5" />}
+      <ul className="rounded-lg border text-[13px]">
         {rows.map((p) => {
           const kids = p.kids?.filter((k) => !q.trim() || hit(p.name) || hit(k.name)) ?? [];
           const some = p.kids?.filter((k) => has(pinKey(p.name, k.name))).length ?? 0;
+          const head = (
+            <label className={cn(row, "flex-1")}>
+              <Checkbox checked={has(p.name)} indeterminate={!has(p.name) && some > 0} onCheckedChange={() => toggle(p.name)} />
+              <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
+              <span className="truncate">{p.name}</span>
+            </label>
+          );
+          if (!p.kids) return <li key={p.name} className="flex border-b last:border-b-0">{head}</li>;
           return (
             <li key={p.name} className="border-b last:border-b-0">
-              <label className={row}>
-                <input type="checkbox" className={box} checked={has(p.name)} onChange={() => toggle(p.name)} />
-                <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
-                <span className="truncate">{p.name}</span>
-                {p.kids && (
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+              {/* Searching opens the matching groups; otherwise they stay folded so a page with hundreds of parts stays short. */}
+              <Collapsible open={!!q.trim() || open.has(p.name)} onOpenChange={(o) => setOpen((x) => { const n = new Set(x); if (o) n.add(p.name); else n.delete(p.name); return n; })}>
+                <div className="flex items-stretch">
+                  {head}
+                  <CollapsibleTrigger
+                    aria-label={`Choose within ${p.name}`}
+                    className="group flex shrink-0 cursor-pointer items-center gap-2 px-3 font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
                     {has(p.name) ? `all ${p.kids.length}` : some ? `${some} of ${p.kids.length}` : p.kids.length}
-                  </span>
-                )}
-              </label>
-              {p.kids && (
-                // Searching opens the matching groups; otherwise they stay folded so a page with hundreds of parts stays short.
-                <details open={!!q.trim() || undefined} className="border-t">
-                  <summary className="cursor-pointer px-3 py-1 pl-9 text-xs text-muted-foreground hover:text-foreground">Choose within {p.name}</summary>
-                  <ul>
+                    <ChevronDownIcon className="size-3.5 transition-transform duration-200 group-data-panel-open:rotate-180" strokeWidth={1.5} />
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsiblePanel>
+                  <ul className="border-t bg-foreground/[0.02]">
                     {kids.map((k) => (
                       <li key={k.name}>
                         <label className={cn(row, "pl-9")}>
-                          <input
-                            type="checkbox"
-                            className={box}
-                            checked={has(p.name) || has(pinKey(p.name, k.name))}
-                            disabled={has(p.name)}
-                            onChange={() => toggle(pinKey(p.name, k.name))}
-                          />
+                          <Checkbox checked={has(p.name) || has(pinKey(p.name, k.name))} disabled={has(p.name)} onCheckedChange={() => toggle(pinKey(p.name, k.name))} />
                           <span className={cn("size-1.5 shrink-0 rounded-full", PART[k.status])} />
                           <span className="truncate">{k.name}</span>
                         </label>
                       </li>
                     ))}
                   </ul>
-                </details>
-              )}
+                </CollapsiblePanel>
+              </Collapsible>
             </li>
           );
         })}
@@ -1288,7 +1363,7 @@ function EventList({ items, source }: { items: Item[]; source: Source }) {
   return (
     <ol className="space-y-1.5">
       {items.map((i) => (
-        <li key={i.link + i.date.getTime()} className="grid grid-cols-[56px_8px_1fr] items-baseline gap-3 text-sm">
+        <li key={i.link + i.date.getTime()} className="grid grid-cols-[56px_8px_1fr_auto] items-baseline gap-3 text-sm">
           <span className="font-mono text-xs text-muted-foreground tabular-nums">{utcDay(i.date)}</span>
           <Signal
             state={i.kind === "maintenance" ? "maintenance" : i.kind === "notice" ? "ok" : "incident"}
@@ -1297,6 +1372,7 @@ function EventList({ items, source }: { items: Item[]; source: Source }) {
           <a href={i.link || source.page} target="_blank" rel="noreferrer" className="truncate text-secondary-foreground hover:text-foreground hover:underline">
             {i.title}
           </a>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">{i.end && i.end.getTime() - i.start.getTime() > 60_000 ? dur(i.end.getTime() - i.start.getTime()) : ""}</span>
         </li>
       ))}
     </ol>
