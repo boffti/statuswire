@@ -101,10 +101,6 @@ pnpm build
 pnpm start
 ```
 
-### Settings
-
-`NEXT_PUBLIC_FEEDS_URL` is the address of the feed service the wall reads its first paint from. It defaults to `https://statuswire-feeds.boffti.workers.dev`. It is read at build time, so set it before `pnpm build`. A self-hosted install should point it at its own feed service.
-
 ## How it works
 
 statuswire reads the feeds vendors already publish. It does not scrape pages or guess at outages from user reports.
