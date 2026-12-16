@@ -37,3 +37,42 @@ export function incidentChanges<T>(prev: Map<string, T>, cur: Map<string, T>, re
     resolved: [...prev].filter(([k]) => !cur.has(k) && readable.has(k.split("|")[0])).map(([, v]) => v),
   };
 }
+
+// What happened while nobody was looking: incidents that opened or closed after `since`, newest first.
+// One that opened and closed in that time is listed once, as resolved.
+type Timed = { item: { kind: string; state: string; upcoming: boolean; start: Date; end?: Date } };
+export function missed<T extends Timed>(all: T[], since: number) {
+  const out: (T & { what: "opened" | "resolved"; at: Date })[] = [];
+  for (const x of all) {
+    const i = x.item;
+    if (i.kind !== "incident" || i.upcoming) continue;
+    if (i.state === "ok") {
+      if (i.end && i.end.getTime() > since) out.push({ ...x, what: "resolved", at: i.end });
+    } else if (i.start.getTime() > since) out.push({ ...x, what: "opened", at: i.start });
+  }
+  return out.sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
+// The wall in the person's own order. Ids they have not placed (newly added) keep their place at the end.
+export function inOrder<T extends { id: string }>(list: T[], order: string[] = []) {
+  const at = new Map(order.map((id, i) => [id, i]));
+  return list.toSorted((a, b) => (at.get(a.id) ?? order.length) - (at.get(b.id) ?? order.length));
+}
+
+// The wall's order as it is shown. `shown` is some of `all`, perhaps rearranged for display; each takes one of the
+// places those ids hold in `all`, and the rest stay put. Moves start from this, so a first drag keeps what was on screen.
+export function inSlots(all: string[], shown: string[]) {
+  const set = new Set(shown);
+  let i = 0;
+  return all.map((id) => (set.has(id) ? shown[i++] : id));
+}
+
+// Move one id to sit where another is now, shifting the ones between. `ids` is the whole wall as it stands.
+export function moved(ids: string[], id: string, onto: string) {
+  const from = ids.indexOf(id);
+  const to = ids.indexOf(onto);
+  if (from < 0 || to < 0 || from === to) return ids;
+  const next = ids.filter((x) => x !== id);
+  next.splice(to, 0, id);
+  return next;
+}

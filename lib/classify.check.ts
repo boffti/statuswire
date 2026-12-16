@@ -69,7 +69,7 @@ assert.deepEqual([h.total, h.affected, h.maint], [3, 1, 1]); // API, Ashburn, Pa
 assert.equal(parseHealth({ page: {} }), null);
 console.log("health: all checks passed");
 
-import { tilesThatFit, verdict } from "./wall.ts";
+import { tilesThatFit, verdict, inSlots } from "./wall.ts";
 assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
 assert.equal(verdict({ total: 6, down: [{ name: "OpenAI", for: "2h 5m" }], maint: ["Cloudflare"], unread: 0 }), "Likely them: OpenAI has an open incident, 2h 5m so far");
 assert.equal(verdict({ total: 9, down: [{ name: "A" }, { name: "B" }, { name: "C" }], maint: [], unread: 0 }), "Likely them: A, B and 1 more have open incidents");
@@ -89,6 +89,14 @@ const after = new Map([["a|x", "ax"], ["d|w", "dw"]]);
 // b's feed was read and its incident is gone: resolved. c's feed failed: say nothing.
 assert.deepEqual(incidentChanges(before, after, new Set(["a", "b", "d"])), { opened: ["dw"], resolved: ["by"] });
 console.log("incidentChanges: all checks passed");
+
+import { missed } from "./wall.ts";
+{
+  const ev = (name: string, start: number, end?: number, over = {}) => ({ name, item: { kind: "incident", state: end ? "ok" : "incident", upcoming: false, start: new Date(start), ...(end && { end: new Date(end) }), ...over } });
+  const list = missed([ev("old", 10, 20), ev("closed while away", 10, 150), ev("came and went", 110, 120), ev("still open", 130), ev("open before", 50), ev("maintenance", 140, undefined, { kind: "maintenance" })], 100);
+  assert.deepEqual(list.map((x) => [x.name, x.what]), [["closed while away", "resolved"], ["still open", "opened"], ["came and went", "resolved"]]);
+  console.log("missed: all checks passed");
+}
 
 import { offPin, pinHealth } from "./health.ts";
 // Pinning Paris only: the Ashburn outage no longer counts, the Paris maintenance does.
@@ -320,4 +328,20 @@ import { googleItems, herokuItems, ohdearItems, posthogItems, slackItems } from 
   const fin = statuspageItems(sample("incidentio-incidents.json"));
   assert.deepEqual([fin[0].title, fin[0].state, fin[0].link.startsWith("https://www.finstatus.com/incidents/")], ["WhatsApp Conversations Failing", "ok", true]);
   console.log("survey adapters: all checks passed");
+}
+
+import { inOrder, moved } from "./wall.ts";
+{
+  const wall = ["a", "b", "c", "d"].map((id) => ({ id }));
+  assert.deepEqual(inOrder(wall).map((x) => x.id), ["a", "b", "c", "d"]); // no order yet: as it comes
+  assert.deepEqual(inOrder(wall, ["c", "gone", "a"]).map((x) => x.id), ["c", "a", "b", "d"]); // unplaced ones follow, removed ones are ignored
+  assert.deepEqual(moved(["a", "b", "c", "d"], "a", "c"), ["b", "c", "a", "d"]); // later: lands where c was
+  assert.deepEqual(moved(["a", "b", "c", "d"], "d", "b"), ["a", "d", "b", "c"]); // earlier
+  assert.deepEqual(moved(["a", "b"], "a", "zzz"), ["a", "b"]);
+  // A crowded wall shows its calm services newest-incident-first. The first move must start from that, not from the
+  // catalogue order, and a service with an open incident (x) keeps its place.
+  assert.deepEqual(inSlots(["a", "x", "b", "c"], ["c", "a", "b"]), ["c", "x", "a", "b"]);
+  assert.deepEqual(moved(inSlots(["a", "x", "b", "c"], ["c", "a", "b"]), "c", "a"), ["x", "a", "c", "b"]); // shown calm order becomes a, c, b
+  assert.deepEqual(inSlots(["a", "b"], ["a", "b"]), ["a", "b"]); // shown as stored: nothing changes
+  console.log("order: all checks passed");
 }

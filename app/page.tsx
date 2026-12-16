@@ -1,11 +1,11 @@
 "use client";
 
-import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, GripHorizontalIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,17 +17,24 @@ import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } f
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
-import { incidentChanges, tilesThatFit, verdict } from "@/lib/wall";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots } from "@/lib/wall";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
+const WAVE_MS = 900; // how long the theme wave takes to cross the page
+const THEME_KEY = "statuswire:theme"; // "light" or "dark"; absent means follow the system. Read before first paint in layout.tsx
 const NOTIFY_KEY = "statuswire:notify";
+const SEEN_KEY = "statuswire:seen"; // when this browser last had the wall in view
+const AWAY_MS = 30 * 60_000; // gone for longer than this and the rail says what changed meanwhile
 const REFRESH_MS = 2 * 60 * 1000;
 const DAYS = 30;
 const DAY_MS = 86_400_000;
 
 // `pins`: per service, the parts this person depends on. The wall ignores the rest of that service.
-type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]> };
+// `order`: the person's own arrangement of the wall, as service ids. Absent until they move something.
+type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]>; order?: string[] };
 type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean };
 
 // ---------- formatting ----------
@@ -144,7 +151,75 @@ export default function Home() {
   const [selected, setSelected] = useState<Source | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
+  const [theme, setThemeState] = useState("system");
+  useEffect(() => setThemeState(localStorage.getItem(THEME_KEY) ?? "system"), []);
+  // Where the last press landed, so the new theme can spread out from it.
+  const press = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const on = (e: PointerEvent) => (press.current = { x: e.clientX, y: e.clientY });
+    const off = () => (press.current = null); // a key was used since: that press is no longer where the choice was made
+    document.addEventListener("pointerdown", on, true);
+    document.addEventListener("keydown", off, true);
+    return () => (document.removeEventListener("pointerdown", on, true), document.removeEventListener("keydown", off, true));
+  }, []);
+  const wave = useRef<ViewTransition | null>(null);
+  const setTheme = (t: string) => {
+    const apply = () => {
+      if (t === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, t);
+      setThemeState(t);
+      (window as unknown as { __theme?: () => void }).__theme?.();
+    };
+    const root = document.documentElement;
+    const was = root.classList.contains("dark");
+    const will = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    // Nothing to sweep if the colours stay the same, the browser cannot do it, or the person asked for less motion.
+    if (was === will || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
+    // Chosen with the keyboard: start from the focused item instead of an old pointer position.
+    const box = document.activeElement?.getBoundingClientRect();
+    const at = press.current ?? (box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: innerWidth, y: 0 });
+    press.current = null;
+    const reach = Math.hypot(Math.max(at.x, innerWidth - at.x), Math.max(at.y, innerHeight - at.y));
+    // A hard edge sweeping between a dark and a light page is tiring to watch. The new page is shown through a round
+    // mask with a wide, soft rim (see .theme-wave in globals.css) that grows from the press; the sweep is unhurried,
+    // easing in and out, because a fast one is tiring too. The mask's solid part is the inner 60% of its radius, so it is sized to cover the far corner.
+    const size = (2 * reach) / 0.6;
+    root.classList.add("theme-wave");
+    const move = (wave.current = document.startViewTransition(apply));
+    // A second change before this one ends skips it; then there is nothing to animate.
+    void move.ready.then(() =>
+      root.animate(
+        [
+          { maskSize: "0px 0px", maskPosition: `${at.x}px ${at.y}px` },
+          { maskSize: `${size}px ${size}px`, maskPosition: `${at.x - size / 2}px ${at.y - size / 2}px` },
+        ],
+        // fill: the mask must stay fully open until the transition is torn down. Without it the mask snaps back to nothing
+        // for a frame at the end and the old theme flashes through.
+        { duration: WAVE_MS, easing: "cubic-bezier(0.45, 0, 0.25, 1)", fill: "both", pseudoElement: "::view-transition-new(root)" },
+      ),
+    ).catch(() => {});
+    void move.finished.finally(() => wave.current === move && root.classList.remove("theme-wave"));
+  };
   useEffect(() => setRailOpen(localStorage.getItem(RAIL_KEY) !== "closed"), []);
+  // "Since you last looked": while the wall is in view it stamps the time once a minute. Coming back after a
+  // long gap, the last stamp is where the catching up starts.
+  const [since, setSince] = useState<number | null>(null);
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      const last = Number(localStorage.getItem(SEEN_KEY));
+      if (last && Date.now() - last > AWAY_MS) setSince(last);
+      localStorage.setItem(SEEN_KEY, String(Date.now()));
+    };
+    look();
+    const t = setInterval(look, 60_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
+  const [allRecent, setAllRecent] = useState(false);
   const [notify, setNotify] = useState(false);
   useEffect(() => setNotify(localStorage.getItem(NOTIFY_KEY) === "on" && "Notification" in window && Notification.permission === "granted"), []);
   const toggleNotify = async () => {
@@ -195,7 +270,7 @@ export default function Home() {
   }, []);
 
   const sources = useMemo<Source[]>(
-    () => (saved ? [...POPULAR.filter((p) => saved.ids.includes(p.id)), ...saved.custom] : []),
+    () => (saved ? inOrder([...POPULAR.filter((p) => saved.ids.includes(p.id)), ...saved.custom], saved.order) : []),
     [saved],
   );
 
@@ -275,7 +350,7 @@ export default function Home() {
     () =>
       Object.values(
         Object.groupBy(
-          all.filter(({ item }) => now && item.upcoming && item.date.getTime() > now).sort((a, b) => a.item.date.getTime() - b.item.date.getTime()),
+          all.filter(({ item }) => now && item.upcoming && item.date.getTime() > now && item.date.getTime() - now < DAY_MS).sort((a, b) => a.item.date.getTime() - b.item.date.getTime()),
           (x) => x.source.id,
         ),
       )
@@ -294,12 +369,24 @@ export default function Home() {
 
   const toggle = (id: string, on: boolean) => setSaved((s) => s && { ...s, ids: on ? [...s.ids, id] : s.ids.filter((x) => x !== id) });
   const remove = (s: Source) => {
-    setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] } });
+    setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) });
     setSelected(null);
   };
+  // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
+  // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
+  const place = (id: string, onto: string) => setSaved((x) => x && { ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) });
   const addCustom = (s: Source) => setSaved((x) => x && { ...x, custom: [...x.custom, s] });
 
-  const rail = useAutoTop(RAIL_RETURN_MS, recent.length + planned.length);
+  const away = useMemo(() => (since ? missed(all, since) : []), [all, since]);
+  // One line per service with something open: its incident if it has one, else its maintenance. Incidents first, oldest first.
+  const rank = (x: (typeof open)[number]) => (x.item.state === "incident" ? 0 : 1);
+  const nowRows = Object.values(Object.groupBy(open, (o) => o.source.id))
+    .map((g) => ({ ...g!.toSorted((a, b) => rank(a) - rank(b) || a.item.start.getTime() - b.item.start.getTime())[0], n: g!.length }))
+    .sort((a, b) => rank(a) - rank(b) || a.item.start.getTime() - b.item.start.getTime());
+  const lastEnd = Math.max(0, ...all.filter(({ item }) => item.kind === "incident" && item.state === "ok").map(({ item }) => (item.end ?? item.date).getTime()));
+  const quietMs = lastEnd ? (clock?.getTime() ?? now) - lastEnd : undefined;
+  const quietFor = quietMs === undefined ? undefined : quietMs < DAY_MS ? ([Math.max(1, Math.floor(quietMs / 3_600_000)), quietMs < 2 * 3_600_000 ? "hour" : "hours"] as const) : ([Math.floor(quietMs / DAY_MS), quietMs < 2 * DAY_MS ? "day" : "days"] as const);
+  const rail = useAutoTop(RAIL_RETURN_MS, `${recent.length} ${planned.length} ${away.length} ${allRecent}`);
   // Open incidents get the big cards on top; everything else shares the grid below.
   const hot = sources.filter((s) => down.has(s.id));
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
@@ -310,7 +397,10 @@ export default function Home() {
   const keep = !saved ? calm.length : isWall() ? tilesThatFit(calm.length, area.w, area.h) : Math.min(calm.length, 6);
   const quiet = (s: Source) => (results[s.id]?.feed && currentState(results[s.id].feed!) === "ok" ? 1 : 0);
   const lastAt = (s: Source) => results[s.id]?.feed?.items.find((i) => i.kind === "incident")?.date.getTime() ?? 0;
-  const ordered = keep < calm.length ? calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a)) : calm;
+  // Until the person arranges a crowded wall, anything not quiet comes first, then the newest incident. Once they have,
+  // their order is exactly what is shown: a second sort here could undo a drop, leaving the page and React disagreeing
+  // about where each tile is (the drag library has already moved it).
+  const ordered = keep < calm.length && !saved?.order ? calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a)) : calm;
   const tiles = ordered.slice(0, keep);
   const chips = ordered.slice(keep);
   const grid = useFitGrid(tiles.length);
@@ -409,6 +499,15 @@ export default function Home() {
                 Side panel
               </MenuCheckboxItem>
               <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>Theme</MenuGroupLabel>
+                <MenuRadioGroup value={theme} onValueChange={setTheme}>
+                  <MenuRadioItem value="system">System</MenuRadioItem>
+                  <MenuRadioItem value="light">Light</MenuRadioItem>
+                  <MenuRadioItem value="dark">Dark</MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuGroup>
+              <MenuSeparator />
               <MenuItem className="max-lg:hidden" onClick={toggleFull}>
                 {fullscreen ? "Exit full screen" : "Full screen"} <MenuShortcut>F</MenuShortcut>
               </MenuItem>
@@ -444,18 +543,24 @@ export default function Home() {
                 {/* Tile wall: edge to edge, hairline seams. Rows of tiles; a short last row stretches so there are no empty cells. */}
                 <div ref={areaRef} className={cn("flex min-h-0 flex-col", hot.length ? "lg:flex-[58_1_0%]" : "lg:flex-1", !calm.length && "hidden")}>
                  <div ref={grid.ref} className={cn("min-h-0 lg:flex-1", !tiles.length && "hidden")}>
-                  <div
-                    className="grid gap-px bg-border max-lg:!grid-rows-none sm:max-lg:grid-cols-2 lg:h-full"
-                    style={{ gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}
+                  <DragDropProvider
+                    onDragEnd={(e) => {
+                      const from = e.operation.source;
+                      const onto = isSortable(from) && tiles[from.index];
+                      if (!e.canceled && onto && onto.id !== from.id) place(String(from.id), onto.id);
+                    }}
                   >
-                    {Array.from({ length: grid.rows }, (_, r) => (
-                      <div key={r} className="min-h-0 gap-px max-lg:contents lg:flex">
-                        {tiles.slice(r * grid.cols, (r + 1) * grid.cols).map((s) => (
-                          <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} onOpen={() => setSelected(s)} />
-                        ))}
-                      </div>
+                  {/* One container for every tile, so a tile can be dragged from one row to another without leaving its parent.
+                      Tiles wrap into rows and grow, which is what stretches a short last row. */}
+                  <div
+                    className="gap-px bg-border max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap"
+                    style={{ "--cols": grid.cols, "--rows": grid.rows } as React.CSSProperties}
+                  >
+                    {tiles.map((s, i) => (
+                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen} onOpen={() => setSelected(s)} />
                     ))}
                   </div>
+                  </DragDropProvider>
                  </div>
                   {chips.length > 0 && (
                     <div className={cn("grid shrink-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] overflow-y-auto lg:max-h-full", tiles.length > 0 && "border-t")}>
@@ -475,7 +580,7 @@ export default function Home() {
           )}
         </div>
 
-        {/* Rail: the week in numbers, what is planned, what already happened. Scrolls on its own; drifts back to the top after a pause. */}
+        {/* Rail: what needs attention, most urgent first: now, next, what you missed, the week, the recent past. Drifts back to the top after a pause. */}
         <Button
           variant="ghost"
           aria-label={railOpen ? "Hide side panel" : "Show side panel"}
@@ -501,56 +606,97 @@ export default function Home() {
               </div>
             ) : (
               <>
-                <h2 className="mb-2 text-xs text-muted-foreground">Last 7 days</h2>
-                <dl className="mb-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-                  <dt className="text-secondary-foreground">Incidents</dt>
-                  <dd className="text-right font-mono tabular-nums">{week.count}</dd>
-                  {week.longest && (
+                {/* Now: the largest thing here. The wall's cards carry the detail, so this is an index: one line per service with something open. */}
+                <RailSection>
+                  {nowRows.length === 0 ? (
+                    <BigLine n={quietFor?.[0]} unit={quietFor ? `${quietFor[1]} ${unread ? "since the last incident we could see" : "all clear"}` : unread ? "Nothing open that we could see" : "All clear"} />
+                  ) : (
                     <>
-                      <dt className="text-secondary-foreground">Longest</dt>
-                      <dd className="truncate text-right">
-                        <span className="text-muted-foreground">{week.longest.source.name}</span> <span className="font-mono tabular-nums">{dur(week.longest.ms)}</span>
-                      </dd>
+                      <BigLine
+                        n={down.size || nowRows.length}
+                        tone={down.size ? "text-sig-down" : "text-sig-maint"}
+                        unit={down.size ? `open ${down.size === 1 ? "incident" : "incidents"}${nowRows.length > down.size ? ` · ${nowRows.length - down.size} in maintenance` : ""}` : "in maintenance"}
+                      />
+                      <ul className="mt-3">
+                        {nowRows.map(({ source, item, n }) => (
+                          <li key={source.id}>
+                            <button type="button" onClick={() => setSelected(source)} className={cn(RAIL_ROW, "flex w-full items-center gap-2.5 text-left text-[13px]")}>
+                              <Signal state={item.state} live />
+                              <span className="shrink-0 font-medium">{source.name}</span>
+                              <span className="truncate text-secondary-foreground">
+                                {item.phase || LABEL[item.state]}
+                                {n > 1 && ` +${n - 1}`}
+                              </span>
+                              {/* Only where the feed gives real update times: one with a single time per incident knows only its latest update. */}
+                              {item.state === "incident" && item.steps.length > 0 && (
+                                <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{dur(tick - item.start.getTime())}</span>
+                              )}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
                     </>
                   )}
-                  {week.most && week.most.n > 1 && (
-                    <>
-                      <dt className="text-secondary-foreground">Most incidents</dt>
-                      <dd className="truncate text-right">
-                        <span className="text-muted-foreground">{week.most.name}</span> <span className="font-mono tabular-nums">{week.most.n}</span>
-                      </dd>
-                    </>
-                  )}
-                </dl>
+                </RailSection>
 
                 {planned.length > 0 && (
-                  <>
-                    <h2 className="mb-2 text-xs text-muted-foreground">Planned maintenance</h2>
-                    <ol className="mb-6">
+                  <RailSection>
+                    <RailHead n={planned.reduce((n, p) => n + p.n, 0)}>Next 24 hours</RailHead>
+                    <ol>
                       {planned.map(({ source, item, n }) => (
-                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`${n > 1 ? `${n} windows · next ` : ""}in ${dur(item.date.getTime() - tick)}`} />
+                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`in ${dur(item.date.getTime() - tick)}`} more={n > 1 ? `+${n - 1} more` : undefined} />
                       ))}
                     </ol>
-                  </>
+                  </RailSection>
                 )}
 
-                <h2 className="mb-2 text-xs text-muted-foreground">Resolved in the last 14 days</h2>
-                {recent.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nothing reported</p>
-                ) : (
-                  <ol>
-                    {recent.map(({ source, item }) => {
-                      const took = item.end ? item.end.getTime() - item.start.getTime() : 0;
-                      return (
-                        <RailRow
-                          key={source.id + item.link + item.date.getTime()}
-                          source={source}
-                          item={item}
-                          meta={`${took > 60_000 ? `${dur(took)} · ` : ""}${utcDay(item.date)}`}
-                        />
-                      );
-                    })}
-                  </ol>
+                {away.length > 0 && (
+                  <RailSection>
+                    <RailHead n={away.length}>
+                      Since you last looked
+                      <Button variant="ghost" size="xs" className="ml-2 text-muted-foreground" onClick={() => setSince(null)}>
+                        Clear
+                      </Button>
+                    </RailHead>
+                    <ol>
+                      {away.map(({ source, item, what, at }) => (
+                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} dot={what === "opened" ? "incident" : "ok"} meta={`${what} ${ago(at, tick)}`} />
+                      ))}
+                    </ol>
+                  </RailSection>
+                )}
+
+                <RailSection>
+                  <RailHead>Last 7 days</RailHead>
+                  <dl className="grid grid-cols-3 gap-3">
+                    <Figure label="incidents">{week.count}</Figure>
+                    {week.longest && <Figure label="longest" by={week.longest.source.name}>{dur(week.longest.ms)}</Figure>}
+                    {week.most && week.most.n > 1 && <Figure label="most" by={week.most.name}>{week.most.n}</Figure>}
+                  </dl>
+                </RailSection>
+
+                {recent.length > 0 && (
+                  <RailSection>
+                    <RailHead>Recently resolved</RailHead>
+                    <ol>
+                      {recent.slice(0, allRecent ? undefined : RECENT_SHOWN).map(({ source, item }) => {
+                        const took = item.end ? item.end.getTime() - item.start.getTime() : 0;
+                        return (
+                          <RailRow
+                            key={source.id + item.link + item.date.getTime()}
+                            source={source}
+                            item={item}
+                            meta={`${took > 60_000 ? `${dur(took)} · ` : ""}${utcDay(item.date)}`}
+                          />
+                        );
+                      })}
+                    </ol>
+                    {recent.length > RECENT_SHOWN && (
+                      <Button variant="ghost" size="xs" className="mt-1 -ml-2 text-muted-foreground" onClick={() => setAllRecent((x) => !x)}>
+                        {allRecent ? "Show fewer" : `Show all ${recent.length}`}
+                      </Button>
+                    )}
+                  </RailSection>
                 )}
               </>
             )}
@@ -566,25 +712,72 @@ export default function Home() {
         now={now}
         onClose={() => setSelected(null)}
         onRemove={remove}
+        // For keyboards and phones, and for chips, which cannot be dragged: step a service one place along the wall.
+        // Steps among the tiles and chips as shown. A service with an open incident sits in its own card above, out of the order.
+        onMove={fullscreen || !selected || !ordered.includes(selected) ? undefined : (by) => {
+          const to = ordered[ordered.indexOf(selected) + by];
+          if (to) place(selected.id, to.id);
+        }}
+        place={selected ? [ordered.indexOf(selected), ordered.length] : [0, 0]}
       />
     </div>
   );
 }
 
-function RailRow({ source, item, meta }: { source: Source; item: Item; meta: string }) {
+const RECENT_SHOWN = 5;
+const RAIL_ROW = "-mx-2 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-foreground/[0.04]";
+
+// The rail reads top to bottom by urgency. Each block is a section; one with nothing to say is not drawn.
+function RailSection({ children }: { children: React.ReactNode }) {
+  return <section className="border-t py-4 first:border-t-0 first:pt-0 last:pb-0">{children}</section>;
+}
+
+function RailHead({ children, n }: { children: React.ReactNode; n?: number }) {
+  return (
+    <h2 className="mb-1.5 flex items-center text-[13px] font-medium">
+      {children}
+      {n !== undefined && <span className="ml-auto font-mono text-xs font-normal text-muted-foreground tabular-nums">{n}</span>}
+    </h2>
+  );
+}
+
+// The rail's one big figure, in the tiles' own style: how long it has been quiet, or how many things are open.
+function BigLine({ n, unit, tone }: { n?: number; unit: string; tone?: string }) {
+  return (
+    <p className="flex items-baseline gap-2 leading-none">
+      {n !== undefined && <span className={cn("text-[44px] font-medium tracking-tight tabular-nums", tone)}>{n}</span>}
+      <span className={n === undefined ? "text-[15px]" : "text-muted-foreground"}>{unit}</span>
+    </p>
+  );
+}
+
+function Figure({ label, by, children }: { label: string; by?: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dd className="truncate text-[22px] leading-tight font-medium tracking-tight tabular-nums">{children}</dd>
+      <dt className="truncate text-xs text-muted-foreground">
+        {label}
+        {by && <span className="block truncate text-secondary-foreground">{by}</span>}
+      </dt>
+    </div>
+  );
+}
+
+function RailRow({ source, item, meta, more, dot }: { source: Source; item: Item; meta: string; more?: string; dot?: State }) {
   return (
     <li>
-      <a
-        href={item.link || source.page}
-        target="_blank"
-        rel="noreferrer"
-        className="-mx-2 block rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-foreground/[0.04]"
-      >
+      <a href={item.link || source.page} target="_blank" rel="noreferrer" className={cn(RAIL_ROW, "block")}>
         <span className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="font-medium">{source.name}</span>
+          <span className="flex min-w-0 items-center gap-2 font-medium">
+            {dot && <Signal state={dot} className="size-1.5" />}
+            <span className="truncate">{source.name}</span>
+          </span>
           <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{meta}</span>
         </span>
-        <span className="line-clamp-1 block text-[13px] text-secondary-foreground">{item.title}</span>
+        <span className="flex items-baseline justify-between gap-2 text-[13px] text-secondary-foreground">
+          <span className="line-clamp-1">{item.title}</span>
+          {more && <span className="shrink-0 text-xs text-muted-foreground">{more}</span>}
+        </span>
       </a>
     </li>
   );
@@ -914,9 +1107,9 @@ function Parts({ health, rows, cols }: { health: Health; rows: number; cols: num
   const shown = sorted.length > max ? sorted.slice(0, max - 1) : sorted;
   return (
     <ul className="grid gap-x-4 text-xs leading-5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-      {shown.map((p) => (
+      {shown.map((p, i) => (
         <Hint
-          key={p.name}
+          key={i} // a page can list two parts under one name
           render={
             <li className="flex min-w-0 items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
@@ -952,13 +1145,24 @@ function Earlier({ items }: { items: Item[] }) {
   );
 }
 
+// How a card says "incident": red at the top that fades out by the middle, so the timeline at the bottom sits on the
+// page's own colour and reads the same as on a calm card. Drawn over the tile's solid background, never in place of it:
+// tiles sit on a lighter ground that draws the dividing lines, and a see-through tile lets that grey show.
+const HOT = "bg-linear-to-b from-sig-down/[0.14] to-transparent to-55% hover:from-sig-down/[0.18]";
+
+// A tile's share of the wall on a desktop: one column wide and one row tall, less the 1px seams. It may grow, never shrink.
+const IN_GRID = "lg:h-[calc((100%-(var(--rows)-1)*1px)/var(--rows))] lg:shrink-0 lg:basis-[calc((100%-(var(--cols)-1)*1px)/var(--cols)-1px)]";
+
 const TILE =
   "group relative flex max-lg:min-h-56 min-w-0 flex-1 basis-0 flex-col overflow-hidden bg-background text-left @container tile transition-colors duration-150 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: Result; tick: number; box: Box; onOpen: () => void }) {
+function Tile({ source, result, tick, box, index, movable, onOpen }: { source: Source; result?: Result; tick: number; box: Box; index: number; movable: boolean; onOpen: () => void }) {
+  // Rearranging takes two steps on purpose: hover a tile, then drag it by the tab that appears. The rest of the tile only
+  // ever opens it, so nobody moves a card by accident.
+  const { ref, handleRef, isDragging } = useSortable({ id: source.id, index, disabled: !movable });
   if (!result?.feed && !result?.error) {
     return (
-      <div className="flex max-lg:min-h-36 min-w-0 flex-1 basis-0 flex-col justify-between gap-4 bg-background p-[clamp(12px,5cqmin,28px)] @container">
+      <div ref={movable ? ref : undefined} className={cn("flex max-lg:min-h-36 min-w-0 flex-1 basis-0 flex-col justify-between gap-4 bg-background p-[clamp(12px,5cqmin,28px)] @container", IN_GRID)}>
         <Skeleton className="h-4 w-1/3" />
         <Skeleton className="h-[clamp(16px,20cqh,48px)] w-1/2" />
       </div>
@@ -989,11 +1193,27 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
 
   return (
     <button
+      ref={movable ? ref : undefined}
       type="button"
       onClick={onOpen}
-      className={cn(TILE, state === "incident" && "bg-sig-down/[0.06] hover:bg-sig-down/[0.09]")}
+      className={cn(TILE, IN_GRID, state === "incident" && HOT, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
     >
       {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
+      {movable && (
+        // A span, not a button: it sits inside the tile, which is one. Keyboards use Move earlier and Move later in the detail view.
+        <span
+          ref={handleRef}
+          aria-hidden
+          tabIndex={-1} // or the drag library makes this hidden tab a keyboard stop
+          onClick={(e) => e.stopPropagation()}
+          className={cn(
+            "absolute top-0 left-1/2 z-10 flex h-4 w-10 -translate-x-1/2 cursor-grab items-center justify-center rounded-b-md border border-t-0 bg-card text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground [@media(hover:none)]:opacity-70",
+            isDragging && "cursor-grabbing opacity-100",
+          )}
+        >
+          <GripHorizontalIcon className="size-3.5" strokeWidth={1.5} />
+        </span>
+      )}
       <div className="flex w-full flex-1 flex-col p-[clamp(12px,5cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
         <div className="flex items-center gap-[clamp(6px,2cqw,12px)]">
           {state ? (
@@ -1140,7 +1360,7 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
   const bad = result?.health?.bad ?? [];
 
   return (
-    <button type="button" onClick={onOpen} className={cn(TILE, "bg-sig-down/[0.06] hover:bg-sig-down/[0.09] max-lg:flex-none")}>
+    <button type="button" onClick={onOpen} className={cn(TILE, HOT, "max-lg:flex-none")}>
       <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />
       <div className="flex w-full flex-1 flex-col gap-[clamp(8px,3cqh,16px)] p-[clamp(14px,4cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
         <div className="flex items-center gap-[clamp(8px,1.5cqw,12px)]">
@@ -1172,8 +1392,8 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
           <div className="flex shrink-0 flex-col justify-end gap-[clamp(8px,3cqh,16px)] @4xl:w-[36%]">
             {bad.length > 0 && (
               <ul className="tile-since flex max-h-10 flex-wrap gap-x-4 overflow-hidden text-xs leading-5">
-                {bad.map((p) => (
-                  <li key={p.name} className="flex items-center gap-1.5">
+                {bad.map((p, i) => (
+                  <li key={i} className="flex items-center gap-1.5">
                     <span className={cn("size-1.5 rounded-full", PART[p.status])} />
                     {p.name} <span className="text-muted-foreground">{p.status}</span>
                   </li>
@@ -1255,6 +1475,8 @@ function DetailDialog({
   now,
   onClose,
   onRemove,
+  onMove,
+  place,
 }: {
   source: Source | null;
   result?: Result;
@@ -1263,6 +1485,8 @@ function DetailDialog({
   now: number;
   onClose: () => void;
   onRemove: (s: Source) => void;
+  onMove?: (by: -1 | 1) => void;
+  place: [at: number, of: number];
 }) {
   const feed = result?.feed;
   const health = result?.health;
@@ -1394,6 +1618,16 @@ function DetailDialog({
               <Button variant="ghost" size="sm" className="sm:mr-auto" onClick={() => onRemove(source)}>
                 <XIcon className="size-3.5" strokeWidth={1.5} /> Remove from wall
               </Button>
+              {onMove && place[1] > 1 && (
+                <>
+                  <Button variant="ghost" size="sm" disabled={place[0] <= 0} onClick={() => onMove(-1)}>
+                    <ChevronLeftIcon className="size-3.5" strokeWidth={1.5} /> Move earlier
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={place[0] >= place[1] - 1} onClick={() => onMove(1)}>
+                    Move later <ChevronRightIcon className="size-3.5" strokeWidth={1.5} />
+                  </Button>
+                </>
+              )}
               <Button variant="outline" size="sm" render={<a href={source.page || source.url} target="_blank" rel="noreferrer" />}>
                 Status page <ArrowUpRightIcon className="size-3.5" strokeWidth={1.5} />
               </Button>
@@ -1436,7 +1670,7 @@ function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: 
       </div>
       {health.total > 12 && <Input size="sm" type="search" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)} className="mb-2.5" />}
       <ul className="rounded-lg border text-[13px]">
-        {rows.map((p) => {
+        {rows.map((p, i) => {
           const kids = p.kids?.filter((k) => !q.trim() || hit(p.name) || hit(k.name)) ?? [];
           const some = p.kids?.filter((k) => has(pinKey(p.name, k.name))).length ?? 0;
           const head = (
@@ -1446,9 +1680,9 @@ function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: 
               <span className="truncate">{p.name}</span>
             </label>
           );
-          if (!p.kids) return <li key={p.name} className="flex border-b last:border-b-0">{head}</li>;
+          if (!p.kids) return <li key={i} className="flex border-b last:border-b-0">{head}</li>;
           return (
-            <li key={p.name} className="border-b last:border-b-0">
+            <li key={i} className="border-b last:border-b-0">
               {/* Searching opens the matching groups; otherwise they stay folded so a page with hundreds of parts stays short. */}
               <Collapsible open={!!q.trim() || open.has(p.name)} onOpenChange={(o) => setOpen((x) => { const n = new Set(x); if (o) n.add(p.name); else n.delete(p.name); return n; })}>
                 <div className="flex items-stretch">
@@ -1463,8 +1697,8 @@ function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: 
                 </div>
                 <CollapsiblePanel>
                   <ul className="border-t bg-foreground/[0.02]">
-                    {kids.map((k) => (
-                      <li key={k.name}>
+                    {kids.map((k, j) => (
+                      <li key={j}>
                         <label className={cn(row, "pl-9")}>
                           <Checkbox checked={has(p.name) || has(pinKey(p.name, k.name))} disabled={has(p.name)} onCheckedChange={() => toggle(pinKey(p.name, k.name))} />
                           <span className={cn("size-1.5 shrink-0 rounded-full", PART[k.status])} />
@@ -1603,9 +1837,22 @@ function AddDialog({
 
   return (
     <Dialog>
-      <DialogTrigger render={<Button size="sm" className="ml-2" />}>
-        <PlusIcon className="size-4" strokeWidth={1.5} /> <span className="max-sm:hidden">Add services</span>
-      </DialogTrigger>
+      {/* Loud only when it is the one thing to do. Once the wall has services, it is a quiet icon beside the menu. */}
+      {saved.ids.length + saved.custom.length === 0 ? (
+        <DialogTrigger render={<Button size="sm" className="ml-2" />}>
+          <PlusIcon className="size-4" strokeWidth={1.5} /> <span className="max-sm:hidden">Add services</span>
+        </DialogTrigger>
+      ) : (
+        <Hint
+          render={
+            <DialogTrigger render={<Button variant="ghost" size="icon" aria-label="Add services" />}>
+              <PlusIcon className="size-4" strokeWidth={1.5} />
+            </DialogTrigger>
+          }
+        >
+          Add services
+        </Hint>
+      )}
       <DialogPopup className="h-[min(760px,calc(100dvh-2rem))] sm:max-w-5xl">
         <div className="border-b px-5 pt-5 pb-4">
           <DialogTitle>Add services</DialogTitle>
