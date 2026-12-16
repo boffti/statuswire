@@ -69,7 +69,7 @@ assert.deepEqual([h.total, h.affected, h.maint], [3, 1, 1]); // API, Ashburn, Pa
 assert.equal(parseHealth({ page: {} }), null);
 console.log("health: all checks passed");
 
-import { tilesThatFit, verdict, inSlots } from "./wall.ts";
+import { tilesThatFit, verdict, inSlots, fullFirst } from "./wall.ts";
 assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
 assert.equal(verdict({ total: 6, down: [{ name: "OpenAI", for: "2h 5m" }], maint: ["Cloudflare"], unread: 0 }), "Likely them: OpenAI has an open incident, 2h 5m so far");
 assert.equal(verdict({ total: 9, down: [{ name: "A" }, { name: "B" }, { name: "C" }], maint: [], unread: 0 }), "Likely them: A, B and 1 more have open incidents");
@@ -343,5 +343,10 @@ import { inOrder, moved } from "./wall.ts";
   assert.deepEqual(inSlots(["a", "x", "b", "c"], ["c", "a", "b"]), ["c", "x", "a", "b"]);
   assert.deepEqual(moved(inSlots(["a", "x", "b", "c"], ["c", "a", "b"]), "c", "a"), ["x", "a", "c", "b"]); // shown calm order becomes a, c, b
   assert.deepEqual(inSlots(["a", "b"], ["a", "b"]), ["a", "b"]); // shown as stored: nothing changes
+  // Three tiles fit. "s" is in maintenance and arranged last: it still gets a tile, in its arranged place among them.
+  const busy = (x: string) => (x === "s" ? 0 : 1);
+  assert.deepEqual(fullFirst(["a", "b", "c", "d", "s"], 3, busy), ["a", "b", "s", "c", "d"]);
+  assert.deepEqual(fullFirst(["a", "b", "c"], 3, busy), ["a", "b", "c"]); // everything fits: untouched
+  assert.deepEqual(fullFirst(["s", "t", "a"], 1, (x) => (x === "a" ? 1 : 0)), ["s", "t", "a"]); // more busy than tiles: first come
   console.log("order: all checks passed");
 }
