@@ -9,7 +9,7 @@ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { DEFAULT_IDS, POPULAR, type Source } from "@/lib/feeds";
-import { type Health, loadHealth, type PartStatus } from "@/lib/health";
+import { type Health, loadHealth, offPin, type PartStatus, pinHealth, pinKey } from "@/lib/health";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
 import { incidentChanges, tilesThatFit, verdict } from "@/lib/wall";
@@ -21,8 +21,9 @@ const REFRESH_MS = 2 * 60 * 1000;
 const DAYS = 30;
 const DAY_MS = 86_400_000;
 
-type Saved = { ids: string[]; custom: Source[] };
-type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean };
+// `pins`: per service, the parts this person depends on. The wall ignores the rest of that service.
+type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]> };
+type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean };
 
 // ---------- formatting ----------
 
@@ -132,7 +133,7 @@ function useAutoTop(delay: number, contentKey: unknown) {
 
 export default function Home() {
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [results, setResults] = useState<Record<string, Result>>({});
+  const [raw, setResults] = useState<Record<string, Result>>({});
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [clock, setClock] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Source | null>(null);
@@ -214,6 +215,23 @@ export default function Home() {
     return () => clearInterval(t);
   }, [sources, refresh]);
 
+  // What the wall shows: for a service with pinned parts, health counts only those, and open or planned
+  // events that the vendor ties to other parts are left out. The detail view still gets everything (`raw`).
+  const results = useMemo(() => {
+    const pins = saved?.pins;
+    if (!pins) return raw;
+    return Object.fromEntries(
+      Object.entries(raw).map(([id, r]): [string, Result] => {
+        const p = pins[id];
+        if (!p?.length || !r.health) return [id, r];
+        const health = pinHealth(r.health, p);
+        if (health === r.health) return [id, r];
+        const feed = r.feed && { ...r.feed, items: r.feed.items.filter((i) => !((i.state !== "ok" || i.upcoming) && offPin(r.health, p, i.link))) };
+        return [id, { ...r, health, feed, pinned: true }];
+      }),
+    );
+  }, [raw, saved]);
+
   const loading = sources.some((s) => results[s.id]?.loading !== false);
   const now = checkedAt?.getTime() ?? 0;
 
@@ -255,7 +273,7 @@ export default function Home() {
 
   const toggle = (id: string, on: boolean) => setSaved((s) => s && { ...s, ids: on ? [...s.ids, id] : s.ids.filter((x) => x !== id) });
   const remove = (s: Source) => {
-    setSaved((x) => x && { ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id) });
+    setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] } });
     setSelected(null);
   };
   const addCustom = (s: Source) => setSaved((x) => x && { ...x, custom: [...x.custom, s] });
@@ -500,7 +518,15 @@ export default function Home() {
         </aside>
       </div>
 
-      <DetailDialog source={selected} result={selected ? results[selected.id] : undefined} now={now} onClose={() => setSelected(null)} onRemove={remove} />
+      <DetailDialog
+        source={selected}
+        result={selected ? raw[selected.id] : undefined}
+        pins={(selected && saved?.pins?.[selected.id]) || []}
+        onPins={(next) => selected && setSaved((x) => x && { ...x, pins: { ...x.pins, [selected.id]: next } })}
+        now={now}
+        onClose={() => setSelected(null)}
+        onRemove={remove}
+      />
     </div>
   );
 }
@@ -890,10 +916,10 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
             box.w >= 250 && (
               <span className={cn("ml-auto shrink-0 pl-2 text-[clamp(10px,2.8cqw,13px)]", health.affected && state === "incident" ? "text-foreground" : "text-muted-foreground")}>
                 {health.affected
-                  ? `${health.affected} of ${health.total} parts affected`
+                  ? `${health.affected} of ${health.total} ${result.pinned ? "pinned " : ""}parts affected`
                   : health.maint
-                    ? `${health.maint} of ${health.total} in maintenance`
-                    : `${health.total} parts normal`}
+                    ? `${health.maint} of ${health.total} ${result.pinned ? "pinned parts " : ""}in maintenance`
+                    : `${health.total} ${result.pinned ? "pinned " : ""}${health.total === 1 ? "part" : "parts"} normal`}
               </span>
             )
           )}
@@ -1096,12 +1122,16 @@ function Quiet({ since, tick }: { since?: number; tick: number }) {
 function DetailDialog({
   source,
   result,
+  pins,
+  onPins,
   now,
   onClose,
   onRemove,
 }: {
   source: Source | null;
   result?: Result;
+  pins: string[];
+  onPins: (next: string[]) => void;
   now: number;
   onClose: () => void;
   onRemove: (s: Source) => void;
@@ -1110,7 +1140,9 @@ function DetailDialog({
   const state = feed ? currentState(feed) : undefined;
   const past = feed?.items.filter((i) => !i.upcoming) ?? [];
   const upcoming = feed?.items.filter((i) => i.upcoming) ?? [];
-  const active = past.filter((i) => i.state !== "ok");
+  const active = past.filter((i) => i.state === "incident");
+  const maintNow = past.filter((i) => i.state === "maintenance");
+  const hidden = feed?.items.filter((i) => (i.state !== "ok" || i.upcoming) && offPin(result?.health, pins, i.link)).length ?? 0;
 
   return (
     <Dialog open={!!source} onOpenChange={(o) => !o && onClose()}>
@@ -1138,6 +1170,15 @@ function DetailDialog({
                 </div>
               ))}
 
+              {result?.health && <PartPicker health={result.health} pins={pins} hidden={hidden} onChange={onPins} />}
+
+              {maintNow.length > 0 && (
+                <div>
+                  <h3 className="mb-2 text-xs text-muted-foreground">Planned maintenance under way</h3>
+                  <EventList items={maintNow.slice(0, 6)} source={source} />
+                </div>
+              )}
+
               {upcoming.length > 0 && (
                 <div>
                   <h3 className="mb-2 text-xs text-muted-foreground">Planned</h3>
@@ -1163,6 +1204,83 @@ function DetailDialog({
         )}
       </DialogPopup>
     </Dialog>
+  );
+}
+
+// Choose the parts of a service you depend on. Groups (regions, product families) open to show their children.
+function PartPicker({ health, pins, hidden, onChange }: { health: Health; pins: string[]; hidden: number; onChange: (next: string[]) => void }) {
+  const [q, setQ] = useState("");
+  const has = (k: string) => pins.includes(k);
+  const toggle = (k: string) => onChange(has(k) ? pins.filter((x) => x !== k) : [...pins, k]);
+  const hit = (name: string) => name.toLowerCase().includes(q.trim().toLowerCase());
+  const active = pinHealth(health, pins) !== health;
+  const box = "size-3.5 shrink-0 accent-foreground";
+  const row = "flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-1.5 hover:bg-foreground/[0.04]";
+  const rows = health.parts.filter((p) => hit(p.name) || p.kids?.some((k) => hit(k.name)));
+
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <h3 className="text-xs text-muted-foreground">Parts you use</h3>
+        {pins.length > 0 && (
+          <button type="button" onClick={() => onChange([])} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            Watch every part
+          </button>
+        )}
+      </div>
+      <p className="mb-2.5 text-xs leading-relaxed text-secondary-foreground">
+        {active
+          ? `The wall counts only the parts ticked here.${hidden ? ` ${hidden} current or planned ${hidden === 1 ? "event" : "events"} on other parts ${hidden === 1 ? "is" : "are"} left off the wall.` : ""}`
+          : pins.length
+            ? "None of your ticked parts exist on this page any more, so the wall is watching every part."
+            : "Tick the parts you depend on and the wall ignores the rest of this service."}
+      </p>
+      {health.total > 12 && <Input size="sm" type="search" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)} className="mb-2" />}
+      <ul className="rail max-h-60 overflow-y-auto rounded-lg border text-[13px]">
+        {rows.map((p) => {
+          const kids = p.kids?.filter((k) => !q.trim() || hit(p.name) || hit(k.name)) ?? [];
+          const some = p.kids?.filter((k) => has(pinKey(p.name, k.name))).length ?? 0;
+          return (
+            <li key={p.name} className="border-b last:border-b-0">
+              <label className={row}>
+                <input type="checkbox" className={box} checked={has(p.name)} onChange={() => toggle(p.name)} />
+                <span className={cn("size-1.5 shrink-0 rounded-full", PART[p.status])} />
+                <span className="truncate">{p.name}</span>
+                {p.kids && (
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {has(p.name) ? `all ${p.kids.length}` : some ? `${some} of ${p.kids.length}` : p.kids.length}
+                  </span>
+                )}
+              </label>
+              {p.kids && (
+                // Searching opens the matching groups; otherwise they stay folded so a page with hundreds of parts stays short.
+                <details open={!!q.trim() || undefined} className="border-t">
+                  <summary className="cursor-pointer px-3 py-1 pl-9 text-xs text-muted-foreground hover:text-foreground">Choose within {p.name}</summary>
+                  <ul>
+                    {kids.map((k) => (
+                      <li key={k.name}>
+                        <label className={cn(row, "pl-9")}>
+                          <input
+                            type="checkbox"
+                            className={box}
+                            checked={has(p.name) || has(pinKey(p.name, k.name))}
+                            disabled={has(p.name)}
+                            onChange={() => toggle(pinKey(p.name, k.name))}
+                          />
+                          <span className={cn("size-1.5 shrink-0 rounded-full", PART[k.status])} />
+                          <span className="truncate">{k.name}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </li>
+          );
+        })}
+        {rows.length === 0 && <li className="px-3 py-2 text-muted-foreground">No part matches “{q}”</li>}
+      </ul>
+    </div>
   );
 }
 
