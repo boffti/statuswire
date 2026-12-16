@@ -1,19 +1,22 @@
 "use client";
 
-import { ArrowUpRightIcon, CheckIcon, MaximizeIcon, MinimizeIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, BellIcon, BellOffIcon, CheckIcon, MaximizeIcon, MinimizeIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { DEFAULT_IDS, POPULAR, type Source } from "@/lib/feeds";
 import { type Health, loadHealth, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
+import { incidentChanges, tilesThatFit, verdict } from "@/lib/wall";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
+const NOTIFY_KEY = "statuswire:notify";
 const REFRESH_MS = 2 * 60 * 1000;
 const DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -42,7 +45,7 @@ const LABEL: Record<State, string> = { ok: "Operational", incident: "Incident", 
 function Signal({ state, live, className }: { state: State; live?: boolean; className?: string }) {
   return (
     <span className={cn("relative inline-flex size-2 shrink-0 rounded-full", SIG[state], className)}>
-      {live && state !== "ok" && (
+      {live && state === "incident" && (
         <span className={cn("absolute inset-0 rounded-full [animation:signal_1.6s_var(--ease-out-soft)_infinite]", SIG[state])} />
       )}
     </span>
@@ -53,7 +56,7 @@ function Signal({ state, live, className }: { state: State; live?: boolean; clas
 
 type Box = { w: number; h: number };
 
-function useFitGrid(count: number) {
+function useBox() {
   const [el, ref] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState<Box>({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -62,6 +65,13 @@ function useFitGrid(count: number) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [el]);
+  return [ref, size] as const;
+}
+
+const isWall = () => typeof window !== "undefined" && window.innerWidth >= 1024;
+
+function useFitGrid(count: number) {
+  const [ref, size] = useBox();
   // Pick the column count whose tiles stay closest to a 16:10 shape while being as large as possible.
   let best = { cols: 1, rows: Math.max(count, 1), score: -1 };
   for (let cols = 1; cols <= Math.max(count, 1); cols++) {
@@ -70,8 +80,7 @@ function useFitGrid(count: number) {
     if (score > best.score) best = { cols, rows, score };
   }
   // Tiles decide what to show from their size. Below the desktop breakpoint the page scrolls and tiles have a set height.
-  const wall = typeof window !== "undefined" && window.innerWidth >= 1024;
-  const box: Box = wall ? { w: size.w / best.cols, h: size.h / best.rows } : { w: size.w >= 640 ? size.w / 2 : size.w, h: 250 };
+  const box: Box = isWall() ? { w: size.w / best.cols, h: size.h / best.rows } : { w: size.w >= 640 ? size.w / 2 : size.w, h: 250 };
   return { ref, cols: best.cols, rows: best.rows, box };
 }
 
@@ -130,6 +139,22 @@ export default function Home() {
   const [fullscreen, setFullscreen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   useEffect(() => setRailOpen(localStorage.getItem(RAIL_KEY) !== "closed"), []);
+  const [notify, setNotify] = useState(false);
+  useEffect(() => setNotify(localStorage.getItem(NOTIFY_KEY) === "on" && "Notification" in window && Notification.permission === "granted"), []);
+  const toggleNotify = async () => {
+    if (notify) {
+      localStorage.removeItem(NOTIFY_KEY);
+      return setNotify(false);
+    }
+    if (!("Notification" in window)) return void toastManager.add({ title: "This browser has no notifications", type: "error" });
+    const allowed = Notification.permission === "granted" || (await Notification.requestPermission()) === "granted";
+    if (!allowed) {
+      return void toastManager.add({ title: "Notifications are blocked for this site", description: "Allow them in the browser's site settings, then try again", type: "error" });
+    }
+    localStorage.setItem(NOTIFY_KEY, "on");
+    setNotify(true);
+    new Notification("statuswire", { body: "You will hear about new and resolved incidents while this tab is open" });
+  };
   const toggleRail = () =>
     setRailOpen((o) => {
       localStorage.setItem(RAIL_KEY, o ? "closed" : "open");
@@ -209,10 +234,14 @@ export default function Home() {
   );
   const planned = useMemo(
     () =>
-      all
-        .filter(({ item }) => now && item.upcoming && item.date.getTime() > now)
-        .sort((a, b) => a.item.date.getTime() - b.item.date.getTime())
-        .slice(0, 4),
+      Object.values(
+        Object.groupBy(
+          all.filter(({ item }) => now && item.upcoming && item.date.getTime() > now).sort((a, b) => a.item.date.getTime() - b.item.date.getTime()),
+          (x) => x.source.id,
+        ),
+      )
+        .map((g) => ({ ...g![0], n: g!.length }))
+        .slice(0, 6),
     [all, now],
   );
   const week = useMemo(() => {
@@ -235,18 +264,66 @@ export default function Home() {
   // Open incidents get the big cards on top; everything else shares the grid below.
   const hot = sources.filter((s) => down.has(s.id));
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
-  const grid = useFitGrid(calm.length);
   const tick = clock?.getTime() ?? now;
 
+  // Full tiles while they stay readable. Past that, the quietest services shrink to one-line chips so the rest keep their room.
+  const [areaRef, area] = useBox();
+  const keep = !saved ? calm.length : isWall() ? tilesThatFit(calm.length, area.w, area.h) : Math.min(calm.length, 6);
+  const quiet = (s: Source) => (results[s.id]?.feed && currentState(results[s.id].feed!) === "ok" ? 1 : 0);
+  const lastAt = (s: Source) => results[s.id]?.feed?.items.find((i) => i.kind === "incident")?.date.getTime() ?? 0;
+  const ordered = keep < calm.length ? calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a)) : calm;
+  const tiles = ordered.slice(0, keep);
+  const chips = ordered.slice(keep);
+  const grid = useFitGrid(tiles.length);
+
   const ready = saved && checkedAt;
+  const unread = sources.filter((s) => results[s.id]?.error).length;
   const summaryState: State = down.size ? "incident" : open.length ? "maintenance" : "ok";
   const summary = !ready
     ? "Checking your services"
-    : down.size
-      ? `${down.size} of ${sources.length} services have an open incident`
-      : open.length
-        ? `All ${sources.length} running, maintenance under way`
-        : `All ${sources.length} services operational`;
+    : verdict({
+        total: sources.length,
+        down: hot.map((s) => {
+          const first = open.filter((o) => o.source.id === s.id && o.item.state === "incident").toSorted((a, b) => a.item.start.getTime() - b.item.start.getTime())[0]?.item;
+          // Feeds with a single time per incident only know the latest update, so no duration is claimed for them.
+          return { name: s.name, for: first?.steps.length ? dur(tick - first.start.getTime()) : undefined };
+        }),
+        maint: [...new Set(open.filter((o) => o.item.state === "maintenance" && !down.has(o.source.id)).map((o) => o.source.name))],
+        unread,
+      });
+
+  // Most people keep this in a background tab: say the state in the tab itself.
+  const tabState = !ready ? "" : down.size ? `${down.size === 1 ? hot[0].name : `${down.size} services`}: open incident` : unread ? "blind" : "ok";
+  useEffect(() => {
+    if (!tabState) return;
+    document.title = tabState === "ok" || tabState === "blind" ? "statuswire" : `${tabState} · statuswire`;
+    const color = tabState === "ok" ? "#4cc38a" : tabState === "blind" ? "#8b8b8b" : "#e5484d";
+    const href = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="${color}"/></svg>`)}`;
+    const links = document.querySelectorAll<HTMLLinkElement>("link[rel~='icon']");
+    for (const l of links.length ? links : [document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }))]) {
+      l.removeAttribute("sizes");
+      l.type = "image/svg+xml";
+      l.href = href;
+    }
+  }, [tabState]);
+
+  // Tell the person when an incident opens or closes, if they asked. Nothing on the first reading.
+  const seen = useRef<Map<string, { name: string; title: string; link: string }> | null>(null);
+  useEffect(() => {
+    if (!checkedAt) return;
+    const cur = new Map(
+      open.filter((o) => o.item.state === "incident").map((o) => [`${o.source.id}|${o.item.link || o.item.title}`, { name: o.source.name, title: o.item.title, link: o.item.link || o.source.page }]),
+    );
+    const prev = seen.current;
+    seen.current = cur;
+    if (!prev || !notify || !("Notification" in window) || Notification.permission !== "granted") return;
+    const { opened, resolved } = incidentChanges(prev, cur, new Set(sources.filter((s) => results[s.id]?.feed).map((s) => s.id)));
+    for (const [list, what] of [[opened, "new incident"], [resolved, "resolved"]] as const) {
+      for (const x of list) new Notification(`${x.name}: ${what}`, { body: x.title, tag: x.link + what });
+    }
+    // Runs once per completed check; the rest is read as it stands at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkedAt]);
 
   return (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Phones scroll normally.
@@ -263,7 +340,7 @@ export default function Home() {
           </>
         )}
         <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full">
-          {ready && <Signal state={summaryState} live={summaryState !== "ok"} />}
+          {ready && (unread && summaryState === "ok" ? <span className="size-2 shrink-0 rounded-full bg-muted-foreground/50" /> : <Signal state={summaryState} live />)}
           <h1 className="truncate text-[15px] font-medium">{summary}</h1>
         </div>
         <div className="ml-auto flex items-center gap-1">
@@ -274,6 +351,11 @@ export default function Home() {
           <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => refresh(sources)} disabled={loading}>
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} strokeWidth={1.5} />
           </Button>
+          {!fullscreen && (
+            <Button variant="ghost" size="icon" aria-label={notify ? "Turn off notifications" : "Notify me about incidents"} aria-pressed={notify} onClick={toggleNotify}>
+              {notify ? <BellIcon className="size-4" strokeWidth={1.5} /> : <BellOffIcon className="size-4 text-muted-foreground" strokeWidth={1.5} />}
+            </Button>
+          )}
           <Button variant="ghost" size="icon" aria-label={railOpen ? "Hide side panel" : "Show side panel"} className="max-lg:hidden" onClick={toggleRail}>
             {railOpen ? <PanelRightCloseIcon className="size-4" strokeWidth={1.5} /> : <PanelRightOpenIcon className="size-4" strokeWidth={1.5} />}
           </Button>
@@ -311,19 +393,28 @@ export default function Home() {
                   </div>
                 )}
                 {/* Tile wall: edge to edge, hairline seams. Rows of tiles; a short last row stretches so there are no empty cells. */}
-                <div ref={grid.ref} className={cn("min-h-0", hot.length ? "lg:flex-[58_1_0%]" : "lg:flex-1", !calm.length && "hidden")}>
+                <div ref={areaRef} className={cn("flex min-h-0 flex-col", hot.length ? "lg:flex-[58_1_0%]" : "lg:flex-1", !calm.length && "hidden")}>
+                 <div ref={grid.ref} className={cn("min-h-0 lg:flex-1", !tiles.length && "hidden")}>
                   <div
                     className="grid gap-px bg-border max-lg:!grid-rows-none sm:max-lg:grid-cols-2 lg:h-full"
                     style={{ gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}
                   >
                     {Array.from({ length: grid.rows }, (_, r) => (
                       <div key={r} className="min-h-0 gap-px max-lg:contents lg:flex">
-                        {calm.slice(r * grid.cols, (r + 1) * grid.cols).map((s) => (
+                        {tiles.slice(r * grid.cols, (r + 1) * grid.cols).map((s) => (
                           <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} onOpen={() => setSelected(s)} />
                         ))}
                       </div>
                     ))}
                   </div>
+                 </div>
+                  {chips.length > 0 && (
+                    <div className={cn("grid shrink-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] overflow-y-auto lg:max-h-full", tiles.length > 0 && "border-t")}>
+                      {chips.map((s) => (
+                        <Chip key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => setSelected(s)} />
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -378,8 +469,8 @@ export default function Home() {
                   <>
                     <h2 className="mb-2 text-xs text-muted-foreground">Planned maintenance</h2>
                     <ol className="mb-6">
-                      {planned.map(({ source, item }) => (
-                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`in ${dur(item.date.getTime() - tick)}`} />
+                      {planned.map(({ source, item, n }) => (
+                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`${n > 1 ? `${n} windows · next ` : ""}in ${dur(item.date.getTime() - tick)}`} />
                       ))}
                     </ol>
                   </>
@@ -478,7 +569,7 @@ function Strip({ items, now, className }: { items: Item[]; now: number; classNam
 // ---------- 7-day lanes: one per tile, and one for all services so outages that hit several at once stand out ----------
 
 const TL_PAST = 7 * DAY_MS;
-const TL_FUTURE = 14 * 3_600_000; // a little room after "now" for planned maintenance
+const TL_FUTURE = 48 * 3_600_000; // two days ahead, for planned maintenance
 const POINT_PAD = 15 * 60_000; // feeds with a single time per incident: treat it as ±15 min
 
 type Bar = { i: Item; from: number; to: number };
@@ -513,16 +604,61 @@ const barTitle = (name: string, i: Item) =>
   `${name}: ${i.title}\n${utcDay(i.start)} ${utcTime(i.start)}${i.end && i.end > i.start ? ` – ${utcTime(i.end)}` : ""}`;
 const barBox = (b: Bar, now: number) => ({ left: `${tlPct(b.from, now)}%`, width: `max(3px, ${tlPct(b.to, now) - tlPct(b.from, now)}%)` });
 
-// A service's own week. Lives inside a tile (a button), so bars are plain spans with a tooltip.
-function Lane({ name, items, now, className }: { name: string; items: Item[]; now: number; className?: string }) {
+// A service's own week. Lives inside a tile (a button), so bars are spans: hover shows the card, a click falls through to the tile.
+function Lane({ source, items, now, className }: { source: Source; items: Item[]; now: number; className?: string }) {
   return (
     <div className={cn("relative h-[clamp(8px,4cqh,14px)] w-full", className)} role="img" aria-label="Last 7 days">
       <span className="absolute inset-x-0 top-1/2 h-px bg-tick" />
       {barsFor(items, now).map((b) => (
-        <span key={b.i.link + b.i.date.getTime()} title={barTitle(name, b.i)} className={cn("absolute inset-y-0 rounded-[2px]", barTone(b.i))} style={barBox(b, now)} />
+        <BarCard key={b.i.link + b.i.date.getTime()} bar={b} source={source} now={now} className={cn("inset-y-0", barTone(b.i))} />
       ))}
       <span className="absolute -inset-y-0.5 w-px bg-foreground/50" style={{ left: `${tlPct(now, now)}%` }} />
     </div>
+  );
+}
+
+// One bar on the shared timeline. Hovering says what it is; clicking opens that service's history, and the card says so.
+function BarCard({ bar, source, now, onOpen, className }: { bar: Bar; source: Source; now: number; onOpen?: (s: Source) => void; className: string }) {
+  const cls = cn("absolute rounded-[2px] outline-offset-2 transition-[filter] duration-150 hover:brightness-125 focus-visible:outline-2 focus-visible:outline-ring", className);
+  const i = bar.i;
+  const maint = i.kind === "maintenance";
+  const label = i.upcoming ? "Planned maintenance" : maint ? (i.state === "ok" ? "Maintenance, completed" : "Maintenance under way") : i.state === "incident" ? "Open incident" : "Resolved incident";
+  const from = i.upcoming ? i.date : i.start;
+  const span = i.end ? i.end.getTime() - i.start.getTime() : 0;
+  // Feeds with a single time per incident can't say how long it ran, so no length is claimed for them.
+  const length = i.upcoming ? `starts in ${dur(from.getTime() - now)}` : span > 60_000 ? `lasted ${dur(span)}` : !i.end && i.steps.length ? `${dur(now - i.start.getTime())} so far` : "";
+  return (
+    <PreviewCard>
+      <PreviewCardTrigger
+        delay={80}
+        closeDelay={60}
+        render={
+          onOpen ? (
+            <button type="button" onClick={() => onOpen(source)} aria-label={barTitle(source.name, i)} className={cls} style={barBox(bar, now)} />
+          ) : (
+            <span className={cls} style={barBox(bar, now)} />
+          )
+        }
+      />
+      <PreviewCardPopup sideOffset={10} className="w-80 flex-col gap-2 p-3.5 text-left text-pretty">
+        <div className="flex items-center gap-2 text-xs">
+          <Logo source={source} small />
+          <span className="font-medium">{source.name}</span>
+          <span className="ml-auto inline-flex items-center gap-1.5 text-muted-foreground">
+            <span className={cn("size-1.5 rounded-full", maint ? "bg-sig-maint" : i.state === "incident" ? "bg-sig-down" : "bg-muted-foreground/50")} />
+            {label}
+          </span>
+        </div>
+        <p className="line-clamp-2 text-[13px] leading-snug font-medium">{i.title}</p>
+        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+          {utcDay(from)} {utcTime(from)}
+          {i.end && span > 60_000 && ` to ${utcTime(i.end)}`}
+          {length && ` · ${length}`}
+        </p>
+        {i.update && <p className="line-clamp-3 text-xs leading-relaxed text-secondary-foreground">{i.update}</p>}
+        <p className="border-t pt-2 text-[11px] text-muted-foreground">Click to see everything from {source.name}</p>
+      </PreviewCardPopup>
+    </PreviewCard>
   );
 }
 
@@ -555,6 +691,11 @@ function AllLane({ sources, results, now, onOpen }: { sources: Source[]; results
       .filter((b) => b.i.kind === "incident" && !b.i.upcoming)
       .map((b) => ({ ...b, s })),
   );
+  const maint = sources.flatMap((s) =>
+    barsFor(results[s.id]?.feed?.items ?? [], now)
+      .filter((b) => b.i.kind === "maintenance")
+      .map((b) => ({ ...b, s })),
+  );
   const bands = together(bars.map((b) => ({ id: b.s.id, from: b.from, to: b.to }))).filter((b) => b.to >= now - TL_PAST);
   const days: number[] = [];
   for (let d = Math.ceil((now - TL_PAST) / DAY_MS) * DAY_MS; d < now + TL_FUTURE; d += DAY_MS) days.push(d);
@@ -562,12 +703,14 @@ function AllLane({ sources, results, now, onOpen }: { sources: Source[]; results
   return (
     <div className="flex h-full min-h-20 flex-col px-5 pt-2.5 pb-3">
       <div className="flex items-baseline gap-4 pb-1.5 text-[11px] text-muted-foreground">
-        <h2 className="text-xs text-secondary-foreground">Last 7 days, all services</h2>
+        <h2 className="text-xs text-secondary-foreground">Last 7 days and the next 2, all services</h2>
         <span className="ml-auto inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down/45" />Incident</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down" />Open</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-foreground/[0.08] ring-1 ring-sig-down/40" />Several at once</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-1 w-3 rounded-[2px] bg-sig-maint/60" />Planned maintenance</span>
       </div>
       <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-y-0 right-0 bg-foreground/[0.03]" style={{ left: `${tlPct(now, now)}%` }} />
         {days.map((d) => (
           <div key={d} className="absolute inset-y-0 border-l border-border" style={{ left: `${tlPct(d, now)}%` }}>
             {Math.abs(tlPct(d, now) - tlPct(now, now)) > 4 && (
@@ -586,13 +729,23 @@ function AllLane({ sources, results, now, onOpen }: { sources: Source[]; results
             />
           ))}
           {bars.map((b) => (
-            <button
+            <BarCard
               key={b.s.id + b.i.link + b.i.date.getTime()}
-              type="button"
-              onClick={() => onOpen(b.s)}
-              title={barTitle(b.s.name, b.i)}
-              className={cn("absolute inset-y-[3px] rounded-[2px]", b.i.state === "incident" ? "bg-sig-down" : "bg-sig-down/40")}
-              style={barBox(b, now)}
+              bar={b}
+              source={b.s}
+              now={now}
+              onOpen={onOpen}
+              className={cn("top-[2px] bottom-[8px]", b.i.state === "incident" ? "bg-sig-down" : "bg-sig-down/40")}
+            />
+          ))}
+          {maint.map((b) => (
+            <BarCard
+              key={b.s.id + b.i.link + b.i.date.getTime()}
+              bar={b}
+              source={b.s}
+              now={now}
+              onOpen={onOpen}
+              className={cn("bottom-0 h-[5px]", b.i.upcoming ? "bg-sig-maint/60" : b.i.state === "ok" ? "bg-sig-maint/25" : "bg-sig-maint")}
             />
           ))}
         </div>
@@ -697,7 +850,8 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
   const health = result.health;
   const state = feed ? currentState(feed) : undefined;
   const past = feed?.items.filter((i) => !i.upcoming) ?? [];
-  const active = past.find((i) => i.state !== "ok");
+  const active = past.find((i) => i.state === "incident");
+  const maintNow = past.filter((i) => i.state === "maintenance");
   const rec = record(past, tick);
   const planned = feed?.items
     .filter((i) => i.upcoming && i.date.getTime() > tick)
@@ -707,8 +861,10 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
   const min = Math.min(box.w, box.h);
   const pad = Math.min(28, Math.max(12, min * 0.05));
   const showLane = box.h >= 120;
-  const showFacts = box.h >= 165 && !active;
-  const used = pad * 2 + Math.min(34, Math.max(15, box.w * 0.065)) * 1.3 + Math.min(72, Math.max(26, min * 0.14)) + (showFacts ? 50 : 0) + (planned ? 24 : 0) + (showLane ? 28 : 0) + (active ? 40 : 0);
+  // One maintenance line at most: work under way now, otherwise the next planned window.
+  const noteH = maintNow.length || planned ? 24 : 0;
+  const showFacts = box.h >= 165 + noteH && !active;
+  const used = pad * 2 + Math.min(34, Math.max(15, box.w * 0.065)) * 1.3 + Math.min(72, Math.max(26, min * 0.14)) + (showFacts ? 50 : 0) + noteH + (showLane ? 28 : 0) + (active ? 40 : 0);
   const rows = Math.min(7, Math.floor((box.h - used - 20) / 20));
   const cols = Math.max(1, Math.floor((box.w - pad * 2) / 150));
 
@@ -716,7 +872,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
     <button
       type="button"
       onClick={onOpen}
-      className={cn(TILE, state === "incident" && "bg-sig-down/[0.06] hover:bg-sig-down/[0.09]", state === "maintenance" && "bg-sig-maint/[0.05]")}
+      className={cn(TILE, state === "incident" && "bg-sig-down/[0.06] hover:bg-sig-down/[0.09]", state === "maintenance" && "bg-sig-maint/[0.03]")}
     >
       {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
       <div className="flex w-full flex-1 flex-col p-[clamp(12px,5cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
@@ -732,7 +888,7 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
           ) : (
             health &&
             box.w >= 250 && (
-              <span className={cn("ml-auto shrink-0 pl-2 text-[clamp(10px,2.8cqw,13px)]", health.affected ? "text-foreground" : "text-muted-foreground")}>
+              <span className={cn("ml-auto shrink-0 pl-2 text-[clamp(10px,2.8cqw,13px)]", health.affected && state === "incident" ? "text-foreground" : "text-muted-foreground")}>
                 {health.affected
                   ? `${health.affected} of ${health.total} parts affected`
                   : health.maint
@@ -776,15 +932,47 @@ function Tile({ source, result, tick, box, onOpen }: { source: Source; result?: 
               </div>
             </dl>
           )}
-          {planned && !result.error && (
+          {maintNow[0] && (
+            <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] flex min-w-0 items-center gap-2 text-[clamp(11px,2.8cqw,13px)] text-sig-maint">
+              <span className="size-1.5 shrink-0 rounded-full bg-sig-maint" />
+              <span className="truncate">
+                Planned maintenance under way: {maintNow[0].title}
+                {maintNow.length > 1 && ` and ${maintNow.length - 1} more`}
+              </span>
+              <span className="ml-auto shrink-0 font-mono tabular-nums">{dur(tick - maintNow[0].start.getTime())}</span>
+            </p>
+          )}
+          {planned && !maintNow.length && !result.error && (
             <p className="tile-since mt-[clamp(6px,2.5cqh,12px)] flex items-center gap-2 text-[clamp(11px,2.8cqw,13px)] text-sig-maint">
               <span className="size-1.5 rounded-full bg-sig-maint" />
               Maintenance in {dur(planned.date.getTime() - tick)}
             </p>
           )}
-          {showLane && feed && <Lane name={source.name} items={feed.items} now={tick} className="mt-[clamp(8px,3.5cqh,16px)]" />}
+          {showLane && feed && <Lane source={source} items={feed.items} now={tick} className="mt-[clamp(8px,3.5cqh,16px)]" />}
         </div>
       </div>
+    </button>
+  );
+}
+
+// A quiet service on a crowded wall: one line, still one click from the detail.
+function Chip({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
+  const feed = result?.feed;
+  const state = feed ? currentState(feed) : undefined;
+  const last = feed?.items.find((i) => !i.upcoming && i.kind === "incident" && i.state === "ok");
+  const q = last ? tick - (last.end ?? last.date).getTime() : undefined;
+  const note = result?.error ? "no feed" : state === "maintenance" ? "maintenance" : q === undefined ? "" : q < DAY_MS ? `${Math.max(1, Math.floor(q / 3_600_000))}h` : `${Math.floor(q / DAY_MS)}d`;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={q !== undefined && state === "ok" ? `${source.name}: quiet for ${dur(q)}` : source.name}
+      className="flex h-9 min-w-0 items-center gap-2 border-r border-b bg-background px-3 text-left text-[13px] transition-colors duration-150 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    >
+      {state ? <Signal state={state} /> : <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
+      <Logo source={source} small />
+      <span className="truncate">{source.name}</span>
+      <span className={cn("ml-auto shrink-0 font-mono text-[11px] tabular-nums", state === "maintenance" ? "text-sig-maint" : "text-muted-foreground")}>{note}</span>
     </button>
   );
 }
@@ -842,7 +1030,7 @@ function IncidentCard({ source, result, tick, onOpen }: { source: Source; result
             <Stages item={item} />
           </div>
         </div>
-        <Lane name={source.name} items={result?.feed?.items ?? []} now={tick} className="tile-since" />
+        <Lane source={source} items={result?.feed?.items ?? []} now={tick} className="tile-since" />
       </div>
     </button>
   );
@@ -1009,16 +1197,16 @@ const hostOf = (url: string) => {
 
 // Vendor mark from a public favicon service, on a light chip so dark marks stay visible. Falls back to the initial.
 // ponytail: fetched from DuckDuckGo's icon endpoint at view time; bundle the icons into /public if that ever becomes a problem
-function Logo({ source }: { source: Source }) {
+function Logo({ source, small }: { source: Source; small?: boolean }) {
   const [bad, setBad] = useState(false);
   const domain = source.domain ?? hostOf(source.page);
   return (
-    <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-white text-sm font-medium text-neutral-700">
+    <span className={cn("grid shrink-0 place-items-center overflow-hidden bg-white font-medium text-neutral-700", small ? "size-[18px] rounded text-[10px]" : "size-8 rounded-lg text-sm")}>
       {bad || !domain ? (
         source.name.slice(0, 1).toUpperCase()
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`https://icons.duckduckgo.com/ip3/${domain}.ico`} alt="" loading="lazy" width={20} height={20} className="size-5" onError={() => setBad(true)} />
+        <img src={`https://icons.duckduckgo.com/ip3/${domain}.ico`} alt="" loading="lazy" width={20} height={20} className={small ? "size-3" : "size-5"} onError={() => setBad(true)} />
       )}
     </span>
   );
