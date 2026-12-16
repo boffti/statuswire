@@ -1,36 +1,170 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Getting Started
+<img src="docs/logo.svg" alt="statuswire" width="300" />
 
-First, run the development server:
+### Every vendor's status page on one wall
+
+Free, open source and self-hostable. No login, no pricing page, no paid tier.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-34c77b?style=flat-square)](LICENSE)
+![350 vendors](https://img.shields.io/badge/vendors-350-34c77b?style=flat-square)
+![No login](https://img.shields.io/badge/login-none-34c77b?style=flat-square)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-171717?style=flat-square&logo=nextdotjs)
+![PRs welcome](https://img.shields.io/badge/PRs-welcome-171717?style=flat-square)
+
+[Quick start](#quick-start) · [Features](#features) · [Add a vendor](#add-a-vendor) · [Architecture](#architecture) · [Roadmap](#roadmap)
+
+<br />
+
+<img src="docs/wall.png" alt="The statuswire wall showing an open OpenAI incident above tiles for Claude, Cloudflare, GitHub, Slack and Vercel" width="100%" />
+
+</div>
+
+<br />
+
+## Why
+
+Your team depends on a few dozen outside services. When something breaks, the first question is "is it us or them?", and answering it means opening a dozen status pages.
+
+Tools that put those pages in one place exist, and they charge $15 to $300 a month for it. statuswire does the same job for free. Pick your vendors, put the wall on a spare monitor, and read the answer from across the room.
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**A wall built for a spare monitor**
+
+Fills the screen with no scrolling at any size. Open incidents rise to the top as large cards. Full-screen mode hides everything but the status.
+
+</td>
+<td width="50%" valign="top">
+
+**350 vendors, each one checked**
+
+Every entry in the catalogue was verified to return a working feed. Search by name, browse by category, or paste any RSS or Atom status feed of your own.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Component health, not only incidents**
+
+For most vendors the tile shows which parts are affected: "39 of 479 parts affected", with the names. A quiet vendor shows its record instead: days quiet, last incident, how long it usually takes.
+
+</td>
+<td valign="top">
+
+**Seven days on one line**
+
+A shared timeline lays every vendor's incidents on one track, so you can see when several went down together.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**No account, no tracking**
+
+Your vendor list lives in your browser. There is nothing to sign up for and no server that knows what you watch.
+
+</td>
+<td valign="top">
+
+**The vendor's own words**
+
+Each incident shows the latest update as the vendor wrote it, its stage (investigating, identified, monitoring, resolved) and how long since they last posted.
+
+</td>
+</tr>
+</table>
+
+## Quick start
+
+You need Node.js 20.9 or later and pnpm.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+git clone https://github.com/boffti/statuswire.git
+cd statuswire
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. The wall starts with six popular vendors; press **Add services** to choose your own.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a production build:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+pnpm build
+pnpm start
+```
 
-## Learn More
+## How it works
 
-To learn more about Next.js, take a look at the following resources:
+statuswire reads the feeds vendors already publish. It does not scrape pages or guess at outages from user reports.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```mermaid
+flowchart LR
+    V[Vendor status pages] -->|RSS, Atom, JSON| B[Your browser]
+    V -->|feeds that block browsers| R[Relay route]
+    R --> B
+    B --> W[The wall]
+    L[(Browser storage)] -->|your vendor list| B
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Feeds** give the incident history. Most are read directly by the browser.
+- **The relay** (`/api/feed`) fetches the feeds that refuse cross-site requests. It stores nothing.
+- **Component health** comes from the vendor's summary file, where they publish one.
 
-## Deploy on Vercel
+## Add a vendor
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The catalogue is built by a script, so adding a vendor is one line.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Add a row to [`scripts/candidates.csv`](scripts/candidates.csv): `Name,domain.com,Category`. Add the status host as a fourth column if it is not `status.<domain>`.
+2. Run the finder. It locates the feed, checks that it answers, and rewrites `lib/catalog.json`:
+
+   ```bash
+   node scripts/build-catalog.mjs
+   ```
+
+3. Open a pull request with both files.
+
+Vendors that the finder could not match are listed in `scripts/catalog-report.txt` after each run. Many of them publish JSON instead of a feed and need a small adapter; see the roadmap.
+
+## Architecture
+
+The plan is two public repos: this dashboard, and a feeds service that reads every vendor once and publishes the result for everyone. Every part has a self-hosted equivalent, down to the mail server.
+
+The full design, with diagrams, is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
+
+## Roadmap
+
+| Status | Item |
+| :---: | --- |
+| ✅ | No-scroll wall with incident cards, component health and a shared timeline |
+| ✅ | Catalogue of 350 verified vendors and a searchable picker |
+| 🔜 | Adapters for vendors that publish JSON instead of a feed (Shopify, Salesforce, Microsoft 365 and others) |
+| 🔜 | Hosted version at `statuswire.foo` |
+| 🔜 | Feeds service: one reader for every vendor, published as plain files |
+| 🔜 | Alerts by email, Slack, Teams and Discord |
+| 🔜 | Shareable wall links |
+| 🔜 | Docker image and a team server with single sign-on, teams and an audit log |
+
+## Contributing
+
+Pull requests are welcome, and a new vendor is the easiest place to start.
+
+Before you open one, run the checks:
+
+```bash
+npx tsc --noEmit
+node --experimental-strip-types lib/classify.check.ts
+```
+
+## License
+
+[MIT](LICENSE). Use it, fork it, host it for your company.
+
+Vendor names and logos belong to their owners. statuswire is not affiliated with any of them.
