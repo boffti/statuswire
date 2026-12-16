@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowUpRightIcon, BellIcon, BellOffIcon, CheckIcon, ChevronDownIcon, MaximizeIcon, MinimizeIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -165,6 +166,8 @@ export default function Home() {
       return !o;
     });
 
+  const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+
   // The list lives in this browser only.
   useEffect(() => {
     try {
@@ -237,6 +240,20 @@ export default function Home() {
 
   const loading = sources.some((s) => results[s.id]?.loading !== false);
   const now = checkedAt?.getTime() ?? 0;
+
+  // F and R do what the menu does. Not while typing, with a modifier held, or with a dialog or menu open.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (t?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=menu]") || document.querySelector("[role=dialog], [role=menu]")) return;
+      const k = e.key.toLowerCase();
+      if (k === "f") toggleFull();
+      else if (k === "r") refresh(sources);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [refresh, sources]);
 
   const all = useMemo(
     () => sources.flatMap((source) => (results[source.id]?.feed?.items ?? []).map((item) => ({ source, item }))),
@@ -366,29 +383,39 @@ export default function Home() {
         </div>
         <div className="ml-auto flex items-center gap-1">
           {clock && <span className="hidden pr-3 font-mono text-sm tabular-nums md:inline">{utcTime(clock)}</span>}
+          {/* The freshness line is the refresh button: the wall checks itself, so a manual check is the rare case. */}
           {checkedAt && clock && (
-            <span className="hidden pr-2 font-mono text-xs text-muted-foreground tabular-nums xl:inline">checked {ago(checkedAt, clock.getTime())}</span>
-          )}
-          <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => refresh(sources)} disabled={loading}>
-            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} strokeWidth={1.5} />
-          </Button>
-          {!fullscreen && (
-            <Button variant="ghost" size="icon" aria-label={notify ? "Turn off notifications" : "Notify me about incidents"} aria-pressed={notify} onClick={toggleNotify}>
-              {notify ? <BellIcon className="size-4" strokeWidth={1.5} /> : <BellOffIcon className="size-4 text-muted-foreground" strokeWidth={1.5} />}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Check again"
+              onClick={() => refresh(sources)}
+              disabled={loading}
+              className="hidden font-mono text-xs font-normal text-muted-foreground tabular-nums md:inline-flex"
+            >
+              {loading ? "checking" : `checked ${ago(checkedAt, clock.getTime())}`}
             </Button>
           )}
-          <Button variant="ghost" size="icon" aria-label={railOpen ? "Hide side panel" : "Show side panel"} className="max-lg:hidden" onClick={toggleRail}>
-            {railOpen ? <PanelRightCloseIcon className="size-4" strokeWidth={1.5} /> : <PanelRightOpenIcon className="size-4" strokeWidth={1.5} />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-            className="max-lg:hidden"
-            onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}
-          >
-            {fullscreen ? <MinimizeIcon className="size-4" strokeWidth={1.5} /> : <MaximizeIcon className="size-4" strokeWidth={1.5} />}
-          </Button>
+          <Menu>
+            <MenuTrigger render={<Button variant="ghost" size="icon" aria-label="More" />}>
+              <EllipsisIcon className="size-4" strokeWidth={1.5} />
+            </MenuTrigger>
+            <MenuPopup align="end" className="min-w-56">
+              <MenuCheckboxItem variant="switch" checked={notify} onCheckedChange={toggleNotify}>
+                Notify me about incidents
+              </MenuCheckboxItem>
+              <MenuCheckboxItem variant="switch" checked={railOpen} onCheckedChange={toggleRail} className="max-lg:hidden">
+                Side panel
+              </MenuCheckboxItem>
+              <MenuSeparator />
+              <MenuItem className="max-lg:hidden" onClick={toggleFull}>
+                {fullscreen ? "Exit full screen" : "Full screen"} <MenuShortcut>F</MenuShortcut>
+              </MenuItem>
+              <MenuItem onClick={() => refresh(sources)} disabled={loading}>
+                Check again <MenuShortcut>R</MenuShortcut>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
           {/* A wall display doesn't need editing controls; leave full screen to add services. */}
           {saved && !fullscreen && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
         </div>
@@ -448,6 +475,15 @@ export default function Home() {
         </div>
 
         {/* Rail: the week in numbers, what is planned, what already happened. Scrolls on its own; drifts back to the top after a pause. */}
+        <Button
+          variant="ghost"
+          aria-label={railOpen ? "Hide side panel" : "Show side panel"}
+          aria-expanded={railOpen}
+          onClick={toggleRail}
+          className="h-auto! w-3.5 shrink-0 self-stretch rounded-none border-0 border-l p-0 text-muted-foreground/60 hover:text-foreground max-lg:hidden"
+        >
+          {railOpen ? <ChevronRightIcon className="size-3" strokeWidth={1.5} /> : <ChevronLeftIcon className="size-3" strokeWidth={1.5} />}
+        </Button>
         <aside className={cn("flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l", !railOpen && "lg:hidden")}>
           <div
             ref={rail.ref}
