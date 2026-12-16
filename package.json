@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check": "node --experimental-strip-types --no-warnings lib/classify.check.ts && node --experimental-strip-types --no-warnings scripts/outbound.check.ts"
+    "check": "node --experimental-strip-types --no-warnings lib/classify.check.ts && node --experimental-strip-types --no-warnings app/api/feed/relay.check.ts && node --experimental-strip-types --no-warnings app/api/feed/route.check.ts && node --experimental-strip-types --no-warnings scripts/outbound.check.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
