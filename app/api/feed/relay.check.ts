@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import zlib from "node:zlib";
-import { checkTarget, guardedLookup, type Hop, type HopFn, isBlockedAddress, nodeHop, RelayError, relayFetch, type Resolve } from "./relay.ts";
+import { checkTarget, dnsResolve, guardedLookup, type Hop, type HopFn, isBlockedAddress, nodeHop, RelayError, relayFetch, type Resolve } from "./relay.ts";
 
 const refused = async (p: Promise<unknown> | (() => unknown), status: number) => {
   try {
@@ -45,8 +45,8 @@ await refused(relayFetch("http://2130706433/", { hop: noHop }), 403);
 console.log("targets: all checks passed");
 
 // --- The socket's lookup: names that resolve somewhere private are refused ------------------------------------------
-const viaLookup = (resolve: Resolve, all: boolean) =>
-  new Promise((ok, fail) => guardedLookup(resolve)("evil.test", { all }, (err, address) => (err ? fail(err) : ok(address))));
+const viaLookup = (resolve: Resolve, all: boolean, host = "evil.test", blocked = isBlockedAddress) =>
+  new Promise((ok, fail) => guardedLookup(resolve, blocked)(host, { all }, (err, address) => (err ? fail(err) : ok(address))));
 for (const ip of ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1", "::ffff:127.0.0.1", "fd00::1"]) {
   await refused(viaLookup(resolveTo(ip), true), 403);
   await refused(viaLookup(resolveTo(ip), false), 403);
@@ -72,8 +72,25 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/rss+xml", "content-encoding": "gzip" });
     return res.end(zlib.gzipSync(Buffer.alloc(20_000_000, "a"))); // ~20 kB on the wire, 20 MB unpacked
   }
+  const rss = '<?xml version="1.0"?><rss version="2.0"><channel><title>ok</title></channel></rss>';
+  const coded: Record<string, [string, Buffer]> = {
+    "/brbomb": ["br", zlib.brotliCompressSync(Buffer.alloc(5_000_000, "a"))],
+    "/deflate": ["deflate", zlib.deflateSync(rss)],
+    "/deflateraw": ["deflate", zlib.deflateRawSync(rss)],
+    "/gzipgzip": ["gzip, gzip", zlib.gzipSync(zlib.gzipSync(rss))],
+    "/brgzip": ["gzip, br", zlib.brotliCompressSync(zlib.gzipSync(rss))],
+    "/stackbomb": ["gzip, gzip", zlib.gzipSync(zlib.gzipSync(Buffer.alloc(5_000_000, "a")))],
+    "/triple": ["gzip, gzip, gzip", zlib.gzipSync(zlib.gzipSync(zlib.gzipSync(rss)))],
+    "/zstd": ["zstd", Buffer.from(rss)],
+    "/garbage": ["gzip", Buffer.from("not gzip at all")],
+  };
+  const c = coded[req.url ?? ""];
+  if (c) {
+    res.writeHead(200, { "content-type": "application/rss+xml", "content-encoding": c[0] });
+    return res.end(c[1]);
+  }
   res.writeHead(200, { "content-type": "application/rss+xml" });
-  res.end('<?xml version="1.0"?><rss version="2.0"><channel><title>ok</title></channel></rss>');
+  res.end(rss);
 });
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const port = (server.address() as AddressInfo).port;
@@ -123,17 +140,78 @@ async function* endless() {
 }
 await refused(relayFetch("https://big.test/", { hop: serve("application/rss+xml", endless(), () => (cancelled = true)) }), 413);
 assert.ok(cancelled && produced <= 17, `cut off after ${produced} chunks`);
-// A gzip bomb is counted after decompression.
-await refused(relayFetch("https://bomb.test/", { hop: (_, s) => nodeHop(resolveTo("127.0.0.1"), testWorld)(new URL(`http://bomb.test:${port}/bomb`), s) }), 413);
+// A gzip bomb is counted after decompression, and so is every step of a stacked encoding.
+const local = (path: string): HopFn => (_, s) => nodeHop(resolveTo("127.0.0.1"), testWorld)(new URL(`http://x.test:${port}${path}`), s);
+for (const path of ["/bomb", "/brbomb", "/stackbomb"]) await refused(relayFetch("https://bomb.test/", { hop: local(path) }), 413);
+// Encodings main's fetch() decoded: zlib and raw deflate, and stacked codings (two at most).
+for (const path of ["/deflate", "/deflateraw", "/gzipgzip", "/brgzip"])
+  assert.equal((await relayFetch("https://x.test/", { hop: local(path) })).body, '<?xml version="1.0"?><rss version="2.0"><channel><title>ok</title></channel></rss>', path);
+for (const path of ["/triple", "/zstd", "/garbage"]) await refused(relayFetch("https://x.test/", { hop: local(path) }), 502);
 await refused(relayFetch("https://slow.test/", { timeoutMs: 50, hop: (_, signal) => new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason))) }), 504);
 await refused(relayFetch("https://img.test/", { hop: serve("image/png", [enc("<rss>")]) }), 415);
+// Feeds served as octet-stream get the same body sniff as text/plain.
+for (const type of ["application/octet-stream", "binary/octet-stream"]) {
+  assert.deepEqual(await relayFetch("https://bin.test/", { hop: serve(type, [enc('<rss version="2.0"/>')]) }), { body: '<rss version="2.0"/>', json: false });
+  assert.deepEqual(await relayFetch("https://bin.test/", { hop: serve(type, [enc('{"a":1}')]) }), { body: '{"a":1}', json: true });
+  await refused(relayFetch("https://bin.test/", { hop: serve(type, [new Uint8Array([0x89, 0x50, 0x4e, 0x47])]) }), 422);
+}
 await refused(relayFetch("https://page.test/", { hop: serve("text/html", [enc("<!doctype html><html><body>hi</body></html>")]) }), 422);
 await refused(relayFetch("https://json.test/", { hop: serve("application/json", [enc("{not json")]) }), 422);
 assert.deepEqual(await relayFetch("https://ok.test/", { hop: serve("text/html; charset=utf-8", [enc('<rss version="2.0"><channel/></rss>')]) }), { body: '<rss version="2.0"><channel/></rss>', json: false });
 assert.deepEqual(await relayFetch("https://ok.test/", { hop: serve("application/json", [enc('{"a":1}')]) }), { body: '{"a":1}', json: true });
 assert.equal((await relayFetch(`https://ok.test/`, { hop: (_, s) => nodeHop(resolveTo("127.0.0.1"), testWorld)(new URL(`http://ok.test:${port}/feed`), s) })).json, false);
+console.log("limits on size, time, type and encoding: all checks passed");
+
+// --- DNS: names are resolved on the event loop, not the threadpool, and the deadline cancels them ----------------------
+// A DNS server on 127.0.0.1: fast.test is 127.0.0.1, private.test is 10.0.0.1, *.slow never answers, the rest don't exist.
+import dgram from "node:dgram";
+import { readFile } from "node:fs/promises";
+const dnsServer = dgram.createSocket("udp4");
+let slowAsked = 0;
+dnsServer.on("message", (q, from) => {
+  let i = 12;
+  const labels: string[] = [];
+  for (; q[i]; i += q[i] + 1) labels.push(q.toString("latin1", i + 1, i + 1 + q[i]));
+  const name = labels.join(".").toLowerCase();
+  if (name.endsWith(".slow")) return void slowAsked++;
+  const ip = ({ "fast.test": "127.0.0.1", "private.test": "10.0.0.1" } as Record<string, string>)[name];
+  const answer = ip && q.readUInt16BE(i + 1) === 1 ? Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ...ip.split(".").map(Number)]) : Buffer.alloc(0);
+  const head = Buffer.alloc(12);
+  q.copy(head, 0, 0, 2);
+  head.writeUInt16BE(ip ? 0x8180 : 0x8183, 2); // a response; NXDOMAIN for names we don't know
+  head.writeUInt16BE(1, 4);
+  head.writeUInt16BE(answer.length ? 1 : 0, 6);
+  dnsServer.send(Buffer.concat([head, q.subarray(12, i + 5), answer]), from.port, from.address);
+});
+await new Promise<void>((r) => dnsServer.bind(0, "127.0.0.1", r));
+const viaDns = dnsResolve([`127.0.0.1:${dnsServer.address().port}`]);
+assert.deepEqual(await viaDns("fast.test"), [{ address: "127.0.0.1", family: 4 }]);
+// The same guarantees hold with this resolver: one checked answer, the whole checked list for `all: true`, and a name
+// that resolves somewhere private is refused, through the real http.request too.
+assert.equal(await viaLookup(viaDns, false, "fast.test", testWorld), "127.0.0.1");
+assert.deepEqual(await viaLookup(viaDns, true, "fast.test", testWorld), [{ address: "127.0.0.1", family: 4 }]);
+await refused(viaLookup(viaDns, true, "private.test", testWorld), 403);
+await refused(nodeHop(viaDns)(new URL("http://private.test/feed"), AbortSignal.timeout(2000)), 403);
+// /etc/hosts is not consulted: localhost goes to the DNS server like any name, which here says it doesn't exist.
+await refused(viaLookup(viaDns, true, "localhost"), 502);
+// Names whose servers never answer: the fetch's deadline cancels the query (the resolver's own timeout is 5 s).
+let t = Date.now();
+await refused(relayFetch("http://never.slow/", { timeoutMs: 200, hop: nodeHop(viaDns) }), 504);
+assert.ok(Date.now() - t < 1500, `cancelled after ${Date.now() - t}ms`);
+// Eight of them pending (twice libuv's 4 threads) don't hold up an unrelated fetch, or file reads on the threadpool.
+const stuck = Array.from({ length: 8 }, (_, i) => relayFetch(`http://n${i}.slow/`, { timeoutMs: 1500, hop: nodeHop(viaDns) }).catch((e) => e.status));
+while (slowAsked < 16) await new Promise((r) => setTimeout(r, 10)); // every A and AAAA query is out
+t = Date.now();
+await readFile(import.meta.filename);
+assert.ok(Date.now() - t < 500, `a file read waited ${Date.now() - t}ms behind pending lookups`);
+t = Date.now();
+const fastHop: HopFn = (_, sig) => nodeHop(viaDns, testWorld)(new URL(`http://fast.test:${port}/feed`), sig); // resolved by viaDns
+assert.equal((await relayFetch("http://fast.test/feed", { hop: fastHop })).json, false);
+assert.ok(Date.now() - t < 1000, `an unrelated fetch waited ${Date.now() - t}ms behind pending lookups`);
+assert.deepEqual(await Promise.all(stuck), Array(8).fill(504));
+dnsServer.close();
 server.close();
-console.log("limits on size, time and type: all checks passed");
+console.log("dns: all checks passed");
 
 // --- Rate limits ---------------------------------------------------------------------------------------------------------
 import { clientKey, Window } from "./limit.ts";
@@ -147,13 +225,36 @@ assert.equal(w.take("a", t0 + 60_000), 0, "recovers once the window has passed")
 const crowd = new Window(1, 1000, 100);
 for (let i = 0; i < 5000; i++) crowd.take(`k${i}`, t0);
 assert.ok((crowd as unknown as { hits: Map<string, unknown> }).hits.size <= 100, "memory stays bounded");
+// A full table of live keys: each new key evicts the oldest without scanning the table (was ~2e8 steps here, now ~2e4).
+const full = new Window(1, 60_000, 10_000);
+for (let i = 0; i < 10_000; i++) full.take(`live${i}`, t0);
+t = Date.now();
+for (let i = 0; i < 20_000; i++) full.take(`new${i}`, t0 + 1);
+assert.ok(Date.now() - t < 250, `20k new keys into a full table took ${Date.now() - t}ms`);
+assert.equal((full as unknown as { hits: Map<string, unknown> }).hits.size, 10_000);
+assert.equal(full.take("new19999", t0 + 2), 60, "the newest keys are the ones kept");
+// Finished windows are dropped before live ones.
+const mixed2 = new Window(1, 1000, 3);
+mixed2.take("old", t0);
+mixed2.take("live1", t0 + 900);
+mixed2.take("live2", t0 + 900);
+mixed2.take("newer", t0 + 1000); // "old" has finished: it goes, the live ones stay
+assert.deepEqual([...(mixed2 as unknown as { hits: Map<string, unknown> }).hits.keys()], ["live1", "live2", "newer"]);
 
 const h = (o: Record<string, string>) => new Headers(o);
 assert.equal(clientKey(h({ "x-forwarded-for": "203.0.113.9, 198.51.100.7" }), undefined), "198.51.100.7");
 assert.equal(clientKey(h({ "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "1.2.3.4" }), "cf-connecting-ip"), "203.0.113.9");
-assert.equal(clientKey(h({ "x-forwarded-for": "2001:db8:1:2:3:4:5:6" }), undefined), "2001:db8:1:2::/64");
-assert.equal(clientKey(h({ "x-forwarded-for": "2001:db8:1:2::9" }), undefined), "2001:db8:1:2::/64");
+// IPv6 clients are counted by /56.
+assert.equal(clientKey(h({ "x-forwarded-for": "2001:db8:1:2:3:4:5:6" }), undefined), "2001:db8:1:0::/56");
+assert.equal(clientKey(h({ "x-forwarded-for": "2001:db8:1:2::9" }), undefined), "2001:db8:1:0::/56");
+assert.equal(clientKey(h({ "x-forwarded-for": "2001:DB8:1:ff::1" }), undefined), "2001:db8:1:0::/56");
+assert.equal(clientKey(h({ "x-forwarded-for": "2001:db8:1:1ff::1" }), undefined), "2001:db8:1:100::/56");
+// IPv4-mapped and -compatible forms are their IPv4 address, in any case, each its own client.
 assert.equal(clientKey(h({ "x-forwarded-for": "::ffff:203.0.113.9" }), undefined), "203.0.113.9");
+assert.equal(clientKey(h({ "x-forwarded-for": "::FFFF:203.0.113.9" }), undefined), "203.0.113.9");
+assert.equal(clientKey(h({ "x-forwarded-for": "::ffff:cb00:7109" }), undefined), "203.0.113.9");
+assert.equal(clientKey(h({ "x-forwarded-for": "::203.0.113.9" }), undefined), "203.0.113.9");
+assert.notEqual(clientKey(h({ "x-forwarded-for": "::198.51.100.1" }), undefined), clientKey(h({ "x-forwarded-for": "::198.51.100.2" }), undefined));
 assert.equal(clientKey(h({}), undefined), "unknown");
 
 // The route: the N+1th request from one client gets 429 with Retry-After, before any fetch is attempted.
