@@ -57,3 +57,24 @@ assert.deepEqual(h.bad, [{ name: "Regions", status: "partial outage", hit: 1, of
 assert.deepEqual([h.total, h.affected, h.maint], [3, 1, 1]); // API, Ashburn, Paris
 assert.equal(parseHealth({ page: {} }), null);
 console.log("health: all checks passed");
+
+import { tilesThatFit, verdict } from "./wall.ts";
+assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
+assert.equal(verdict({ total: 6, down: [{ name: "OpenAI", for: "2h 5m" }], maint: ["Cloudflare"], unread: 0 }), "Likely them: OpenAI has an open incident, 2h 5m so far");
+assert.equal(verdict({ total: 9, down: [{ name: "A" }, { name: "B" }, { name: "C" }], maint: [], unread: 0 }), "Likely them: A, B and 1 more have open incidents");
+assert.equal(verdict({ total: 6, down: [], maint: ["Cloudflare"], unread: 0 }), "No incidents. Cloudflare has planned maintenance under way");
+// Never green when blind.
+assert.equal(verdict({ total: 6, down: [], maint: [], unread: 2 }), "4 of 6 clear, 2 could not be read");
+assert.equal(tilesThatFit(6, 1100, 760), 6); // a short list keeps every tile
+assert.equal(tilesThatFit(6, 0, 0), 6); // not measured yet
+const t = tilesThatFit(40, 1100, 760);
+assert.ok(t > 0 && t < 40, "a long list keeps some tiles and turns the rest into chips");
+assert.ok(Math.floor(1100 / 260) * Math.floor((760 - Math.ceil((40 - t) / 6) * 36) / 170) >= t, "the kept tiles still fit above the chips");
+console.log("wall: all checks passed");
+
+import { incidentChanges } from "./wall.ts";
+const before = new Map([["a|x", "ax"], ["b|y", "by"], ["c|z", "cz"]]);
+const after = new Map([["a|x", "ax"], ["d|w", "dw"]]);
+// b's feed was read and its incident is gone: resolved. c's feed failed: say nothing.
+assert.deepEqual(incidentChanges(before, after, new Set(["a", "b", "d"])), { opened: ["dw"], resolved: ["by"] });
+console.log("incidentChanges: all checks passed");
