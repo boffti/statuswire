@@ -101,6 +101,10 @@ pnpm build
 pnpm start
 ```
 
+### Settings
+
+`NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time.
+
 ## How it works
 
 statuswire reads the feeds vendors already publish. It does not scrape pages or guess at outages from user reports.
