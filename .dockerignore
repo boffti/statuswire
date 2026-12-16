@@ -1,0 +1,11 @@
+.git
+.next
+node_modules
+.env*
+.claude
+.DS_Store
+*.md
+!docs/docker.md
+Dockerfile
+.dockerignore
+npm-debug.log*
