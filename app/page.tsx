@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +23,8 @@ import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict } from "
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
+const WAVE_MS = 900; // how long the theme wave takes to cross the page
+const THEME_KEY = "statuswire:theme"; // "light" or "dark"; absent means follow the system. Read before first paint in layout.tsx
 const NOTIFY_KEY = "statuswire:notify";
 const SEEN_KEY = "statuswire:seen"; // when this browser last had the wall in view
 const AWAY_MS = 30 * 60_000; // gone for longer than this and the rail says what changed meanwhile
@@ -149,6 +151,51 @@ export default function Home() {
   const [selected, setSelected] = useState<Source | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
+  const [theme, setThemeState] = useState("system");
+  useEffect(() => setThemeState(localStorage.getItem(THEME_KEY) ?? "system"), []);
+  // Where the last press landed, so the new theme can spread out from it.
+  const press = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const on = (e: PointerEvent) => (press.current = { x: e.clientX, y: e.clientY });
+    document.addEventListener("pointerdown", on, true);
+    return () => document.removeEventListener("pointerdown", on, true);
+  }, []);
+  const setTheme = (t: string) => {
+    const apply = () => {
+      if (t === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, t);
+      setThemeState(t);
+      (window as unknown as { __theme?: () => void }).__theme?.();
+    };
+    const root = document.documentElement;
+    const was = root.classList.contains("dark");
+    const will = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    // Nothing to sweep if the colours stay the same, the browser cannot do it, or the person asked for less motion.
+    if (was === will || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
+    // Chosen with the keyboard: start from the focused item instead of an old pointer position.
+    const box = document.activeElement?.getBoundingClientRect();
+    const at = press.current ?? (box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: innerWidth, y: 0 });
+    press.current = null;
+    const reach = Math.hypot(Math.max(at.x, innerWidth - at.x), Math.max(at.y, innerHeight - at.y));
+    // A hard edge sweeping between a dark and a light page is tiring to watch. The new page is shown through a round
+    // mask with a wide, soft rim (see .theme-wave in globals.css) that grows from the press; the sweep is unhurried,
+    // easing in and out, because a fast one is tiring too. The mask's solid part is the inner 60% of its radius, so it is sized to cover the far corner.
+    const size = (2 * reach) / 0.6;
+    root.classList.add("theme-wave");
+    const move = document.startViewTransition(apply);
+    void move.ready.then(() =>
+      root.animate(
+        [
+          { maskSize: "0px 0px", maskPosition: `${at.x}px ${at.y}px` },
+          { maskSize: `${size}px ${size}px`, maskPosition: `${at.x - size / 2}px ${at.y - size / 2}px` },
+        ],
+        // fill: the mask must stay fully open until the transition is torn down. Without it the mask snaps back to nothing
+        // for a frame at the end and the old theme flashes through.
+        { duration: WAVE_MS, easing: "cubic-bezier(0.45, 0, 0.25, 1)", fill: "both", pseudoElement: "::view-transition-new(root)" },
+      ),
+    );
+    void move.finished.finally(() => root.classList.remove("theme-wave"));
+  };
   useEffect(() => setRailOpen(localStorage.getItem(RAIL_KEY) !== "closed"), []);
   // "Since you last looked": while the wall is in view it stamps the time once a minute. Coming back after a
   // long gap, the last stamp is where the catching up starts.
@@ -444,6 +491,15 @@ export default function Home() {
               <MenuCheckboxItem variant="switch" checked={railOpen} onCheckedChange={toggleRail} className="max-lg:hidden">
                 Side panel
               </MenuCheckboxItem>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>Theme</MenuGroupLabel>
+                <MenuRadioGroup value={theme} onValueChange={setTheme}>
+                  <MenuRadioItem value="system">System</MenuRadioItem>
+                  <MenuRadioItem value="light">Light</MenuRadioItem>
+                  <MenuRadioItem value="dark">Dark</MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuGroup>
               <MenuSeparator />
               <MenuItem className="max-lg:hidden" onClick={toggleFull}>
                 {fullscreen ? "Exit full screen" : "Full screen"} <MenuShortcut>F</MenuShortcut>
