@@ -1,8 +1,9 @@
+import type { Via } from "./adapters.ts";
 import catalog from "./catalog.json" with { type: "json" };
 
 // `relay`: the page refuses browsers, so read it through our relay. `health`: it publishes a component summary.
 // `via`: how to read `url`. A feed unless it says otherwise (see lib/adapters.ts).
-export type Source = { id: string; name: string; url: string; page: string; category: string; domain?: string; relay?: boolean; health?: boolean; via?: "feed" | "statuspage" | "betterstack" };
+export type Source = { id: string; name: string; url: string; page: string; category: string; domain?: string; relay?: boolean; health?: boolean; via?: Via };
 
 // Hand-checked entries, including pages whose feeds sit at unusual addresses (AWS, Google Cloud, GitLab, Slack).
 const HAND: Source[] = [
@@ -48,20 +49,38 @@ const SUMMARY: Source[] = [
   sp("square", "Square", "Payments", "squareup.com", "www.issquareup.com"),
   sp("statuscake", "StatusCake", "Monitoring", "statuscake.com", "status.statuscake.com"),
   sp("zoominfo", "ZoomInfo", "Marketing", "zoominfo.com", "status.zoominfo.com"),
+  // Intercom's page moved to finstatus.com, which has no summary list. Its incident history is in the same shape.
+  { id: "intercom", name: "Intercom", category: "Support", domain: "intercom.com", page: "https://www.finstatus.com", url: "https://www.finstatus.com/api/v2/incidents.json", via: "statuspage" },
 ];
 
 // Pages hosted on Better Stack. Its data file says outright whether a report is finished, where the feed leaves us guessing from words.
 const BETTER = new Set(
-  "codesandbox framer appwrite zeabur huggingface togetherai qdrant modal vapi turso polar strapi meilisearch betterstack plausible raycast tally apollo triggerdev".split(" "),
+  "codesandbox framer appwrite zeabur huggingface togetherai qdrant modal vapi turso polar strapi meilisearch betterstack plausible raycast tally apollo triggerdev chromatic runpod transistor hookdeck firecrawl".split(" "),
 );
-const viaPlatform = (c: Source): Source => (BETTER.has(c.id) ? { ...c, url: `${new URL(c.page).origin}/index.json`, via: "betterstack", relay: undefined } : c);
+// Vendors with a data file of their own, found in the December 2026 survey: [adapter, address, needs the relay].
+// A path is read from the vendor's status page host.
+const DATA: Record<string, [Via, string, boolean?]> = {
+  posthog: ["posthog", "/api/status", true],
+  laravelforge: ["ohdear", "/json"],
+  lemonsqueezy: ["ohdear", "/json"],
+  fathom: ["ohdear", "/json"],
+  firebase: ["google", "/incidents.json"],
+  slack: ["slack", "/api/v2.0.0/history"],
+  heroku: ["heroku", "/api/v4/incidents?limit=15"],
+  xai: ["statuspage", "https://data.x.ai/status/incidents.json"],
+  webex: ["statuspage", "/index.json", true],
+};
+const viaPlatform = (c: Source): Source => {
+  const [via, at, relay] = DATA[c.id] ?? (BETTER.has(c.id) ? ["betterstack", "/index.json"] : []);
+  return via && at ? { ...c, url: at.startsWith("/") ? new URL(c.page).origin + at : at, via, relay: relay || undefined } : c;
+};
 
 // The rest comes from scripts/build-catalog.mjs, which finds and verifies feeds. Hand-checked entries win.
 const key = (s: Source) => s.name.toLowerCase();
 const FIRST = [...HAND, ...SUMMARY];
 const taken = new Set(FIRST.flatMap((h) => [h.id, key(h), new URL(h.page).hostname]));
 export const POPULAR: Source[] = [
-  ...FIRST,
+  ...FIRST.map(viaPlatform),
   ...(catalog as Source[]).filter((c) => !taken.has(c.id) && !taken.has(key(c)) && !taken.has(new URL(c.page).hostname)).map(viaPlatform),
 ].sort((a, b) => a.name.localeCompare(b.name));
 

@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
       await assertPublic(url);
       res = await fetch(url, {
         redirect: "manual",
-        headers: { "user-agent": "statuswire/0.1 (+status feed reader)", accept: "application/rss+xml, application/atom+xml, application/xml, text/xml" },
+        headers: { "user-agent": "statuswire/0.1 (+status feed reader)", accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.1" },
         signal: AbortSignal.timeout(8000),
       });
       const next = res.headers.get("location");
@@ -76,12 +76,14 @@ export async function GET(request: NextRequest) {
 
     const body = await readCapped(res);
     // Only pass through things that look like feeds, so this isn't a general-purpose proxy.
-    if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(body.slice(0, 2000))) {
-      return new Response("Not an RSS or Atom feed", { status: 422 });
+    // Feeds, and the JSON data files some status pages publish in place of one.
+    const json = /^\s*[{[]/.test(body) && /json|text\/plain/.test(res.headers.get("content-type") ?? "");
+    if (!json && !/<(rss|feed|rdf:RDF)[\s>]/i.test(body.slice(0, 2000))) {
+      return new Response("Not a feed or a status data file", { status: 422 });
     }
     return new Response(body, {
       headers: {
-        "content-type": "application/xml; charset=utf-8",
+        "content-type": json ? "application/json; charset=utf-8" : "application/xml; charset=utf-8",
         "cache-control": "public, s-maxage=60, stale-while-revalidate=120",
       },
     });
