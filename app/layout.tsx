@@ -20,6 +20,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" suppressHydrationWarning className={cn("h-full antialiased font-sans", geist.variable, geistHeading.variable, geistMono.variable)}>
       <head>
+        {/* The page has its own dark theme. This asks Dark Reader to leave it alone, which also stops it editing icons before React loads. */}
+        <meta name="darkreader-lock" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
