@@ -13,8 +13,9 @@ export const metadata: Metadata = {
   description: "Every status page you depend on, in one place. Free, open source, no account.",
 };
 
-// Follow the system light/dark setting before first paint.
-const themeScript = `(()=>{const m=matchMedia('(prefers-color-scheme: dark)');const s=()=>document.documentElement.classList.toggle('dark',m.matches);s();m.addEventListener('change',s)})()`;
+// Pick light or dark before first paint: the person's own choice if they made one (statuswire:theme), else the system setting.
+// The page calls window.__theme() again after the choice changes.
+const themeScript = `(()=>{const m=matchMedia('(prefers-color-scheme: dark)');const s=()=>{let k;try{k=localStorage.getItem('statuswire:theme')}catch{}document.documentElement.classList.toggle('dark',k==='dark'||(k!=='light'&&m.matches))};s();m.addEventListener('change',s);window.__theme=s})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
