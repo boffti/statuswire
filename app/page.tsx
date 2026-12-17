@@ -15,13 +15,14 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/
 import { type Health, loadHealth, offPin, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
-import { loadHistory, loadSeeds } from "@/lib/live";
+import { freshness, LIVE, loadHistory, loadSeeds } from "@/lib/live";
 import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst } from "@/lib/wall";
+import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor } from "@/lib/wall";
+import { Kbd } from "@/components/ui/kbd";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -118,6 +119,9 @@ export default function Home() {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [raw, setResults] = useState<Record<string, Result>>({});
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const [readAt, setReadAt] = useState<Date | null>(null); // the end of the last check that read anything at all
+  const [feedAt, setFeedAt] = useState<number | null>(); // when the feed service wrote its snapshot; null when it could not be read
+  const [online, setOnline] = useState(true);
   const [clock, setClock] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Source | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -249,9 +253,14 @@ export default function Home() {
   // Each service's last good read of the feed's 30 days, with the snapshot entry it was read against. Kept for the page load.
   const histories = useRef(new Map<string, { key: string; feed: NonNullable<Awaited<ReturnType<typeof loadHistory>>> }>());
   const refresh = useCallback(async (list: Source[]) => {
+    // Offline, every read would fail and wipe what the cards show. Keep it, and check again when the connection is back.
+    if (!navigator.onLine) return;
+    let read = 0;
     setResults((r) => Object.fromEntries(list.map((s) => [s.id, { ...r[s.id], loading: true }])));
     // One request paints every service that has nothing to show yet; each service's own page then replaces it.
-    const live = loadSeeds();
+    const snap = loadSeeds();
+    void snap.then((x) => setFeedAt(x.at ?? null));
+    const live = snap.then((x) => x.feeds);
     live.then((m) => setResults((r) => ({ ...r, ...Object.fromEntries(list.filter((s) => m[s.id] && r[s.id]?.loading && !r[s.id].feed).map((s) => [s.id, { feed: m[s.id], partial: true, loading: true }])) })));
     await Promise.all(
       list.map(async (s) => {
@@ -275,8 +284,11 @@ export default function Home() {
           // A page the catalogue knows refuses browsers is read from the hosted reader when there is one; the relay is for the rest.
           const feed = (s.relay && (await theirs())) || (await loadFeed(s.url, s.relay, feedReader(s.via, s.page)));
           const got = await health;
+          read++;
           setResults((r) => ({ ...r, [s.id]: { feed, health: got, loading: false } }));
         } catch (e) {
+          // The connection went in the middle of the check: keep what the card had.
+          if (!navigator.onLine) return setResults((r) => ({ ...r, [s.id]: { ...r[s.id], loading: false } }));
           // This browser could not read the page. If the hosted reader just did, show its 30 days, or failing that its
           // reading of right now; otherwise say so.
           // ponytail: the reader may link an incident differently, so a service that drops to this mid-incident can
@@ -284,19 +296,38 @@ export default function Home() {
           const feed = await theirs();
           const seed = (await live)[s.id];
           const got = await health;
+          if (feed || seed) read++;
           setResults((r) => ({ ...r, [s.id]: feed ? { feed, health: got, loading: false } : seed ? { feed: seed, partial: true, loading: false } : { error: e instanceof Error ? e.message : "Failed", loading: false } }));
         }
       }),
     );
-    setCheckedAt(new Date());
+    const at = new Date();
+    setCheckedAt(at);
+    if (read) setReadAt(at);
   }, []);
 
   useEffect(() => {
     if (!sources.length) return;
     refresh(sources);
     const t = setInterval(() => refresh(sources), REFRESH_MS);
-    return () => clearInterval(t);
+    const back = () => refresh(sources);
+    window.addEventListener("online", back);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", back);
+    };
   }, [sources, refresh]);
+
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine);
+    on();
+    window.addEventListener("online", on);
+    window.addEventListener("offline", on);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", on);
+    };
+  }, []);
 
   // What the wall shows: for a service with pinned parts, health counts only those, and open or planned
   // events that the vendor ties to other parts are left out. The detail view still gets everything (`raw`).
@@ -386,12 +417,13 @@ export default function Home() {
     .sort((a, b) => rank(a) - rank(b) || a.item.start.getTime() - b.item.start.getTime());
   const lastEnd = Math.max(0, ...all.filter(({ item }) => item.kind === "incident" && item.state === "ok").map(({ item }) => (item.end ?? item.date).getTime()));
   const quietMs = lastEnd ? (clock?.getTime() ?? now) - lastEnd : undefined;
-  const quietFor = quietMs === undefined ? undefined : quietMs < DAY_MS ? ([Math.max(1, Math.floor(quietMs / 3_600_000)), quietMs < 2 * 3_600_000 ? "hour" : "hours"] as const) : ([Math.floor(quietMs / DAY_MS), quietMs < 2 * DAY_MS ? "day" : "days"] as const);
+  const calmFor = quietMs === undefined ? undefined : quietFor(quietMs);
   const rail = useAutoTop(RAIL_RETURN_MS, `${recent.length} ${planned.length} ${away.length} ${allRecent}`);
   // Open incidents get the big cards on top; everything else shares the grid below.
   const hot = sources.filter((s) => down.has(s.id));
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
   const tick = clock?.getTime() ?? now;
+  const fresh = freshness({ online, feed: !!LIVE, at: feedAt, read: readAt?.getTime(), now: tick });
 
   // Full tiles while they stay readable. Past that, the quietest services shrink to one-line chips so the rest keep their room.
   const [areaRef, area] = useBox();
@@ -476,19 +508,9 @@ export default function Home() {
         </div>
         <div className="ml-auto flex items-center gap-1">
           {clock && <span className="hidden pr-3 font-mono text-sm tabular-nums md:inline">{utcTime(clock)}</span>}
-          {/* The freshness line is the refresh button: the wall checks itself, so a manual check is the rare case. */}
-          {checkedAt && clock && (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Check again"
-              onClick={() => refresh(sources)}
-              disabled={loading}
-              className="hidden font-mono text-xs font-normal text-muted-foreground tabular-nums md:inline-flex"
-            >
-              {loading ? "checking" : `checked ${ago(checkedAt, clock.getTime())}`}
-            </Button>
-          )}
+          {/* Freshness, and the refresh button: the wall checks itself, so it speaks only when something is off. Calm, it
+              is a quiet "Live" that a phone has no room for; a warning shows at every width. */}
+          {(checkedAt || !online) && clock && <Freshness fresh={fresh} tick={tick} loading={loading} onRefresh={() => !loading && refresh(sources)} />}
           <Menu>
             <MenuTrigger render={<Button variant="ghost" size="icon" aria-label="More" />}>
               <EllipsisIcon className="size-4" strokeWidth={1.5} />
@@ -611,7 +633,7 @@ export default function Home() {
                 {/* Now: the largest thing here. The wall's cards carry the detail, so this is an index: one line per service with something open. */}
                 <RailSection>
                   {nowRows.length === 0 ? (
-                    <BigLine n={quietFor?.[0]} unit={quietFor ? `${quietFor[1]} ${unread ? "since the last incident we could see" : "all clear"}` : unread ? "Nothing open that we could see" : "All clear"} />
+                    <BigLine n={calmFor?.[0]} unit={calmFor ? `${calmFor[1]} ${unread ? "since the last incident we could see" : "all clear"}` : unread ? "Nothing open that we could see" : "All clear"} />
                   ) : (
                     <>
                       <BigLine
@@ -723,6 +745,70 @@ export default function Home() {
         place={selected ? [ordered.indexOf(selected), ordered.length] : [0, 0]}
       />
     </div>
+  );
+}
+
+// ---------- freshness ----------
+
+// Seconds under a minute, then the wall's usual lengths: "40s", "7m", "1h 5m".
+const age = (ms: number) => (ms < 60_000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : dur(ms));
+
+function Freshness({ fresh, tick, loading, onRefresh }: { fresh: ReturnType<typeof freshness>; tick: number; loading: boolean; onRefresh: () => void }) {
+  const warn = fresh.kind !== "live";
+  const label =
+    fresh.kind === "live"
+      ? "Live"
+      : fresh.kind === "delayed"
+        ? `Feed delayed ${age(tick - fresh.at)}`
+        : fresh.kind === "unreachable"
+          ? "Feed unreachable"
+          : fresh.read
+            ? `Offline, showing ${utcTime(new Date(fresh.read))}`
+            : "Offline";
+  return (
+    <Hint
+      render={
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`${label}. Refresh now`}
+          onClick={onRefresh}
+          className={cn("gap-2 font-mono text-xs font-normal tabular-nums", warn ? "text-sig-warn" : "text-muted-foreground max-md:hidden")}
+        >
+          {/* A check under way dims the dot and nothing else, so the header does not move. */}
+          <span className={cn("size-1.5 shrink-0 rounded-full transition-opacity duration-150", warn ? "bg-sig-warn" : "bg-sig-ok", loading && "opacity-40")} />
+          {label}
+        </Button>
+      }
+    >
+      {fresh.kind === "offline" ? (
+        <>
+          <p className="text-[13px] font-medium">This browser is offline</p>
+          <p className="text-secondary-foreground">
+            {fresh.read ? `The cards show what was read at ${utcTime(new Date(fresh.read))}. ` : ""}The wall checks again when the connection is back
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="text-[13px] font-medium">
+            {fresh.kind === "unreachable"
+              ? "The feed service could not be reached"
+              : fresh.kind === "live" && fresh.at === undefined
+                ? fresh.read
+                  ? `Read ${age(tick - fresh.read)} ago`
+                  : "Nothing read yet"
+                : `Feed updated ${age(tick - fresh.at!)} ago`}
+          </p>
+          <p className="text-secondary-foreground">
+            {fresh.kind === "live" ? (fresh.at === undefined ? "Each service is read from its own page every 2 minutes" : "Each service is read every 1 to 4 minutes") : "Reading each service’s own page instead"}
+          </p>
+        </>
+      )}
+      <Button variant="outline" size="xs" className="mt-1 self-start" onClick={onRefresh} disabled={loading || fresh.kind === "offline"}>
+        {loading ? "Checking" : "Refresh now"}
+        <Kbd className="h-4 min-w-4 text-[10px]">R</Kbd>
+      </Button>
+    </Hint>
   );
 }
 

@@ -257,6 +257,7 @@
   --sig-ok: #16a34a;
   --sig-down: #dc2626;
   --sig-maint: #2563eb;
+  --sig-warn: #8c4100; /* the wall's own freshness warnings. Darker than red and green here, so it reads apart without hue */
   --tick: rgb(23 23 23 / 9%);
   --tick-empty: rgb(23 23 23 / 3%);
 }
@@ -271,6 +272,7 @@
   --sig-ok: #4cc38a;
   --sig-down: #e5484d;
   --sig-maint: #5b8def;
+  --sig-warn: #ffc53d; /* lighter than red and green here */
   --tick: rgb(237 237 237 / 10%);
   --tick-empty: rgb(237 237 237 / 3%);
 }
@@ -278,6 +280,7 @@
   --color-sig-ok: var(--sig-ok);
   --color-sig-down: var(--sig-down);
   --color-sig-maint: var(--sig-maint);
+  --color-sig-warn: var(--sig-warn);
   --color-tick: var(--tick);
   --color-tick-empty: var(--tick-empty);
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);

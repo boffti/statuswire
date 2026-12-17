@@ -98,6 +98,37 @@ import { missed } from "./wall.ts";
   console.log("missed: all checks passed");
 }
 
+// A card stays on a closed incident for an hour, from a real time only, and never for maintenance or while anything is open.
+import { JUST_RESOLVED_MS, justResolved, quietFor } from "./wall.ts";
+{
+  const t = Date.parse("2026-12-16T12:00:00Z");
+  const m = 60_000;
+  const step = (at: number, phase: string) => ({ at: new Date(at), phase });
+  const ev = (over: object) => ({ kind: "incident", state: "ok", upcoming: false, start: new Date(t - 165 * m), end: new Date(t - 5 * m), steps: [] as { at: Date; phase: string }[], ...over });
+  const closed = ev({});
+  assert.deepEqual(justResolved([closed], t), { item: closed, ago: 5 * m, took: 160 * m }); // resolved 5 min ago, took 2h 40m
+  assert.equal(justResolved([ev({ end: new Date(t - 61 * m) })], t), undefined); // 61 min ago: back to a quiet card
+  assert.ok(JUST_RESOLVED_MS === 60 * m && justResolved([ev({ end: new Date(t - 59 * m) })], t));
+  assert.equal(justResolved([ev({ state: "incident", end: undefined, start: new Date(t - m) }), closed], t), undefined); // another one is open
+  assert.equal(justResolved([ev({ state: "maintenance", kind: "maintenance", end: undefined }), closed], t), undefined); // work under way
+  assert.equal(justResolved([ev({ kind: "maintenance" })], t), undefined); // maintenance completed is not a resolved incident
+  assert.equal(justResolved([ev({ kind: "maintenance" }), ev({ end: new Date(t - 3 * 60 * m) })], t), undefined); // nor does it hide an older incident's time
+  assert.equal(justResolved([ev({ end: undefined })], t), undefined); // no end time and no Resolved update: no honest time
+  const byStep = justResolved([ev({ end: undefined, steps: [step(t - 165 * m, "Investigating"), step(t - 12 * m, "Resolved")] })], t);
+  assert.deepEqual([byStep?.ago, byStep?.took], [12 * m, 153 * m]); // the Resolved update stands in for the end
+  assert.equal(justResolved([ev({ upcoming: true, state: "maintenance", kind: "maintenance", end: undefined }), closed], t)?.item, closed); // planned work is not open
+  assert.equal(justResolved([ev({ start: new Date(t - 5 * m - 30_000) })], t)?.took, undefined); // a single-stamp feed claims no length
+  assert.equal(justResolved([ev({ end: new Date(t + m) })], t)?.ago, 0); // a vendor clock a little ahead is not "in a minute"
+
+  // The quiet line: minutes under an hour (it used to say "1 hour" minutes after an incident closed).
+  assert.deepEqual(quietFor(12 * m), [12, "minutes"]);
+  assert.deepEqual(quietFor(61 * m), [1, "hour"]);
+  assert.deepEqual(quietFor(30_000), [1, "minute"]);
+  assert.deepEqual(quietFor(5 * 60 * m), [5, "hours"]);
+  assert.deepEqual(quietFor(50 * 60 * m), [2, "days"]);
+  console.log("just resolved: all checks passed");
+}
+
 import { offPin, pinHealth } from "./health.ts";
 // Pinning Paris only: the Ashburn outage no longer counts, the Paris maintenance does.
 const paris = pinHealth(h, ["Regions / Paris"]);
@@ -390,6 +421,23 @@ import { currentState as stateOf, loadFeed } from "./parse.ts";
   assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t - 6 * 60_000), null); // a slow clock does not make an old file fresh
   assert.deepEqual(seeds(snap, t - 6 * 60_000), {});
   console.log("live: all checks passed");
+}
+
+// The header's word on freshness: quiet while the feed is fresh, and only ever a time that came from a real read.
+import { freshness } from "./live.ts";
+{
+  const t = Date.parse("2026-12-16T12:00:00Z");
+  const m = 60_000;
+  const base = { online: true, feed: true, read: t - m, now: t };
+  assert.deepEqual(freshness({ ...base, at: t - 40_000 }), { kind: "live", at: t - 40_000 }); // fresh
+  assert.deepEqual(freshness({ ...base, at: t - 7 * m }), { kind: "delayed", at: t - 7 * m }); // stale by 7 minutes
+  assert.deepEqual(freshness({ ...base, at: t + 7 * m }), { kind: "delayed", at: t + 7 * m }); // a clock 7 minutes out is no fresher
+  assert.deepEqual(freshness({ ...base, at: null }), { kind: "unreachable" }); // the feed could not be read
+  assert.deepEqual(freshness({ ...base, online: false, at: t - 40_000 }), { kind: "offline", read: t - m }); // offline wins, with the last real read
+  assert.deepEqual(freshness({ ...base, online: false, read: undefined, at: null }), { kind: "offline", read: undefined }); // nothing read yet: no time
+  assert.deepEqual(freshness({ ...base, feed: false, at: null }), { kind: "live", read: t - m }); // no feed service: never "delayed"
+  assert.deepEqual(freshness({ ...base, feed: false, at: t - 60 * m }), { kind: "live", read: t - m });
+  console.log("freshness: all checks passed");
 }
 
 // With no relay, a failed direct read is only a failed read: it must be tried again, not remembered as a refusal.

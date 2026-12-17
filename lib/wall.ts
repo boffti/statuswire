@@ -53,6 +53,31 @@ export function missed<T extends Timed>(all: T[], since: number) {
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
+// How long a service has been quiet, in the largest whole unit that fits: minutes under an hour, hours under a day.
+// ponytail: under a minute still says "1 minute"; the wall's clock only moves every 15 seconds anyway
+export function quietFor(ms: number): [number, string] {
+  const [size, unit] = ms < 3_600_000 ? ([60_000, "minute"] as const) : ms < 86_400_000 ? ([3_600_000, "hour"] as const) : ([86_400_000, "day"] as const);
+  const n = Math.max(1, Math.floor(ms / size));
+  return [n, n === 1 ? unit : `${unit}s`];
+}
+
+export const JUST_RESOLVED_MS = 60 * 60_000; // how long a closed incident stays on its card before the card goes back to quiet
+
+// A service whose latest incident closed within the hour, with nothing else open: when it closed and how long it ran.
+// Counts from the incident's end, else from its Resolved update. With neither there is no honest time, so no answer.
+type Event = { kind: string; state: string; upcoming: boolean; start: Date; end?: Date; steps: { at: Date; phase: string }[] };
+export function justResolved<T extends Event>(items: T[], now: number): { item: T; ago: number; took?: number } | undefined {
+  const past = items.filter((i) => !i.upcoming);
+  if (past.some((i) => i.state !== "ok")) return undefined;
+  const item = past.find((i) => i.kind === "incident");
+  const at = item && (item.end ?? item.steps.findLast((s) => /resolv/i.test(s.phase))?.at)?.getTime();
+  if (!item || at === undefined) return undefined;
+  const ago = Math.max(0, now - at);
+  if (ago >= JUST_RESOLVED_MS) return undefined;
+  const took = at - item.start.getTime();
+  return { item, ago, took: took > 60_000 ? took : undefined };
+}
+
 // The wall in the person's own order. Ids they have not placed (newly added) keep their place at the end.
 export function inOrder<T extends { id: string }>(list: T[], order: string[] = []) {
   const at = new Map(order.map((id, i) => [id, i]));

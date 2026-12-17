@@ -7,6 +7,7 @@ import { currentState, type Feed, type Item, type Kind, type State } from "./par
 // contacts nobody but the vendors on the wall.
 export const LIVE = process.env.NEXT_PUBLIC_FEEDS_URL ?? "";
 const FRESH_MS = 5 * 60_000; // the reader writes every minute; older than this and it has stopped, so it is not used
+const fresh = (at: string | number, now: number) => Math.abs(now - new Date(at).getTime()) < FRESH_MS;
 
 type Event = { title: string; link: string; kind: Kind; phase: string; at: string };
 type Vendor = { state: State; open?: Event[]; planned?: Event[]; last?: Event; unread?: string };
@@ -20,7 +21,7 @@ const item = (e: Event, state: State, upcoming = false): Item => {
 // One feed per vendor the reader could read just now. A stale snapshot, or a vendor the reader is blind to, gives
 // nothing: the wall then waits for its own reading instead of showing a state nobody has checked.
 export function seeds(snap: Snapshot, now: number): Record<string, Feed> {
-  if (snap?.v !== 1 || !(Math.abs(now - new Date(snap.at).getTime()) < FRESH_MS)) return {};
+  if (snap?.v !== 1 || !fresh(snap.at, now)) return {};
   const out: Record<string, Feed> = {};
   for (const [id, v] of Object.entries(snap.vendors)) {
     if (v.unread) continue;
@@ -35,15 +36,33 @@ export function seeds(snap: Snapshot, now: number): Record<string, Feed> {
   return out;
 }
 
-// Never throws: without the snapshot the wall works as it did before.
-export async function loadSeeds(): Promise<Record<string, Feed>> {
-  if (!LIVE) return {};
+// Never throws: without the snapshot the wall works as it did before. `at` is when the reader wrote the snapshot,
+// kept even when it is too old to use, so the wall can say how old; absent when there is no snapshot to be read.
+export async function loadSeeds(): Promise<{ feeds: Record<string, Feed>; at?: number }> {
+  if (!LIVE) return { feeds: {} };
   try {
     const res = await fetch(`${LIVE}/v1/current.json`, { signal: AbortSignal.timeout(4000) });
-    return res.ok ? seeds(await res.json(), Date.now()) : {};
+    const snap: Snapshot | null = res.ok ? await res.json() : null;
+    const at = snap?.v === 1 ? new Date(snap.at).getTime() : NaN;
+    return isNaN(at) ? { feeds: {} } : { feeds: seeds(snap!, Date.now()), at };
   } catch {
-    return {};
+    return { feeds: {} };
   }
+}
+
+// What the wall says about its own freshness. It speaks only when something is off, and never shows a time that
+// does not come from something actually read.
+// `at`: when the snapshot last read was written; null when it could not be read. `read`: when a check last read anything.
+export type Freshness =
+  | { kind: "live"; at?: number; read?: number } // `at` absent: no feed service, the wall reads each page itself
+  | { kind: "delayed"; at: number }
+  | { kind: "unreachable" }
+  | { kind: "offline"; read?: number };
+export function freshness({ online, feed, at, read, now }: { online: boolean; feed: boolean; at?: number | null; read?: number; now: number }): Freshness {
+  if (!online) return { kind: "offline", read };
+  if (!feed || at === undefined) return { kind: "live", read };
+  if (at === null) return { kind: "unreachable" };
+  return fresh(at, now) ? { kind: "live", at } : { kind: "delayed", at };
 }
 
 type Past = Event & { state: State; start: string; end?: string; upcoming?: boolean; updates?: { at: string; phase: string; text?: string }[] };
@@ -57,7 +76,7 @@ const past = (e: Past): Item => {
 // agreement with the fresh snapshot is the real guard: a stale file, a vendor the reader could not read, or one that
 // says something else gives nothing rather than a guess.
 export function history(body: { v: number; at: string; state: State; unread?: string; incidents: Past[] }, seed: Feed, now: number): Feed | null {
-  if (body?.v !== 1 || !(Math.abs(now - new Date(body.at).getTime()) < FRESH_MS) || !Array.isArray(body.incidents)) return null;
+  if (body?.v !== 1 || !fresh(body.at, now) || !Array.isArray(body.incidents)) return null;
   if (body.unread || body.state !== currentState(seed)) return null;
   const feed = { title: "", items: body.incidents.map(past).sort((a, b) => b.date.getTime() - a.date.getTime()) };
   return currentState(feed) === currentState(seed) ? feed : null;
