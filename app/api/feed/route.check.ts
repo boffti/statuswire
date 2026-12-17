@@ -39,7 +39,7 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise<void>((ok, fail) => server.once("error", fail).listen(PORT, "127.0.0.1", ok));
 
-const { GET } = await import("./route.ts");
+const { GET } = await import("./route.server.ts");
 const ask = (client: string, url: string) =>
   GET({ headers: new Headers({ "x-forwarded-for": client }), nextUrl: new URL(`http://localhost/api/feed?url=${encodeURIComponent(url)}`) } as never);
 const feed = (host: string, path = "/feed") => `http://${host}:${PORT}${path}`;
@@ -105,7 +105,7 @@ assert.equal((await ask("192.0.2.200", `${feed("big.test")}?n=x`)).status, 429, 
 assert.equal((await ask("192.0.2.200", feed("small.test"))).status, 200);
 
 // The overall budget: 600 upstream fetches a minute, whoever asks. (A sender forging x-forwarded-for can spend this alone;
-// see route.ts.)
+// see route.server.ts.)
 nextMinute();
 for (let i = 0; i < 600; i++) assert.equal((await ask(`192.0.2.${Math.floor(i / 100)}`, feed(`o${i}.test`))).status, 200);
 assert.equal((await ask("192.0.2.250", feed("o600.test"))).status, 429);
