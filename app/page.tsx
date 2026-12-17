@@ -16,6 +16,7 @@ import { type Health, loadHealth, offPin, pinHealth, pinKey } from "@/lib/health
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
 import { loadHistory, loadSeeds } from "@/lib/live";
+import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
 import { DragDropProvider } from "@dnd-kit/react";
@@ -245,6 +246,8 @@ export default function Home() {
     [saved],
   );
 
+  // Each service's last good read of the feed's 30 days, with the snapshot entry it was read against. Kept for the page load.
+  const histories = useRef(new Map<string, { key: string; feed: NonNullable<Awaited<ReturnType<typeof loadHistory>>> }>());
   const refresh = useCallback(async (list: Source[]) => {
     setResults((r) => Object.fromEntries(list.map((s) => [s.id, { ...r[s.id], loading: true }])));
     // One request paints every service that has nothing to show yet; each service's own page then replaces it.
@@ -255,7 +258,19 @@ export default function Home() {
         // The feed says what happened; the component summary (where a page publishes one) says which parts are affected now.
         const health = loadHealth(s.url, s.health ? s.page : undefined);
         let asked: ReturnType<typeof loadHistory> | undefined;
-        const theirs = () => (asked ??= live.then((m) => loadHistory(s.id, m[s.id])));
+        // Every read of the feed is billed: a service's 30 days are read again only when the snapshot's entry for it
+        // has changed since the last good read. A failed or refused read is not kept, so it is tried again.
+        // ponytail: a kept read skips the file's own freshness check; that only matters if the reader keeps writing
+        // current.json for a vendor but stops writing its file.
+        const theirs = () =>
+          (asked ??= live.then(async (m) => {
+            const had = histories.current.get(s.id);
+            if (had && !toReread([s.id], m, { [s.id]: had.key }).length) return had.feed;
+            const feed = await loadHistory(s.id, m[s.id]);
+            if (feed) histories.current.set(s.id, { key: entryKey(m[s.id]), feed });
+            else histories.current.delete(s.id);
+            return feed;
+          }));
         try {
           // A page the catalogue knows refuses browsers is read from the hosted reader when there is one; the relay is for the rest.
           const feed = (s.relay && (await theirs())) || (await loadFeed(s.url, s.relay, feedReader(s.via, s.page)));
