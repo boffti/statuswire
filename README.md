@@ -152,7 +152,9 @@ The catalogue is built by a script, so adding a vendor is one line.
 
 To check a few rows without rewriting anything, name them: `node scripts/build-catalog.mjs "Name" "Other name"`.
 
-Vendors that the finder could not match are listed in `scripts/catalog-report.txt` after each run, in three groups: status.io pages whose feed their own `robots.txt` forbids, Statuspage pages with feeds switched off that still publish a JSON summary, and the rest. The first two need a small adapter or a decision; see the roadmap.
+Vendors that the finder could not match are listed in `scripts/catalog-report.txt` after each run, in three groups: status.io pages with a feed that `robots.txt` forbids and the page does not link, Statuspage pages with feeds switched off that still publish a JSON summary, and the rest.
+
+The finder follows each site's `robots.txt`, with one exception: an address the vendor itself documents or links for machine reading, such as a Statuspage site's `/api/v2/` JSON or the RSS feed a status.io page links. See [How vendor pages are read](TRUST.md#how-vendor-pages-are-read).
 
 ## Architecture
 

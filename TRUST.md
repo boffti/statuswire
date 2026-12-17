@@ -26,6 +26,20 @@ These hold for both repos.
 
 The dashboard has no login and takes no credentials.
 
+## How vendor pages are read
+
+These rules hold for both repos.
+
+- **It says who it is.** The relay and the feed service send `user-agent: statuswire/0.1 (+status feed reader)`. On the wall, your own browser makes the request as itself. No request poses as a browser, and none goes through a proxy.
+- **It reads at a polite pace.** An open wall reads each vendor about every two minutes. The feed service reads a quiet vendor every four minutes, and one with an open incident every minute.
+- **It stops at any check for people.** statuswire does not get past a bot check, a CAPTCHA or a sign-in. A page that answers with one is shown as not read.
+- **It follows `robots.txt`.** The catalogue finder, `scripts/build-catalog.mjs`, checks each address against the site's `robots.txt` before it adds it. An address that `robots.txt` disallows is left out, and so is every address on a site that disallows everything.
+- **One exception.** An address that `robots.txt` disallows may be read when the vendor itself documents or links it for machine reading. There are two cases:
+  - Atlassian Statuspage documents the JSON files at `/api/v2/` on each Statuspage site's own `/api` page. Those sites' `robots.txt` says `Disallow: /api/`.
+  - A status.io page links its own RSS feed, at `/pages/<id>/rss`, for feed readers. Those pages' `robots.txt` says `Disallow: /pages/*`. The finder takes that feed only when the page itself links it.
+
+  These two are the only cases. The finder's allowance for them is one function, `vendorDocumented` in `scripts/documented.mjs`.
+
 ## What it stores
 
 Everything is in your browser's `localStorage`, on your device. The code sets no cookies, and the server stores nothing about you.

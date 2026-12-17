@@ -156,6 +156,12 @@ for (const type of ["application/octet-stream", "binary/octet-stream"]) {
   await refused(relayFetch("https://bin.test/", { hop: serve(type, [new Uint8Array([0x89, 0x50, 0x4e, 0x47])]) }), 422);
 }
 await refused(relayFetch("https://page.test/", { hop: serve("text/html", [enc("<!doctype html><html><body>hi</body></html>")]) }), 422);
+// JavaScript only as status data: plain JSON, or JSON in one callback (Apple), which comes back unwrapped. Never code.
+assert.deepEqual(await relayFetch("https://js.test/", { hop: serve("text/javascript", [enc('jsonCallback({"services":[]});')]) }), { body: '{"services":[]}', json: true });
+assert.deepEqual(await relayFetch("https://js.test/", { hop: serve("text/javascript", [enc('{"services":[]}')]) }), { body: '{"services":[]}', json: true });
+await refused(relayFetch("https://js.test/", { hop: serve("application/javascript", [enc('alert(1);fetch("/x")')]) }), 422);
+await refused(relayFetch("https://js.test/", { hop: serve("text/javascript", [enc('f({"a":1}); evil()')]) }), 422);
+await refused(relayFetch("https://js.test/", { hop: serve("text/javascript", [enc('<rss version="2.0"/>')]) }), 422);
 await refused(relayFetch("https://json.test/", { hop: serve("application/json", [enc("{not json")]) }), 422);
 assert.deepEqual(await relayFetch("https://ok.test/", { hop: serve("text/html; charset=utf-8", [enc('<rss version="2.0"><channel/></rss>')]) }), { body: '<rss version="2.0"><channel/></rss>', json: false });
 assert.deepEqual(await relayFetch("https://ok.test/", { hop: serve("application/json", [enc('{"a":1}')]) }), { body: '{"a":1}', json: true });

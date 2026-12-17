@@ -3,6 +3,7 @@
 // Check a few rows without writing anything: node scripts/build-catalog.mjs "Name" "Other name"
 // Most status pages run on a few hosted platforms with predictable feed paths, so no per-vendor scraping is needed.
 import { readFileSync, writeFileSync } from "node:fs";
+import { vendorDocumented } from "./documented.mjs";
 
 const UA = "statuswire-catalog-check";
 const PATHS = ["/history.rss", "/feed.rss", "/history.atom", "/feed.atom", "/rss", "/feed", "/feed/rss", "/feed.xml", "/rss.xml", "/index.xml", "/updates.rss"];
@@ -46,6 +47,15 @@ async function allowed(url) {
   return !hit || hit[0] === "allow";
 }
 
+// robots.txt allows it, or the vendor documents or links it for machine reading (see documented.mjs).
+const readable = async (url, page) => (await allowed(url)) || vendorDocumented(url, page);
+
+// The vendor's own status page, for vendorDocumented: its origin and HTML.
+async function pageOf(origin) {
+  const r = (await allowed(`${origin}/`)) ? await get(`${origin}/`) : { ok: false, text: "" };
+  return { origin, html: r.ok ? r.text : "" };
+}
+
 const isFeed = (t) => /^\s*(<\?xml[^>]*>\s*)?(<\?xml-stylesheet[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<(rss|feed|rdf:RDF)[\s>]/i.test(t);
 const feedTitle = (t) => (/<title[^>]*>(?:<!\[CDATA\[)?([^<\]]*)/i.exec(t)?.[1] ?? "").trim();
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -59,23 +69,26 @@ async function findFeed(at) {
   // Some pages refuse scripts on the front page but still serve their feed, so a failed front page isn't the end.
   const origin = given.ok ? new URL(given.url).origin : new URL(start).origin; // follow redirects once, so the stored URL is the final one
   const abs = (h) => new URL(h.replaceAll("&amp;", "&"), origin).href;
+  const page = { origin, html: given.ok ? given.text : "" };
   // A page that advertises its feed wins: in its head, or as a same-site link that names a feed.
   const adv = [...given.text.matchAll(/<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*>/gi)].map((m) => /href=["']([^"']+)/i.exec(m[0])?.[1]).filter(Boolean).map(abs);
   const linked = [...given.text.matchAll(/<a[^>]+href=["']([^"'#]*(?:rss|atom|feed)[^"'#]*)["']/gi)].map((m) => abs(m[1])).filter((u) => new URL(u).origin === origin && !/feedback/i.test(u));
-  // status.io pages link their feed from the page as /pages/<id>/rss.
+  // status.io pages link their feed from the page as /pages/<id>/rss. Their robots.txt disallows /pages/*, but the
+  // page's own link makes it readable; a feed address the page does not link stays off limits.
   const statusio = [...given.text.matchAll(/\/pages\/[0-9a-f]{24}\/(?:rss|atom)/gi)].map((m) => abs(m[0]));
   const blocked = [];
   for (const url of [...new Set([...adv, ...statusio, ...linked, ...PATHS.map((p) => origin + p)])]) {
-    if (!(await allowed(url))) {
+    if (!(await readable(url, page))) {
       if (statusio.includes(url)) blocked.push(url);
       continue;
     }
     const r = await get(url, { origin: ORIGIN });
-    if (r.ok && isFeed(r.text)) return { ...read(r), page: origin };
+    if (r.ok && isFeed(r.text)) return { ...read(r), page: origin, _page: page };
   }
   // No feed. A Statuspage page with its feeds switched off still answers with its summary file.
-  const sum = await get(`${origin}/api/v2/summary.json`);
-  return { none: true, page: origin, ...(blocked.length && { blocked: blocked[0] }), ...(sum.ok && /"components"\s*:\s*\[/.test(sum.text) && { json: `${origin}/api/v2/summary.json` }) };
+  const sumUrl = `${origin}/api/v2/summary.json`;
+  const sum = (await readable(sumUrl, page)) ? await get(sumUrl) : { ok: false, text: "" };
+  return { none: true, page: origin, ...(blocked.length && { blocked: blocked[0] }), ...(sum.ok && /"components"\s*:\s*\[/.test(sum.text) && { json: sumUrl }) };
 }
 
 async function lookup({ name, domain, category, host, page }) {
@@ -91,7 +104,8 @@ async function lookup({ name, domain, category, host, page }) {
     }
     const trusted = host || h === `status.${domain}`;
     if (!trusted && !slug(f.title).includes(slug(base)) && !slug(f.title).includes(slug(name))) continue;
-    const sum = await get(`${f.page}/api/v2/summary.json`, { origin: ORIGIN });
+    const sumUrl = `${f.page}/api/v2/summary.json`;
+    const sum = (await readable(sumUrl, f._page ?? (await pageOf(f.page)))) ? await get(sumUrl, { origin: ORIGIN }) : { ok: false };
     const health = sum.ok && sum.cors === "*" && /"components"\s*:\s*\[\s*\{/.test(sum.text);
     return { id: slug(name), name, category, domain, url: f.url, page: page || f.page, ...(f.relay && { relay: true }), ...(health && { health: true }), _items: f.items, _title: f.title };
   }
@@ -131,7 +145,7 @@ const statusio = offered.filter((o) => o.blocked).sort((a, b) => a.name.localeCo
 const json = offered.filter((o) => !o.blocked && o.json).sort((a, b) => a.name.localeCompare(b.name));
 const report =
   catalog.map((c) => `${c.name}\t${c._items}\t${c._title}\t${c.url}`).join("\n") +
-  `\n\nSTATUS.IO, FEED FORBIDDEN BY ROBOTS.TXT (${statusio.length}):\n${statusio.map((o) => `${o.name}\t${o.blocked}`).join("\n")}\n` +
+  `\n\nSTATUS.IO, FEED FORBIDDEN BY ROBOTS.TXT AND NOT LINKED FROM THE PAGE (${statusio.length}):\n${statusio.map((o) => `${o.name}\t${o.blocked}`).join("\n")}\n` +
   `\nJSON ONLY, FEEDS SWITCHED OFF (${json.length}):\n${json.map((o) => `${o.name}\t${o.json}`).join("\n")}\n` +
   `\nNOT FOUND (${missed.length - statusio.length - json.length}):\n${missed.filter((n) => !offered.some((o) => o.name === n)).sort().join(", ")}\n`;
 
