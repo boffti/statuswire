@@ -20,14 +20,14 @@ export function OpenNow({ rows, tick, load }: { rows: Open[]; tick: number; load
   }, [ids, load]);
 
   return (
-    <ul className="border-t">
+    <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       {rows.map((o) => {
         const items = hist[o.id]?.feed?.items;
         const item = items?.find((i) => i.link === o.link) ?? items?.find((i) => i.state === "incident");
         const usual = hist[o.id]?.health?.resolve?.usual ?? (items && typical(items));
         const since = item ? item.start.getTime() : Date.parse(o.at);
         return (
-          <li key={o.id + o.link}>
+          <li key={o.id + o.link} className="grid min-w-0">
             <Hint
               className="w-80"
               render={
@@ -35,18 +35,22 @@ export function OpenNow({ rows, tick, load }: { rows: Open[]; tick: number; load
                   href={safe(o.link) ?? "#"}
                   target="_blank"
                   rel="noopener"
-                  className="group grid grid-cols-[8px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 border-b py-5 sm:grid-cols-[8px_150px_minmax(0,1fr)_128px]"
+                  className="group flex min-w-0 flex-col gap-5 rounded-xl border bg-card p-5 transition-colors duration-150 hover:border-foreground/20"
                 >
-                  <Signal state="incident" className="mt-[7px]" />
-                  <span className="text-[15px]">{o.name}</span>
-                  <div className="min-w-0 max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2">
-                    <p className="truncate text-[15px] text-secondary-foreground transition-colors duration-150 group-hover:text-foreground">{o.title}</p>
-                    <div className="mt-3 min-h-[38px] max-w-[460px]">{item && <Stages item={item} />}</div>
-                  </div>
-                  <span className="text-right">
+                  <div className="flex items-start gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-2.5 text-[15px]">
+                        <Signal state="incident" />
+                        {o.name}
+                      </p>
+                      <p className="mt-1.5 line-clamp-2 text-[15px] text-secondary-foreground transition-colors duration-150 group-hover:text-foreground">{o.title}</p>
+                    </div>
+                    <span className="shrink-0 text-right">
                     <span className="block font-mono text-lg leading-none text-sig-down tabular-nums">{tick ? dur(tick - since) : ""}</span>
                     <span className="mt-1.5 block text-xs text-muted-foreground">{usual ? `usually ${dur(usual)}` : "and counting"}</span>
-                  </span>
+                    </span>
+                  </div>
+                  <div className="mt-auto min-h-[38px]">{item && <Stages item={item} />}</div>
                 </a>
               }
             >

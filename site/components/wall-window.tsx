@@ -64,13 +64,13 @@ export function WallWindow({ sources, results, tick, checked }: { sources: Sourc
 
       <div className="flex flex-col lg:h-[min(640px,72vh)]">
         {hot.length > 0 && (
-          <div className="flex min-h-0 gap-px border-b bg-border max-lg:flex-col lg:flex-[42_1_0%]">
+          <div className="flex min-h-0 gap-px border-b bg-border max-lg:flex-col lg:flex-[50_1_0%]">
             {hot.map((s) => (
               <IncidentCard key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => visit(s)} />
             ))}
           </div>
         )}
-        <div ref={gridRef} className={cn("min-h-0", hot.length ? "lg:flex-[58_1_0%]" : "lg:flex-1")}>
+        <div ref={gridRef} className={cn("min-h-0", hot.length ? "lg:flex-[50_1_0%]" : "lg:flex-1")}>
           {ready ? (
             <DragDropProvider>
               <div className="gap-px bg-border max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap" style={{ "--cols": cols, "--rows": rows } as React.CSSProperties}>

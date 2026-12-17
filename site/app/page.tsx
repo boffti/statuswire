@@ -12,7 +12,6 @@ import { Terminal } from "~/components/terminal";
 const EDGE = "px-[clamp(20px,4vw,56px)]";
 const H2 = "text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em] text-balance";
 const LEDE = "mt-3 max-w-[44ch] text-secondary-foreground";
-const SPLIT = "grid gap-x-16 gap-y-8 lg:grid-cols-[340px_minmax(0,1fr)]";
 const GH = "https://github.com/boffti/statuswire";
 
 export default function Page() {
@@ -43,24 +42,24 @@ export default function Page() {
       <main>
         <Live />
 
-        <section className={cn(EDGE, "grid items-center gap-x-16 gap-y-14 border-t py-28 lg:grid-cols-[minmax(0,1fr)_380px]")}>
-          <div>
-            <p className="max-w-[24ch] text-[clamp(30px,3.8vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
-              Tools that put status pages in one place charge $15 to $300 a month. statuswire has no paid tier.
+        <section className={cn(EDGE, "flex flex-col items-center gap-14 py-32 text-center")}>
+          <div className="flex flex-col items-center">
+            <p className="max-w-[22ch] text-[clamp(30px,3.8vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
+              Tools that put status pages in one place charge up to $274 a month. statuswire has no paid tier.
             </p>
             <Button size="lg" className="mt-8" render={<a href="https://app.statuswire.foo" />}>
               Open the wall
             </Button>
           </div>
-          <Receipt />
+          <div className="w-full text-left">
+            <Receipt />
+          </div>
         </section>
 
-        <section id="run" className={cn(EDGE, SPLIT, "scroll-mt-4 border-t py-24")}>
-          <div>
+        <section className={cn(EDGE, "grid grid-cols-1 gap-x-12 gap-y-24 border-t py-24 xl:grid-cols-2")}>
+          <div id="run" className="flex min-w-0 scroll-mt-4 flex-col">
             <h2 className={H2}>Run your own</h2>
-            <p className={LEDE}>
-              One container, on your own machine.
-            </p>
+            <p className={LEDE}>One container, on your own machine.</p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Button variant="outline" render={<a href={`${GH}/blob/main/docs/docker.md`} />}>
                 Docker guide
@@ -69,50 +68,49 @@ export default function Page() {
                 Source
               </Button>
             </div>
+            <div className="mt-10">
+              <Terminal />
+            </div>
           </div>
-          <Terminal />
-        </section>
-
-        <section id="feed" className={cn(EDGE, SPLIT, "scroll-mt-4 border-t py-24")}>
-          <div>
+          <div id="feed" className="flex min-w-0 scroll-mt-4 flex-col">
             <h2 className={H2}>Or just read the feed</h2>
-            <p className={LEDE}>
-              Every service&rsquo;s state at one address. No key, open to any website.
-            </p>
+            <p className={LEDE}>Every service&rsquo;s state at one address. No key. Open to any website, script or AI agent.</p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Button variant="outline" render={<a href="https://github.com/boffti/statuswire-feeds" />}>
                 Feed source
               </Button>
             </div>
+            <div className="mt-10">
+              <FeedViewer />
+            </div>
           </div>
-          <FeedViewer />
         </section>
 
-        <section id="trust" className={cn(EDGE, SPLIT, "scroll-mt-4 border-t py-24")}>
-          <div>
-            <h2 className={H2}>What it reads, stores and sends</h2>
-            <p className={LEDE}>
-              No hidden traffic.
-            </p>
-            <Button variant="outline" className="mt-6" render={<a href={`${GH}/blob/main/TRUST.md`} />}>
+        <section id="trust" className={cn(EDGE, "scroll-mt-4 border-t py-24")}>
+          <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+            <div>
+              <h2 className="max-w-[16ch] text-[clamp(32px,4.4vw,64px)] leading-[1.02] font-medium tracking-[-0.04em] text-balance">What it reads, stores and sends</h2>
+              <p className={LEDE}>No hidden traffic.</p>
+            </div>
+            <Button variant="outline" render={<a href={`${GH}/blob/main/TRUST.md`} />}>
               Read the trust page
             </Button>
           </div>
-          <div>
-            <NetworkPanel />
-            <dl className="mt-8 grid gap-x-10 gap-y-5 sm:grid-cols-2">
-              {[
-                ["Read-only", "It never changes anything in a vendor account."],
-                ["Public pages only", "Only what vendors already publish."],
-                ["Stored in your browser", "No account, no cookies."],
-                ["Self-hosted means yours", "Your copy sends us nothing unless you point it at our feed."],
-              ].map(([k, v]) => (
-                <div key={k} className="text-[15px]">
-                  <dt className="font-medium">{k}</dt>
-                  <dd className="mt-1 text-secondary-foreground">{v}</dd>
-                </div>
-              ))}
-            </dl>
+          <div className="mt-12 grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <NetworkPanel />
+          <dl className="grid content-start gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-1">
+            {[
+              ["Read-only", "It never changes anything in a vendor account."],
+              ["Public pages only", "Only what vendors already publish."],
+              ["Stored in your browser", "No account, no cookies."],
+              ["Self-hosted means yours", "Your copy sends us nothing unless you point it at our feed."],
+            ].map(([k, v]) => (
+              <div key={k} className="border-t pt-4 text-[15px]">
+                <dt className="font-medium">{k}</dt>
+                <dd className="mt-1 text-secondary-foreground">{v}</dd>
+              </div>
+            ))}
+          </dl>
           </div>
         </section>
       </main>

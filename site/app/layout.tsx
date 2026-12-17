@@ -21,7 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="darkreader-lock" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="bg-background text-foreground">{children}</body>
+      <body className="mx-auto max-w-[1440px] bg-background text-foreground">{children}</body>
     </html>
   );
 }

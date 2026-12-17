@@ -96,31 +96,33 @@ export function FeedViewer() {
     <div className="overflow-hidden rounded-xl border bg-card">
       <Tabs value={file} onValueChange={(v) => setFile(v as Path)}>
         <div className="flex items-center gap-4 border-b pr-3 pl-2">
-          <TabsList variant="underline" className="h-10 min-w-0 overflow-x-auto">
+          <TabsList variant="underline" className="h-10 min-w-0 max-sm:overflow-x-auto max-sm:overflow-y-hidden">
             {FILES.map((f) => (
               <TabsTab key={f} value={f} className="font-mono text-[12.5px]">
                 {f.replace("vendors/", "")}
               </TabsTab>
             ))}
           </TabsList>
-          <span className="ml-auto flex items-center gap-3 font-mono text-xs text-muted-foreground tabular-nums max-sm:hidden">
-            {doc && doc !== "failed" && (
-              <>
-                <span className={doc.status === 200 ? "text-sig-ok" : "text-sig-down"}>{doc.status}</span>
-                <span>{size(doc.bytes)}</span>
-                <span>fetched {Math.max(0, Math.round((now - doc.at) / 1000))}s ago</span>
-              </>
-            )}
-          </span>
-          <Button variant="ghost" size="icon-sm" className="ml-auto shrink-0 sm:ml-0" aria-label="Fetch again" onClick={() => load(file)}>
+          <Button variant="ghost" size="icon-sm" className="ml-auto shrink-0" aria-label="Fetch again" onClick={() => load(file)}>
             <RotateCwIcon strokeWidth={1.5} />
           </Button>
         </div>
       </Tabs>
-      <p className="border-b px-5 py-2.5 font-mono text-[12.5px] break-all text-muted-foreground">
-        <span className="select-none">$ </span>
-        <span className="text-foreground">curl</span> {url}
-      </p>
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b px-5 py-2.5 font-mono text-[12.5px] text-muted-foreground">
+        <p className="min-w-0 break-all">
+          <span className="select-none">$ </span>
+          <span className="text-foreground">curl</span> {url}
+        </p>
+        <span className="ml-auto flex shrink-0 items-center gap-3 text-xs tabular-nums">
+          {doc && doc !== "failed" && (
+            <>
+              <span className={doc.status === 200 ? "text-sig-ok" : "text-sig-down"}>{doc.status}</span>
+              <span>{size(doc.bytes)}</span>
+              <span>fetched {Math.max(0, Math.round((now - doc.at) / 1000))}s ago</span>
+            </>
+          )}
+        </span>
+      </div>
       <div className={cn("rail h-[420px] overflow-y-auto", !ex && "grid place-items-center")}>
         {ex ? (
           <Json value={ex.shown} />

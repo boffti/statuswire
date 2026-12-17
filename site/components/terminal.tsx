@@ -11,11 +11,14 @@ import { cn } from "@/lib/utils";
 import { snapshot } from "~/lib/feed";
 
 const SCRIPT: { text: string; cmd?: boolean }[] = [
+  { text: "# get the code" },
+  { text: "git clone https://github.com/boffti/statuswire && cd statuswire", cmd: true },
+  { text: "" },
   { text: "# build the wall" },
   { text: "docker build -t statuswire .", cmd: true },
   { text: "" },
   { text: "# run it" },
-  { text: "docker run -p 3000:3000 statuswire", cmd: true },
+  { text: "docker run -d --name statuswire -p 3000:3000 statuswire", cmd: true },
   { text: "" },
   { text: "# then open http://localhost:3000" },
 ];
@@ -69,15 +72,15 @@ export function Terminal() {
   const caretAt = done ? -1 : SCRIPT.findIndex((l, i) => l.cmd && typed < AT[i] + cost(l));
 
   return (
-    <div ref={ref} className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <div ref={ref} className="grid gap-4">
       <div className="overflow-hidden rounded-xl border bg-card">
         <div className="flex h-9 items-center gap-1.5 border-b px-4">
           {[0, 1, 2].map((i) => (
             <span key={i} className="size-2.5 rounded-full bg-tick" />
           ))}
-          <span className="ml-3 font-mono text-xs text-muted-foreground">~/statuswire</span>
+          <span className="ml-3 font-mono text-xs text-muted-foreground">~</span>
         </div>
-        <pre className="min-h-[228px] px-5 py-4 font-mono text-[13px] leading-[1.75] break-all whitespace-pre-wrap text-secondary-foreground">
+        <pre className="min-h-[340px] px-5 py-4 font-mono text-[13px] leading-[1.75] break-all whitespace-pre-wrap text-secondary-foreground">
           {SCRIPT.map((l, i) => {
             if (!l.cmd) {
               // A comment shows once everything above it has been typed.

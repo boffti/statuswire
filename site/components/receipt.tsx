@@ -14,7 +14,7 @@ const TORN = {
 
 export function Receipt() {
   return (
-    <div className="w-full max-w-[380px] justify-self-end bg-card px-7 pt-7 pb-10 font-mono text-[13px] text-secondary-foreground shadow-[0_20px_48px_-24px_rgb(0_0_0/0.4)]" style={TORN}>
+    <div className="mx-auto w-full max-w-[380px] bg-card px-7 pt-7 pb-10 font-mono text-[13px] text-secondary-foreground shadow-[0_20px_48px_-24px_rgb(0_0_0/0.4)]" style={TORN}>
       <p className="text-center font-sans text-base font-medium text-foreground">statuswire</p>
       <p className="mt-1 text-center text-xs text-muted-foreground">One wall, every month</p>
       <div className="my-5 border-t border-dashed border-border" />

@@ -9,7 +9,7 @@ const PLAIN: Record<string, string> = {
 };
 
 const rows = [
-  ["your wall's own address", "The page, and a fallback for status pages that refuse to be read by a browser"],
+  ["your wall's own address", "The page. A copy you run also reads, for you, the status pages that refuse a browser"],
   ["each vendor's status page", "Its public status, read straight from your browser"],
   ...Object.entries(outbound as Record<string, string>)
     .filter(([, note]) => !/not a request/i.test(note))
@@ -18,7 +18,7 @@ const rows = [
 
 export function NetworkPanel() {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card text-[13px]">
+    <div className="self-start overflow-hidden rounded-xl border bg-card text-[13px]">
       <div className="flex h-10 items-center gap-5 border-b px-4">
         <span className="font-medium">Network</span>
         <span className="ml-auto font-mono text-xs text-muted-foreground tabular-nums">{rows.length} connections</span>
@@ -32,10 +32,9 @@ export function NetworkPanel() {
         ))}
       </ul>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t bg-background/40 px-4 py-3 font-mono text-xs">
-        <span>
-          <span className="text-muted-foreground">$</span> pnpm check
+        <span className="font-sans text-muted-foreground">
+          <code className="font-mono text-foreground">pnpm check</code> fails if the code names an address missing from this list
         </span>
-        <span className="text-sig-ok">outbound: all checks passed</span>
       </div>
     </div>
   );

@@ -1,23 +1,23 @@
 "use client";
 
-// Everything on the page that reads the live feed: the question, the wall under it, every service as a lamp, and what
-// is open right now. One component, so asking about a service, or clicking its lamp, puts it on the wall above.
+// Everything on the page that reads the live feed: the question, the wall under it, every service as a logo, and what
+// is open right now. One component, so asking about a service, or clicking its logo, puts it on the wall above.
 // Vendor text is only ever rendered as text: it comes from other people's status pages.
 import { SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Hint, type Result, Signal } from "@/components/wall";
+import { type Result, Signal } from "@/components/wall";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { DEFAULT_IDS, type Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
 import { loadOne, snapshot, type Now, type Snapshot } from "~/lib/feed";
+import { Catalogue } from "~/components/catalogue";
 import { OpenNow } from "~/components/open-now";
 import { WallWindow } from "~/components/wall-window";
 
 const EDGE = "px-[clamp(20px,4vw,56px)]";
-const MAX_ON_WALL = 7; // one incident card and two full rows of tiles
-const WORD = { ok: "No incidents", incident: "Incident open", maintenance: "Maintenance under way", unread: "Could not be read just now" } as const;
-type Look = keyof typeof WORD;
+const MAX_ON_WALL = 8; // two incident cards side by side and two full rows of tiles
+type Look = "ok" | "incident" | "maintenance" | "unread";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const ago = (iso: string, now: number) => {
@@ -58,12 +58,14 @@ export function Live() {
       if (!alive) return;
       setData(d);
       const has = new Set(d.sources.map((s) => s.id));
-      const hot = Object.entries(d.now.vendors)
-        .filter(([id, v]) => has.has(id) && v.state === "incident" && !v.unread && v.open?.length)
-        .sort((a, b) => Date.parse(b[1].open![0].at) - Date.parse(a[1].open![0].at))[0]?.[0];
       const base = DEFAULT_IDS.filter((id) => has.has(id));
-      const anyHot = base.some((id) => d.now.vendors[id]?.state === "incident");
-      setIds(anyHot || !hot ? base : [hot, ...base]);
+      // Lead with two incidents, newest first, so the cards share the top row instead of one stretching across it.
+      const hot = Object.entries(d.now.vendors)
+        .filter(([id, v]) => has.has(id) && !base.includes(id) && v.state === "incident" && !v.unread && v.open?.length)
+        .sort((a, b) => Date.parse(b[1].open![0].at) - Date.parse(a[1].open![0].at))
+        .map(([id]) => id);
+      const already = base.filter((id) => d.now.vendors[id]?.state === "incident").length;
+      setIds([...hot.slice(0, Math.max(0, 2 - already)), ...base]);
       setTick(Date.now());
     }, () => setFailed(true));
     const t = setInterval(() => setTick(Date.now()), 15_000);
@@ -126,11 +128,6 @@ export function Live() {
     for (const s of data?.sources ?? []) g.set(s.category, [...(g.get(s.category) ?? []), s]);
     return [...g].sort((a, b) => b[1].length - a[1].length);
   }, [data]);
-  const count = useMemo(() => {
-    const c: Record<Look, number> = { ok: 0, incident: 0, maintenance: 0, unread: 0 };
-    for (const s of data?.sources ?? []) c[lookOf(now?.vendors[s.id])]++;
-    return c;
-  }, [data, now]);
   const loadOpen = useCallback((id: string) => loadOne(byId.get(id) ?? { id, name: id, url: "", page: "", category: "" }, now?.vendors[id]), [byId, now]);
   const open = useMemo(
     () =>
@@ -218,89 +215,19 @@ export function Live() {
       </section>
 
       <section className={cn(EDGE, "border-t py-24")} aria-labelledby="catalogue">
-        <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <div>
-            <h2 id="catalogue" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em] text-balance">
-              Every service it reads, right now
-            </h2>
-            <p className="mt-3 max-w-[44ch] text-secondary-foreground">Click one to put it on the wall.</p>
-            <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4">
-              {(
-                [
-                  ["ok", "fine"],
-                  ["incident", "with an incident"],
-                  ["maintenance", "in maintenance"],
-                  ["unread", "could not be read"],
-                ] as const
-              ).map(([k, label]) => (
-                <div key={k}>
-                  <dd className="text-[28px] leading-none font-medium tracking-tight tabular-nums">{data ? count[k] : "–"}</dd>
-                  <dt className="mt-1.5 flex items-center gap-2 text-sm text-muted-foreground">
-                    <Dot look={k} className="size-1.5" />
-                    {label}
-                  </dt>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div className="grid content-start gap-1">
-            {groups.map(([name, list]) => (
-              <div key={name} className="grid gap-x-6 gap-y-2 py-1.5 sm:grid-cols-[140px_minmax(0,1fr)]">
-                <h3 className="flex justify-between gap-2 text-[13px] leading-[14px] text-muted-foreground">
-                  {name}
-                  <span className="font-mono text-xs tabular-nums opacity-70">{list.length}</span>
-                </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {list.map((s) => {
-                    const v = now?.vendors[s.id];
-                    const look = lookOf(v);
-                    const o = v?.open?.[0] ?? v?.planned?.[0];
-                    return (
-                      <Hint
-                        key={s.id}
-                        className="w-72"
-                        render={
-                          <button
-                            type="button"
-                            aria-label={`${s.name}: ${WORD[look]}`}
-                            onClick={() => ask(s)}
-                            className={cn(
-                              "size-3.5 rounded-[4px] transition-[opacity,scale] duration-150 [animation:lamp-on_0.6s_var(--ease-out-soft)_backwards] hover:scale-125 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                              SIG_CLASS[look],
-                              look === "ok" && "opacity-45",
-                              ids.includes(s.id) && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
-                            )}
-                          />
-                        }
-                      >
-                        <p className="flex items-center gap-2 text-[13px] font-medium">
-                          <Dot look={look} className="size-1.5" />
-                          {s.name}
-                          <span className="ml-auto font-normal text-muted-foreground">{s.category}</span>
-                        </p>
-                        <p className="text-secondary-foreground">{WORD[look]}</p>
-                        {look !== "ok" && o && <p className="line-clamp-2 text-muted-foreground">{o.title}</p>}
-                        <p className="border-t pt-2 text-[11px] text-muted-foreground">{ids.includes(s.id) ? "On the wall above" : "Click to put it on the wall above"}</p>
-                      </Hint>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-            {!data && <p className="text-muted-foreground">{failed ? "The feed could not be read just now. Try again in a minute." : "Reading the feed"}</p>}
-          </div>
-        </div>
+        <Catalogue sources={groups.flatMap(([, list]) => list)} now={now} onWall={ids} onPick={ask} />
+        {failed && !data && <p className="mt-6 text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>}
       </section>
 
       {open.length > 0 && (
         <section className={cn(EDGE, "border-t py-24")} aria-labelledby="open-now">
-          <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[340px_minmax(0,1fr)]">
-            <div>
-              <h2 id="open-now" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em]">
-                Open right now
-              </h2>
-              <p className="mt-3 max-w-[44ch] text-secondary-foreground">Across all {data ? data.sources.length : "of them"}. Your wall shows only yours.</p>
-            </div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-10 gap-y-3">
+            <h2 id="open-now" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em]">
+              Open right now
+            </h2>
+            <p className="text-secondary-foreground">Across all {data ? data.sources.length : "of them"}. Your wall shows only yours.</p>
+          </div>
+          <div className="mt-10">
             <OpenNow rows={open} tick={tick} load={loadOpen} />
           </div>
         </section>

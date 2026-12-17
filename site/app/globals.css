@@ -4,4 +4,3 @@
 @source "../";
 
 html { scroll-behavior: smooth; }
-@keyframes lamp-on { from { opacity: 0; } }
