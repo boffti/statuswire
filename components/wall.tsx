@@ -11,6 +11,7 @@ import type { Source } from "@/lib/feeds";
 import { logoUrl } from "@/lib/logo";
 import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
+import { justResolved, quietFor } from "@/lib/wall";
 import { cn } from "@/lib/utils";
 
 export const DAYS = 30;
@@ -445,6 +446,8 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
   const active = past.find((i) => i.state === "incident");
   const maintNow = past.filter((i) => i.state === "maintenance");
   const rec = record(past, tick, result?.health?.resolve?.usual);
+  const closed = justResolved(past, tick);
+  const took = closed ? closed.took : rec.took;
   const planned = feed?.items
     .filter((i) => i.upcoming && i.date.getTime() > tick)
     .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
@@ -456,7 +459,7 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
   // One maintenance line at most: work under way now, otherwise the next planned window.
   const noteH = maintNow.length || planned ? 24 : 0;
   const showFacts = box.h >= 165 + noteH && !active;
-  const used = pad * 2 + Math.min(34, Math.max(15, box.w * 0.065)) * 1.3 + Math.min(72, Math.max(26, min * 0.14)) + (showFacts ? 50 : 0) + noteH + (showLane ? 28 : 0) + (active ? 40 : 0);
+  const used = pad * 2 + Math.min(34, Math.max(15, box.w * 0.065)) * 1.3 + Math.min(72, Math.max(26, min * 0.14)) + (showFacts ? 50 : 0) + noteH + (showLane ? 28 : 0) + (active || closed ? 40 : 0);
   const rows = Math.min(7, Math.floor((box.h - used - 20) / 20));
   const cols = Math.max(1, Math.floor((box.w - pad * 2) / 150));
 
@@ -522,6 +525,15 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
               <Clock item={active} tick={tick} usual={active.kind === "incident" ? rec.usual : undefined} />
               {active.kind !== "maintenance" && <Stages item={active} />}
             </div>
+          ) : closed ? (
+            <div className="flex flex-col gap-[clamp(6px,3cqh,14px)]">
+              <p className="flex items-baseline gap-[0.35em] leading-none">
+                <span className="text-[clamp(12px,3.4cqw,17px)] text-muted-foreground">Resolved</span>
+                <span className="text-[clamp(26px,14cqmin,72px)] font-medium tracking-tight tabular-nums">{closed.ago < 60_000 ? "just now" : dur(closed.ago)}</span>
+                {closed.ago >= 60_000 && <span className="text-[clamp(12px,3.4cqw,17px)] text-muted-foreground">ago</span>}
+              </p>
+              <Stages item={closed.item} />
+            </div>
           ) : (
             <Quiet since={rec.last ? (rec.last.end ?? rec.last.date).getTime() : undefined} tick={tick} />
           )}
@@ -531,7 +543,7 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
             <dl className="mt-[clamp(8px,3cqh,14px)] space-y-0.5 text-[clamp(11px,2.9cqw,13px)] leading-snug">
               <div className="flex items-baseline justify-between gap-3">
                 <dt className="truncate text-secondary-foreground">{rec.last.title}</dt>
-                {rec.took && <dd className="shrink-0 font-mono text-muted-foreground tabular-nums">took {dur(rec.took)}</dd>}
+                {took && <dd className="shrink-0 font-mono text-muted-foreground tabular-nums">took {dur(took)}</dd>}
               </div>
               <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
                 <dt className="truncate">
@@ -570,7 +582,17 @@ export function Chip({ source, result, tick, onOpen }: { source: Source; result?
   const state = feed ? currentState(feed) : undefined;
   const last = feed?.items.find((i) => !i.upcoming && i.kind === "incident" && i.state === "ok");
   const q = last ? tick - (last.end ?? last.date).getTime() : undefined;
-  const note = result?.error ? "no feed" : state === "maintenance" ? "maintenance" : q === undefined ? "" : q < DAY_MS ? `${Math.max(1, Math.floor(q / 3_600_000))}h` : `${Math.floor(q / DAY_MS)}d`;
+  const qf = q === undefined ? undefined : quietFor(q);
+  const closed = feed && justResolved(feed.items, tick);
+  const note = result?.error
+    ? "no feed"
+    : state === "maintenance"
+      ? "maintenance"
+      : closed
+        ? closed.ago < 60_000 ? "just now" : `${dur(closed.ago)} ago` // in green: "resolved 12m" left no room for the name
+        : qf
+          ? `${qf[0]}${qf[1][0]}` // 12m, 5h, 3d
+          : "";
   return (
     <Hint
       render={
@@ -582,7 +604,7 @@ export function Chip({ source, result, tick, onOpen }: { source: Source; result?
           {state ? <Signal state={state} /> : <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
           <Logo source={source} small />
           <span className="truncate">{source.name}</span>
-          <span className={cn("ml-auto shrink-0 font-mono text-[11px] tabular-nums", state === "maintenance" ? "text-sig-maint" : "text-muted-foreground")}>{note}</span>
+          <span className={cn("ml-auto shrink-0 font-mono text-[11px] tabular-nums", state === "maintenance" ? "text-sig-maint" : closed ? "text-sig-ok" : "text-muted-foreground")}>{note}</span>
         </button>
       }
     >
@@ -591,7 +613,7 @@ export function Chip({ source, result, tick, onOpen }: { source: Source; result?
         {source.name}
       </p>
       <p className="text-secondary-foreground">
-        {result?.error ? "The feed could not be read" : state === "maintenance" ? "Planned maintenance under way" : state === "incident" ? "Open incident" : q !== undefined ? `Quiet for ${dur(q)}` : state ? "No incidents on record" : "Loading"}
+        {result?.error ? "The feed could not be read" : state === "maintenance" ? "Planned maintenance under way" : state === "incident" ? "Open incident" : closed ? `Resolved ${closed.ago < 60_000 ? "just now" : `${dur(closed.ago)} ago`}${closed.took ? `, took ${dur(closed.took)}` : ""}` : q !== undefined ? `Quiet for ${dur(q)}` : state ? "No incidents on record" : "Loading"}
       </p>
       {last && <p className="line-clamp-2 text-muted-foreground">Last incident: {last.title}</p>}
     </Hint>
@@ -702,8 +724,10 @@ export function Clock({ item, tick, usual }: { item: Item; tick: number; usual?:
   );
 }
 
+// Open incidents light up in red. A resolved one (shown for a while after it closes) ends on Resolved, in green.
 export function Stages({ item }: { item: Item }) {
-  const stage = Math.max(stageOf(item.phase), ...item.steps.map((s) => stageOf(s.phase)));
+  const done = item.state === "ok";
+  const stage = done ? 3 : Math.max(stageOf(item.phase), ...item.steps.map((s) => stageOf(s.phase)));
   // When each stage was first reached, from the stamped updates.
   const reached = STAGES.map((_, k) => (k === 0 ? item.start : item.steps.find((s) => stageOf(s.phase) === k)?.at));
   const exact = item.steps.length > 0;
@@ -711,7 +735,7 @@ export function Stages({ item }: { item: Item }) {
     <ol className="tile-update grid grid-cols-4 gap-1">
       {STAGES.map((name, k) => (
         <li key={name} className="min-w-0">
-          <span className={cn("block h-[clamp(3px,1cqh,5px)] rounded-full", k < stage ? "bg-sig-down/50" : k === stage ? "bg-sig-down" : "bg-tick")} />
+          <span className={cn("block h-[clamp(3px,1cqh,5px)] rounded-full", k < stage ? (done ? "bg-sig-ok/50" : "bg-sig-down/50") : k === stage ? (done ? "bg-sig-ok" : "bg-sig-down") : "bg-tick")} />
           <span className={cn("mt-1 block truncate text-[clamp(9px,2.3cqw,12px)]", k === stage ? "text-foreground" : "text-muted-foreground")}>{name}</span>
           {exact && reached[k] && k <= stage && (
             <span className="block font-mono text-[clamp(9px,2.1cqw,11px)] text-muted-foreground tabular-nums">{utcTime(reached[k]!).replace(" UTC", "")}</span>
@@ -723,12 +747,11 @@ export function Stages({ item }: { item: Item }) {
 }
 
 export function Quiet({ since, tick }: { since?: number; tick: number }) {
-  const q = since === undefined ? undefined : tick - since;
-  const [n, unit] = q === undefined ? [] : q < DAY_MS ? [Math.max(1, Math.floor(q / 3_600_000)), q < 2 * 3_600_000 ? "hour quiet" : "hours quiet"] : [Math.floor(q / DAY_MS), q < 2 * DAY_MS ? "day quiet" : "days quiet"];
+  const [n, unit] = since === undefined ? [] : quietFor(tick - since);
   return n !== undefined ? (
     <p className="flex items-baseline gap-[0.35em] leading-none">
       <span className="text-[clamp(26px,14cqmin,72px)] font-medium tracking-tight tabular-nums">{n}</span>
-      <span className="text-[clamp(12px,3.4cqw,17px)] text-muted-foreground">{unit}</span>
+      <span className="text-[clamp(12px,3.4cqw,17px)] text-muted-foreground">{unit} quiet</span>
     </p>
   ) : (
     <p className="text-[clamp(12px,3.2cqw,15px)] text-muted-foreground">No incidents in this feed</p>

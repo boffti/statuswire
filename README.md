@@ -52,7 +52,7 @@ Every entry in the catalogue was verified to return a working feed. Search by na
 
 **Component health, not only incidents**
 
-For most vendors the tile shows which parts are affected: "39 of 479 parts affected", with the names. A quiet vendor shows its record instead: days quiet, last incident, how long it usually takes.
+For most vendors the tile shows which parts are affected: "39 of 479 parts affected", with the names. A quiet vendor shows its record instead: days quiet, last incident, how long it usually takes. For the first hour after an incident closes, the tile says how long ago it was resolved and how long it took.
 
 </td>
 <td valign="top">
@@ -75,7 +75,7 @@ Your vendor list lives in your browser. There is nothing to sign up for and no s
 
 **The vendor's own words**
 
-Each incident shows the latest update as the vendor wrote it, its stage (investigating, identified, monitoring, resolved) and how long since they last posted.
+Each incident shows the latest update as the vendor wrote it, its stage (investigating, identified, monitoring, resolved) and how long since they last posted. The stages stay on the tile, ending on resolved, for an hour after it closes.
 
 </td>
 </tr>
@@ -107,7 +107,7 @@ To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the
 
 ### Settings
 
-`NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time.
+`NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time. The header says "Live" while the feed service is fresh. When it is more than 5 minutes old or cannot be reached, the header says so and the wall reads each vendor's own page instead. When the browser is offline, the wall keeps what it last read and says when that was.
 
 When it is set, the wall makes two kinds of request to it. One asks for the current state of every vendor. The other, `GET <address>/v1/vendors/<id>.json`, asks for one vendor's last 30 days. The second is made for a catalogue vendor whose status page refuses to be read by a browser, and for a catalogue vendor whose page the browser failed to read just now. It is never made for a pasted custom feed. It does tell the feed service that this vendor is on your wall, which the first request does not. In the static build, a catalogue vendor that refuses browsers is read from the feed service when one is set.
 
