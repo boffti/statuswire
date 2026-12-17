@@ -68,7 +68,7 @@ A shared timeline lays every vendor's incidents on one track, so you can see whe
 
 **No account, no tracking**
 
-Your vendor list lives in your browser. There is nothing to sign up for and no server that knows what you watch.
+Your vendor list lives in your browser. There is nothing to sign up for and no server that knows what you watch. The hosted copies count page views, with no cookies; a copy you build yourself counts nothing.
 
 </td>
 <td valign="top">
@@ -110,6 +110,15 @@ To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the
 `NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time.
 
 When it is set, the wall makes two kinds of request to it. One asks for the current state of every vendor. The other, `GET <address>/v1/vendors/<id>.json`, asks for one vendor's last 30 days. The second is made for a catalogue vendor whose status page refuses to be read by a browser, and for a catalogue vendor whose page the browser failed to read just now. It is never made for a pasted custom feed. It does tell the feed service that this vendor is on your wall, which the first request does not. In the static build, a catalogue vendor that refuses browsers is read from the feed service when one is set.
+
+`NEXT_PUBLIC_CF_ANALYTICS_TOKEN` and `NEXT_PUBLIC_GOATCOUNTER_URL` turn on page-view counting, with Cloudflare Web Analytics and GoatCounter. Both are empty by default, and a build without them has no analytics script and sends nothing. Each one works without the other. The first is a site token from the Cloudflare dashboard, under **Web Analytics** > **Add a site** > **Manage site**. The second is a GoatCounter count address, such as `https://<code>.goatcounter.com/count`; anything other than an `https` address is ignored. Both are read at build time, by the wall and by the landing page. Each site has its own values, so set them on the command line for each deploy:
+
+```bash
+NEXT_PUBLIC_CF_ANALYTICS_TOKEN=<wall token> NEXT_PUBLIC_GOATCOUNTER_URL=<wall count address> pnpm deploy:wall
+NEXT_PUBLIC_CF_ANALYTICS_TOKEN=<site token> NEXT_PUBLIC_GOATCOUNTER_URL=<site count address> pnpm deploy:site
+```
+
+[TRUST.md](TRUST.md#page-views-on-the-hosted-sites) says what each one collects.
 
 ## How it works
 

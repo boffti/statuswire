@@ -40,6 +40,8 @@ Everything is in your browser's `localStorage`, on your device. The code sets no
 
 None of these expire. They go away when you clear the site's data.
 
+On a copy built with `NEXT_PUBLIC_GOATCOUNTER_URL`, GoatCounter's script can also set `skipgc`, but only if you open a page whose address ends in `#toggle-goatcounter`. It stops GoatCounter counting your visits in that browser, and opening that address again removes it.
+
 Browser notifications are drawn by your browser from what is already on the page. Nothing is sent to a push service.
 
 ## What it sends, and to where
@@ -51,10 +53,24 @@ Browser notifications are drawn by your browser from what is already on the page
 | The relay, `/api/feed`, only in the server build | The host that serves the dashboard | The address of a feed. Used when a vendor's page refuses to be read by a browser, and for a custom feed that could not be read directly. The server fetches it and passes the answer back. |
 | A feed service, only if `NEXT_PUBLIC_FEEDS_URL` was set when the dashboard was built | The address that was set | Two kinds of GET request. One asks for the state of every vendor in the catalogue, when the wall loads and on each refresh. The other asks for one vendor's last 30 days, for a catalogue vendor whose page refuses browsers or could not be read just now, and the vendor id is sent in its address. A pasted custom feed is never sent. The first request does not say which services are on your wall. The second request does tell that host that this vendor is on your wall. That host sees your IP address and browser details. The hosted wall sets it to `feeds.statuswire.foo`. |
 | Vendor logos | `icons.duckduckgo.com` | The domain of each service on your wall, including the domain of a custom feed. |
+| Cloudflare Web Analytics, only if `NEXT_PUBLIC_CF_ANALYTICS_TOKEN` was set when it was built | The script from `static.cloudflareinsights.com`, the page view to `cloudflareinsights.com` | One page view with load timings. See [Page views on the hosted sites](#page-views-on-the-hosted-sites). |
+| GoatCounter, only if `NEXT_PUBLIC_GOATCOUNTER_URL` was set when it was built | The script from `gc.zgo.at`, the page view to the address that was set | One page view. See [Page views on the hosted sites](#page-views-on-the-hosted-sites). |
 
 Every outside address written in the source is listed in [`outbound.json`](outbound.json) with what it is for. `pnpm check` fails if the source names an address that is not on that list, so a new connection cannot be added without changing the list.
 
 To see for yourself, open your browser's developer tools, go to the Network tab and reload. The table above should be everything you see.
+
+## Page views on the hosted sites
+
+The hosted wall (app.statuswire.foo) and the landing page (statuswire.foo) count page views with [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) and [GoatCounter](https://www.goatcounter.com/). Each is switched on at build time by its own variable, and both pages use the same code for it, `components/analytics.ts`. A build without the variables has no analytics script in its pages and sends nothing to either service. A copy you build yourself counts nothing unless you set them.
+
+Neither one is told which services are on your wall. Both see your IP address and browser details, as any web request does.
+
+**Cloudflare Web Analytics**, with `NEXT_PUBLIC_CF_ANALYTICS_TOKEN`. The browser loads `beacon.min.js` from `static.cloudflareinsights.com` and posts to `cloudflareinsights.com/cdn-cgi/rum`. Per Cloudflare's docs, it sends the page address, the referring page, page-load and Core Web Vitals timings, and memory use, and Cloudflare reports page views and visits by country, browser, operating system and device type. It sets no cookies and uses no `localStorage` or `sessionStorage`. Cloudflare says it drops the IP address at the nearest data centre and does not store it. ([Data collected](https://developers.cloudflare.com/speed/observatory/rum-beacon/), [Dimensions](https://developers.cloudflare.com/web-analytics/data-metrics/dimensions/))
+
+**GoatCounter**, with `NEXT_PUBLIC_GOATCOUNTER_URL`, the count address of a GoatCounter site. The browser loads `count.js` from `gc.zgo.at` and sends a page view to that address. Its script sends the page path and query string, the referring page, the screen width and whether the browser looks automated. The page title is sent empty, because the wall's tab title names any service with an open incident. Per GoatCounter's docs, it stores counts per hour or day rather than a row for each page view, keeps browser, system, country, language and screen width each in a separate count, holds IP address and browser details in memory for up to 8 hours to tell repeat visits apart, and never writes them to disk. It sets no cookies. ([Privacy policy](https://www.goatcounter.com/help/privacy), [Sessions and visitors](https://www.goatcounter.com/help/sessions))
+
+GoatCounter's FAQ says it ignores Do Not Track. Cloudflare's docs do not say either way.
 
 ## When you build it yourself
 

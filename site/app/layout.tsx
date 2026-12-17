@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Analytics } from "@/components/analytics";
 import { cn } from "@/lib/utils";
 import "./globals.css";
 
@@ -21,7 +22,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="darkreader-lock" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="mx-auto max-w-[1440px] bg-background text-foreground">{children}</body>
+      <body className="mx-auto max-w-[1440px] bg-background text-foreground">
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }
