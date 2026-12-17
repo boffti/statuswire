@@ -78,6 +78,35 @@ export function justResolved<T extends Event>(items: T[], now: number): { item: 
   return { item, ago, took: took > 60_000 ? took : undefined };
 }
 
+// An incident the vendor has left open for longer than this is "long-running": still shown, but quietly. It does not
+// take a big red card, is not named in the header line and is not counted with the open incidents.
+export const LONG_RUNNING_MS = 3 * 86_400_000;
+
+type Open = { kind: string; state: string; upcoming: boolean; start: Date };
+export const isLongRunning = (i: Open, now: number) =>
+  i.state === "incident" && i.kind !== "maintenance" && !i.upcoming && now - i.start.getTime() > LONG_RUNNING_MS;
+
+// One service's open incidents, split into fresh ones (the wall's red cards) and long-running ones.
+export function openIncidents<T extends Open>(items: T[], now: number) {
+  const open = items.filter((i) => !i.upcoming && i.state === "incident");
+  return { fresh: open.filter((i) => !isLongRunning(i, now)), long: open.filter((i) => isLongRunning(i, now)) };
+}
+
+// How a service's card reads: a fresh incident wins, then a long-running one, then maintenance under way.
+export function wallState(items: Open[], now: number): "incident" | "long" | "maintenance" | "ok" {
+  const { fresh, long } = openIncidents(items, now);
+  if (fresh.length) return "incident";
+  if (long.length) return "long";
+  return items.some((i) => !i.upcoming && i.state === "maintenance") ? "maintenance" : "ok";
+}
+
+// Everything open across the wall, with long-running incidents set apart. `open` is what the header line, the open
+// count and the red cards are built from; `long` gets its own quiet group in the side panel.
+export function openAcross<T extends { item: Open }>(all: T[], now: number) {
+  const open = all.filter(({ item }) => item.state !== "ok" && !item.upcoming);
+  return { open: open.filter(({ item }) => !isLongRunning(item, now)), long: open.filter(({ item }) => isLongRunning(item, now)) };
+}
+
 // The wall in the person's own order. Ids they have not placed (newly added) keep their place at the end.
 export function inOrder<T extends { id: string }>(list: T[], order: string[] = []) {
   const at = new Map(order.map((id, i) => [id, i]));

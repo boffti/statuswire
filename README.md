@@ -52,7 +52,7 @@ Every entry in the catalogue was verified to return a working feed. Search by na
 
 **Component health, not only incidents**
 
-For most vendors the tile shows which parts are affected: "39 of 479 parts affected", with the names. A quiet vendor shows its record instead: days quiet, last incident, how long it usually takes. For the first hour after an incident closes, the tile says how long ago it was resolved and how long it took.
+For most vendors the tile shows which parts are affected: "39 of 479 parts affected", with the names. A quiet vendor shows its record instead: days quiet, last incident, how long it usually takes. For the first hour after an incident closes, the tile says how long ago it was resolved and how long it took. An incident left open for more than three days is marked long-running: it stays on an ordinary tile with a red label, is listed apart in the side panel, draws as a thin red line on the timelines, and is not counted in the header.
 
 </td>
 <td valign="top">

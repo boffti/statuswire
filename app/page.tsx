@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor } from "@/lib/wall";
+import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
 import { Kbd } from "@/components/ui/kbd";
 
 const STORE_KEY = "statuswire:v1";
@@ -367,7 +367,9 @@ export default function Home() {
     () => sources.flatMap((source) => (results[source.id]?.feed?.items ?? []).map((item) => ({ source, item }))),
     [sources, results],
   );
-  const open = all.filter(({ item }) => item.state !== "ok" && !item.upcoming);
+  const tick = clock?.getTime() ?? now;
+  // Incidents left open for days (see LONG_RUNNING_MS) are kept apart: no red card, not in the header line or the count.
+  const { open, long } = openAcross(all, tick);
   const down = new Set(open.filter((o) => o.item.state === "incident").map((o) => o.source.id));
 
   const recent = useMemo(
@@ -422,7 +424,6 @@ export default function Home() {
   // Open incidents get the big cards on top; everything else shares the grid below.
   const hot = sources.filter((s) => down.has(s.id));
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
-  const tick = clock?.getTime() ?? now;
   const fresh = freshness({ online, feed: !!LIVE, at: feedAt, read: readAt?.getTime(), now: tick });
 
   // Full tiles while they stay readable. Past that, the quietest services shrink to one-line chips so the rest keep their room.
@@ -475,7 +476,7 @@ export default function Home() {
   useEffect(() => {
     if (!checkedAt) return;
     const cur = new Map(
-      open.filter((o) => o.item.state === "incident").map((o) => [`${o.source.id}|${o.item.link || o.item.title}`, { name: o.source.name, title: o.item.title, link: o.item.link || o.source.page }]),
+      [...open, ...long].filter((o) => o.item.state === "incident").map((o) => [`${o.source.id}|${o.item.link || o.item.title}`, { name: o.source.name, title: o.item.title, link: o.item.link || o.source.page }]),
     );
     const prev = seen.current;
     seen.current = cur;
@@ -662,6 +663,25 @@ export default function Home() {
                     </>
                   )}
                 </RailSection>
+
+                {/* Incidents the vendor has left open for days: listed, quietly, but not counted above. */}
+                {long.length > 0 && (
+                  <RailSection>
+                    <RailHead n={long.length}>Long-running</RailHead>
+                    <ul>
+                      {long.map(({ source, item }) => (
+                        <li key={source.id + item.link + item.date.getTime()}>
+                          <button type="button" onClick={() => setSelected(source)} className={cn(RAIL_ROW, "flex w-full items-center gap-2.5 text-left text-[13px] text-muted-foreground")}>
+                            <Signal state="incident" className="size-1.5" />
+                            <span className="shrink-0 text-secondary-foreground">{source.name}</span>
+                            <span className="truncate">{item.phase || item.title}</span>
+                            <span className="ml-auto shrink-0 font-mono text-xs tabular-nums">{Math.floor((tick - item.start.getTime()) / DAY_MS)}d</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </RailSection>
+                )}
 
                 {planned.length > 0 && (
                   <RailSection>

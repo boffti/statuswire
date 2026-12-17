@@ -2,16 +2,17 @@
 
 // The wall's own pieces: tiles, the incident card, the timelines and the hover cards.
 // Shared by the dashboard (app/page.tsx) and the landing page (site/), so both draw a service the same way.
-import { GripHorizontalIcon } from "lucide-react";
+import { ClockIcon, GripHorizontalIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { useSortable } from "@dnd-kit/react/sortable";
+import { Badge } from "@/components/ui/badge";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
 import { logoUrl } from "@/lib/logo";
 import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
-import { justResolved, quietFor } from "@/lib/wall";
+import { isLongRunning, justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
 import { cn } from "@/lib/utils";
 
 export const DAYS = 30;
@@ -158,6 +159,11 @@ export const barTone = (i: Item) =>
       : i.state === "incident"
         ? "bg-sig-down"
         : "bg-sig-down/45";
+// A long-running incident on a timeline: a thin red line through the middle, not a solid bar, so what else happened that
+// week stays readable on top of it. The invisible ::before gives the pointer a taller strip to land on.
+export const THIN = "top-1/2 h-[2px] -translate-y-1/2 bg-sig-down before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']";
+// Long-running bars first, so later (shorter) bars are drawn over them and win the hover.
+export const byLong = <T extends Bar>(bars: T[], now: number) => bars.toSorted((a, b) => Number(isLongRunning(b.i, now)) - Number(isLongRunning(a.i, now)));
 export const barTitle = (name: string, i: Item) =>
   `${name}: ${i.title}\n${utcDay(i.start)} ${utcTime(i.start)}${i.end && i.end > i.start ? ` – ${utcTime(i.end)}` : ""}`;
 export const barBox = (b: Bar, now: number) => ({ left: `${tlPct(b.from, now)}%`, width: `max(3px, ${tlPct(b.to, now) - tlPct(b.from, now)}%)` });
@@ -167,8 +173,8 @@ export function Lane({ source, items, now, className }: { source: Source; items:
   return (
     <div className={cn("relative h-[clamp(8px,4cqh,14px)] w-full", className)} role="img" aria-label="Last 7 days">
       <span className="absolute inset-x-0 top-1/2 h-px bg-tick" />
-      {barsFor(items, now).map((b) => (
-        <BarCard key={b.i.link + b.i.date.getTime()} bar={b} source={source} now={now} className={cn("inset-y-0", barTone(b.i))} />
+      {byLong(barsFor(items, now), now).map((b) => (
+        <BarCard key={b.i.link + b.i.date.getTime()} bar={b} source={source} now={now} className={isLongRunning(b.i, now) ? THIN : cn("inset-y-0", barTone(b.i))} />
       ))}
       <span className="absolute -inset-y-0.5 w-px bg-foreground/50" style={{ left: `${tlPct(now, now)}%` }} />
     </div>
@@ -180,7 +186,7 @@ export function BarCard({ bar, source, now, onOpen, className }: { bar: Bar; sou
   const cls = cn("absolute rounded-[2px] outline-offset-2 transition-[filter] duration-150 hover:brightness-125 focus-visible:outline-2 focus-visible:outline-ring", className);
   const i = bar.i;
   const maint = i.kind === "maintenance";
-  const label = i.upcoming ? "Planned maintenance" : maint ? (i.state === "ok" ? "Maintenance, completed" : "Maintenance under way") : i.state === "incident" ? "Open incident" : "Resolved incident";
+  const label = i.upcoming ? "Planned maintenance" : maint ? (i.state === "ok" ? "Maintenance, completed" : "Maintenance under way") : i.state === "incident" ? (isLongRunning(i, now) ? "Long-running incident" : "Open incident") : "Resolved incident";
   const from = i.upcoming ? i.date : i.start;
   const span = i.end ? i.end.getTime() - i.start.getTime() : 0;
   // Feeds with a single time per incident can't say how long it ran, so no length is claimed for them.
@@ -244,28 +250,33 @@ export function together(spans: Span[]) {
 
 // Every service's incidents on one line. Bars are translucent, so overlapping outages read darker.
 export function AllLane({ sources, results, now, onOpen }: { sources: Source[]; results: Record<string, Result>; now: number; onOpen: (s: Source) => void }) {
-  const bars = sources.flatMap((s) =>
-    barsFor(results[s.id]?.feed?.items ?? [], now)
-      .filter((b) => b.i.kind === "incident" && !b.i.upcoming)
-      .map((b) => ({ ...b, s })),
+  const bars = byLong(
+    sources.flatMap((s) =>
+      barsFor(results[s.id]?.feed?.items ?? [], now)
+        .filter((b) => b.i.kind === "incident" && !b.i.upcoming)
+        .map((b) => ({ ...b, s })),
+    ),
+    now,
   );
   const maint = sources.flatMap((s) =>
     barsFor(results[s.id]?.feed?.items ?? [], now)
       .filter((b) => b.i.kind === "maintenance")
       .map((b) => ({ ...b, s })),
   );
-  const bands = together(bars.map((b) => ({ id: b.s.id, from: b.from, to: b.to }))).filter((b) => b.to >= now - TL_PAST);
+  // A long-running incident overlaps everything else that week, so it is left out of "several at once".
+  const bands = together(bars.filter((b) => !isLongRunning(b.i, now)).map((b) => ({ id: b.s.id, from: b.from, to: b.to }))).filter((b) => b.to >= now - TL_PAST);
   const days: number[] = [];
   for (let d = Math.ceil((now - TL_PAST) / DAY_MS) * DAY_MS; d < now + TL_FUTURE; d += DAY_MS) days.push(d);
 
   return (
     // Clipped sideways: the last day's label hangs past the edge and would make a phone scroll sideways.
     <div className="flex h-full min-h-20 flex-col overflow-x-clip px-5 pt-2.5 pb-3">
-      <div className="flex items-baseline gap-4 pb-1.5 text-[11px] text-muted-foreground">
+      <div className="flex items-baseline gap-4 pb-1.5 text-[11px] text-muted-foreground max-sm:flex-wrap max-sm:gap-y-1">
         <h2 className="text-xs text-secondary-foreground">Last 7 days and the next 2, all services</h2>
         <span className="ml-auto inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down/45" />Incident</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down" />Open</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-foreground/[0.08] ring-1 ring-sig-down/40" />Several at once</span>
+        <span className="inline-flex items-center gap-1.5"><span className="relative h-2 w-3 before:absolute before:inset-x-0 before:top-[3px] before:h-[2px] before:rounded-full before:bg-sig-down" />Long-running</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-1 w-3 rounded-[2px] bg-sig-maint/60" />Planned maintenance</span>
       </div>
       <div className="relative min-h-0 flex-1">
@@ -303,7 +314,7 @@ export function AllLane({ sources, results, now, onOpen }: { sources: Source[]; 
               source={b.s}
               now={now}
               onOpen={onOpen}
-              className={cn("top-[2px] bottom-[8px]", b.i.state === "incident" ? "bg-sig-down" : "bg-sig-down/40")}
+              className={isLongRunning(b.i, now) ? THIN : cn("top-[2px] bottom-[8px]", b.i.state === "incident" ? "bg-sig-down" : "bg-sig-down/40")}
             />
           ))}
           {maint.map((b) => (
@@ -441,9 +452,13 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
 
   const feed = result.feed;
   const health = result.health;
-  const state = feed ? currentState(feed) : undefined;
   const past = feed?.items.filter((i) => !i.upcoming) ?? [];
-  const active = past.find((i) => i.state === "incident");
+  const shown = feed ? wallState(past, tick) : undefined;
+  // A long-running incident reads as red accents on a calm card; the dot stays red but does not pulse.
+  const state = shown === "long" ? "incident" : shown;
+  const { fresh, long: longOpen } = openIncidents(past, tick);
+  const active = fresh[0];
+  const long = active ? undefined : longOpen[0];
   const maintNow = past.filter((i) => i.state === "maintenance");
   const rec = record(past, tick, result?.health?.resolve?.usual);
   const closed = justResolved(past, tick);
@@ -458,8 +473,8 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
   const showLane = box.h >= 120;
   // One maintenance line at most: work under way now, otherwise the next planned window.
   const noteH = maintNow.length || planned ? 24 : 0;
-  const showFacts = box.h >= 165 + noteH && !active;
-  const used = pad * 2 + Math.min(34, Math.max(15, box.w * 0.065)) * 1.3 + Math.min(72, Math.max(26, min * 0.14)) + (showFacts ? 50 : 0) + noteH + (showLane ? 28 : 0) + (active || closed ? 40 : 0);
+  const showFacts = box.h >= 165 + noteH && !active && !long;
+  const used = pad * 2 + Math.min(34, Math.max(15, box.w * 0.065)) * 1.3 + Math.min(72, Math.max(26, min * 0.14)) + (showFacts ? 50 : 0) + noteH + (showLane ? 28 : 0) + (active || closed ? 40 : 0) + (long ? 76 : 0);
   const rows = Math.min(7, Math.floor((box.h - used - 20) / 20));
   const cols = Math.max(1, Math.floor((box.w - pad * 2) / 150));
 
@@ -468,9 +483,9 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
       ref={movable ? ref : undefined}
       type="button"
       onClick={onOpen}
-      className={cn(TILE, IN_GRID, state === "incident" && HOT, state === "maintenance" && COOL, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
+      className={cn(TILE, IN_GRID, shown === "incident" && HOT, shown === "maintenance" && COOL, isDragging && "z-20 shadow-2xl ring-1 ring-border")}
     >
-      {state === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
+      {shown === "incident" && <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />}
       {movable && (
         // A span, not a button: it sits inside the tile, which is one. Keyboards use Move earlier and Move later in the detail view.
         <span
@@ -489,7 +504,7 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
       <div className="flex w-full flex-1 flex-col p-[clamp(12px,5cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
         <div className="flex items-center gap-[clamp(6px,2cqw,12px)]">
           {state ? (
-            <Signal state={state} live={state !== "ok"} className="size-[clamp(8px,2.4cqw,14px)]" />
+            <Signal state={state} live={shown === "incident" || shown === "maintenance"} className="size-[clamp(8px,2.4cqw,14px)]" />
           ) : (
             <span className="size-2 rounded-full bg-muted-foreground/40" />
           )}
@@ -512,7 +527,7 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
 
         {rows > 0 && (
           <div className="pt-3">
-            {health ? <Parts health={health} rows={rows} cols={cols} /> : <Earlier items={past.filter((i) => i !== rec.last && i !== active).slice(0, rows)} />}
+            {health ? <Parts health={health} rows={rows} cols={cols} /> : <Earlier items={past.filter((i) => i !== rec.last && i !== active && i !== long).slice(0, rows)} />}
           </div>
         )}
 
@@ -525,6 +540,8 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
               <Clock item={active} tick={tick} usual={active.kind === "incident" ? rec.usual : undefined} />
               {active.kind !== "maintenance" && <Stages item={active} />}
             </div>
+          ) : long ? (
+            <LongRunning item={long} tick={tick} />
           ) : closed ? (
             <div className="flex flex-col gap-[clamp(6px,3cqh,14px)]">
               <p className="flex items-baseline gap-[0.35em] leading-none">
@@ -580,13 +597,16 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
 export function Chip({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
   const feed = result?.feed;
   const state = feed ? currentState(feed) : undefined;
+  const long = feed && wallState(feed.items, tick) === "long" ? openIncidents(feed.items, tick).long[0] : undefined;
   const last = feed?.items.find((i) => !i.upcoming && i.kind === "incident" && i.state === "ok");
   const q = last ? tick - (last.end ?? last.date).getTime() : undefined;
   const qf = q === undefined ? undefined : quietFor(q);
   const closed = feed && justResolved(feed.items, tick);
   const note = result?.error
     ? "no feed"
-    : state === "maintenance"
+    : long
+      ? `${Math.floor((tick - long.start.getTime()) / DAY_MS)}d open`
+      : state === "maintenance"
       ? "maintenance"
       : closed
         ? closed.ago < 60_000 ? "just now" : `${dur(closed.ago)} ago` // in green: "resolved 12m" left no room for the name
@@ -613,7 +633,7 @@ export function Chip({ source, result, tick, onOpen }: { source: Source; result?
         {source.name}
       </p>
       <p className="text-secondary-foreground">
-        {result?.error ? "The feed could not be read" : state === "maintenance" ? "Planned maintenance under way" : state === "incident" ? "Open incident" : closed ? `Resolved ${closed.ago < 60_000 ? "just now" : `${dur(closed.ago)} ago`}${closed.took ? `, took ${dur(closed.took)}` : ""}` : q !== undefined ? `Quiet for ${dur(q)}` : state ? "No incidents on record" : "Loading"}
+        {result?.error ? "The feed could not be read" : state === "maintenance" ? "Planned maintenance under way" : long ? `Long-running incident, open ${Math.floor((tick - long.start.getTime()) / DAY_MS)} days` : state === "incident" ? "Open incident" : closed ? `Resolved ${closed.ago < 60_000 ? "just now" : `${dur(closed.ago)} ago`}${closed.took ? `, took ${dur(closed.took)}` : ""}` : q !== undefined ? `Quiet for ${dur(q)}` : state ? "No incidents on record" : "Loading"}
       </p>
       {last && <p className="line-clamp-2 text-muted-foreground">Last incident: {last.title}</p>}
     </Hint>
@@ -646,7 +666,9 @@ export function FitLines({ children, className }: { children: string; className?
 // An open incident gets the room: what the vendor last said, which parts are hit, how long it has run.
 export function IncidentCard({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
   const past = result?.feed?.items.filter((i) => !i.upcoming) ?? [];
-  const openNow = past.filter((i) => i.state === "incident");
+  // The fresh incident leads; a long-running one beside it is listed under "Also open".
+  const { fresh, long } = openIncidents(past, tick);
+  const openNow = [...fresh, ...long];
   const item = openNow[0];
   if (!item) return null;
   const bad = result?.health?.bad ?? [];
@@ -743,6 +765,35 @@ export function Stages({ item }: { item: Item }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+// A calm card with red accents: the vendor has left this incident open for days. Says how long, what the vendor last
+// said and when, without the big red card or the running timer.
+export function LongRunning({ item, tick }: { item: Item; tick: number }) {
+  const age = tick - item.start.getTime();
+  const days = Math.floor(age / DAY_MS);
+  const [n, unit] = quietFor(age);
+  const said = item.steps.at(-1)?.at ?? item.date;
+  return (
+    <div className="flex flex-col gap-[clamp(4px,1.6cqh,8px)]">
+      <Badge variant="outline" className="self-start border-sig-down/60 bg-transparent text-sig-down dark:bg-transparent">
+        <ClockIcon strokeWidth={1.75} />
+        Long-running, open {days} days
+      </Badge>
+      <p className="tile-title line-clamp-2 text-[clamp(13px,4cqw,18px)] leading-snug font-medium">{item.title}</p>
+      {item.update && (
+        <p className="tile-since truncate text-[clamp(11px,2.8cqw,13px)] text-muted-foreground">
+          <span className="font-mono tabular-nums">{utcDay(said)}</span> · {item.update}
+        </p>
+      )}
+      <p className="flex items-baseline gap-[0.35em] pt-[clamp(2px,1cqh,6px)] leading-none">
+        <span className="text-[clamp(22px,10cqmin,48px)] font-medium tracking-tight text-sig-down tabular-nums">{n}</span>
+        <span className="truncate text-[clamp(12px,3.4cqw,17px)] text-muted-foreground">
+          {unit} open{item.phase && `, vendor says ${item.phase.toLowerCase()}`}
+        </span>
+      </p>
+    </div>
   );
 }
 
