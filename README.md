@@ -141,16 +141,18 @@ flowchart LR
 
 The catalogue is built by a script, so adding a vendor is one line.
 
-1. Add a row to [`scripts/candidates.csv`](scripts/candidates.csv): `Name,domain.com,Category`. Add the status host as a fourth column if it is not `status.<domain>`.
+1. Add a row to [`scripts/candidates.csv`](scripts/candidates.csv): `Name,domain.com,Category`. Add the status host as a fourth column if it is not `status.<domain>`. Where the feed sits at an address the finder cannot guess, give the feed's full address as the fourth column instead, and the status page's address as a fifth if it is somewhere else.
 2. Run the finder. It locates the feed, checks that it answers, and rewrites `lib/catalog.json`:
 
    ```bash
    node scripts/build-catalog.mjs
    ```
 
-3. Open a pull request with both files.
+3. Open a pull request with both files. The hosted reader in [statuswire-feeds](https://github.com/boffti/statuswire-feeds) keeps its own copy of `lib/catalog.json`, so copy the new file there in a pull request of its own.
 
-Vendors that the finder could not match are listed in `scripts/catalog-report.txt` after each run. Many of them publish JSON instead of a feed and need a small adapter; see the roadmap.
+To check a few rows without rewriting anything, name them: `node scripts/build-catalog.mjs "Name" "Other name"`.
+
+Vendors that the finder could not match are listed in `scripts/catalog-report.txt` after each run, in three groups: status.io pages whose feed their own `robots.txt` forbids, Statuspage pages with feeds switched off that still publish a JSON summary, and the rest. The first two need a small adapter or a decision; see the roadmap.
 
 ## Architecture
 

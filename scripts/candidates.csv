@@ -1,4 +1,4 @@
-# name,domain,category[,status host if it isn't status.<domain> or <name>status.com]
+# name,domain,category[,status host if it isn't status.<domain> or <name>status.com, or the feed's own address][,status page address when that feed sits elsewhere]
 GitHub,github.com,Dev tools,www.githubstatus.com
 GitLab,gitlab.com,Dev tools,status.gitlab.com
 Bitbucket,bitbucket.org,Dev tools,bitbucket.status.atlassian.com
@@ -19,9 +19,9 @@ Jira Service Management,atlassian.com,Support,jira-service-management.status.atl
 Opsgenie,opsgenie.com,Monitoring,opsgenie.status.atlassian.com
 Statuspage,statuspage.io,Monitoring,metastatuspage.com
 Codecov,codecov.io,Dev tools
-SonarCloud,sonarcloud.io,Dev tools,sonarcloud.statuspage.io
+SonarQube Cloud,sonarcloud.io,Dev tools,status.sonarqube.com
 Snyk,snyk.io,Security
-JFrog,jfrog.com,Dev tools
+JFrog,jfrog.com,Dev tools,status.jfrog.io
 Postman,postman.com,Dev tools
 LaunchDarkly,launchdarkly.com,Dev tools
 Split,split.io,Dev tools
@@ -73,14 +73,14 @@ Railway,railway.app,Hosting
 Heroku,heroku.com,Hosting
 Supabase,supabase.com,Hosting
 Firebase,firebase.google.com,Hosting
-Deno Deploy,deno.com,Hosting,www.denostatus.com
+Deno Deploy,deno.com,Hosting,denostatus.com
 Koyeb,koyeb.com,Hosting
 Northflank,northflank.com,Hosting
-Platform.sh,platform.sh,Hosting
+Upsun,upsun.com,Hosting,https://status.upsun.com/data/rss/feed.xml
 Pantheon,pantheon.io,Hosting
 WP Engine,wpengine.com,Hosting,wpenginestatus.com
 Kinsta,kinsta.com,Hosting
-WordPress.com,wordpress.com,Hosting,wpcomstatus.com
+WordPress.com,wordpress.com,Hosting,automatticstatus.com
 Squarespace,squarespace.com,Hosting
 Wix,wix.com,Hosting
 Webflow,webflow.com,Hosting
@@ -105,10 +105,13 @@ DigitalOcean,digitalocean.com,Cloud
 Linode,linode.com,Cloud
 Vultr,vultr.com,Cloud
 Hetzner,hetzner.com,Cloud
-OVHcloud,ovhcloud.com,Cloud
+OVHcloud Public Cloud,ovhcloud.com,Cloud,public-cloud.status-ovhcloud.com
+OVHcloud Web Cloud,ovhcloud.com,Cloud,web-cloud.status-ovhcloud.com
+OVHcloud Bare Metal,ovhcloud.com,Cloud,bare-metal-servers.status-ovhcloud.com
+OVHcloud Network,ovhcloud.com,Cloud,network.status-ovhcloud.com
 Scaleway,scaleway.com,Cloud
 Oracle Cloud,oracle.com,Cloud,ocistatus.oraclecloud.com
-IBM Cloud,ibm.com,Cloud
+IBM Cloud,ibm.com,Cloud,https://cloud.ibm.com/status/api/notifications/feed.rss,https://cloud.ibm.com/status
 Backblaze,backblaze.com,Cloud
 Wasabi,wasabi.com,Cloud
 Fastly,fastly.com,Cloud,www.fastlystatus.com
@@ -158,7 +161,7 @@ Weaviate,weaviate.io,AI
 Qdrant,qdrant.io,AI
 LangSmith,langchain.com,AI,status.smith.langchain.com
 Langfuse,langfuse.com,AI
-Weights & Biases,wandb.ai,AI
+Weights & Biases,wandb.ai,AI,status.wandb.com
 Modal,modal.com,AI
 Baseten,baseten.co,AI
 Anyscale,anyscale.com,AI
@@ -190,7 +193,7 @@ Loops,loops.so,Email
 Customer.io,customer.io,Email
 Klaviyo,klaviyo.com,Email
 ConvertKit,kit.com,Email
-Buttondown,buttondown.email,Email
+Buttondown,buttondown.com,Email,status.buttondown.com
 Beehiiv,beehiiv.com,Email
 Substack,substack.com,Email
 Fastmail,fastmail.com,Email,fastmailstatus.com
@@ -277,20 +280,20 @@ Upstash,upstash.com,Data
 PlanetScale,planetscale.com,Data,www.planetscalestatus.com
 Neon,neon.tech,Data,neonstatus.com
 Turso,turso.tech,Data
-CockroachDB,cockroachlabs.com,Data
+CockroachDB,cockroachlabs.com,Data,status.cockroachlabs.cloud
 Snowflake,snowflake.com,Data
 Databricks,databricks.com,Data
 Elastic,elastic.co,Data
 Algolia,algolia.com,Data
 Meilisearch,meilisearch.com,Data
 Typesense,typesense.org,Data
-Confluent,confluent.io,Data
+Confluent,confluent.io,Data,status.confluent.cloud
 Fivetran,fivetran.com,Data
 Airbyte,airbyte.com,Data
 dbt Cloud,getdbt.com,Data
 Segment,segment.com,Data
 ClickHouse,clickhouse.com,Data
-Timescale,timescale.com,Data
+Tiger Data,tigerdata.com,Data,status.tigerdata.com
 InfluxDB,influxdata.com,Data
 Fauna,fauna.com,Data
 Couchbase,couchbase.com,Data
@@ -306,13 +309,13 @@ Strapi,strapi.io,Data
 Prismic,prismic.io,Data
 Hygraph,hygraph.com,Data
 Directus,directus.io,Data
-Auth0,auth0.com,Security
-Okta,okta.com,Security
+Auth0,auth0.com,Security,auth0.statuspage.io
+Okta,okta.com,Security,status.okta.com
 Clerk,clerk.com,Security
 WorkOS,workos.com,Security
 Stytch,stytch.com,Security
 1Password,1password.com,Security
-Bitwarden,bitwarden.com,Security
+Bitwarden,bitwarden.com,Security,https://status.bitwarden.com/state_feed/feed
 LastPass,lastpass.com,Security
 Dashlane,dashlane.com,Security
 Duo,duo.com,Security
@@ -351,7 +354,7 @@ Sumo Logic,sumologic.com,Monitoring
 Axiom,axiom.co,Monitoring
 Cronitor,cronitor.io,Monitoring
 Healthchecks.io,healthchecks.io,Monitoring
-FireHydrant,firehydrant.com,Monitoring,firehydrant.statuspage.io
+FireHydrant,firehydrant.com,Monitoring,status.firehydrant.com
 Rootly,rootly.com,Monitoring
 Instatus,instatus.com,Monitoring
 AppSignal,appsignal.com,Monitoring
@@ -525,3 +528,37 @@ ScrapingBee,scrapingbee.com,Dev tools
 Bright Data,brightdata.com,Dev tools
 E2B,e2b.dev,Dev tools
 Daytona,daytona.io,Dev tools
+100ms,100ms.live,Communication
+Acquia,acquia.com,Hosting
+Affinity,affinity.co,Marketing
+Appsmith,appsmith.com,Dev tools
+Astronomer,astronomer.io,Data
+Budibase,budibase.com,Dev tools
+Clay,clay.com,Marketing
+CloudAMQP,cloudamqp.com,Data
+Cloudways,cloudways.com,Hosting
+Copper,copper.com,Marketing
+Dremio,dremio.com,Data
+Gandi,gandi.net,Hosting
+Grain,grain.com,AI,www.grainstatus.com
+Honeybadger,honeybadger.io,Monitoring
+Imperva,imperva.com,Security
+Instaclustr,instaclustr.com,Data
+Keeper,keepersecurity.com,Security,statuspage.keeper.io
+MailerLite,mailerlite.com,Email
+MemCachier,memcachier.com,Data
+Mural,mural.co,Design
+NetBird,netbird.io,Security
+Otter,otter.ai,AI
+Prefect,prefect.io,Data
+Prezi,prezi.com,Productivity,www.prezistatus.com
+Redpanda,redpanda.com,Data
+Restream,restream.io,Media
+RudderStack,rudderstack.com,Data
+Spline,spline.design,Design
+Sucuri,sucuri.net,Security
+SurveyMonkey,surveymonkey.com,Productivity
+turbopuffer,turbopuffer.com,Data
+Twingate,twingate.com,Security
+YugabyteDB,yugabyte.com,Data,status.yugabyte.cloud
+Zilliz,zilliz.com,Data
