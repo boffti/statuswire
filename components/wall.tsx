@@ -8,6 +8,7 @@ import { useSortable } from "@dnd-kit/react/sortable";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
+import { logoUrl } from "@/lib/logo";
 import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
@@ -734,26 +735,19 @@ export function Quiet({ since, tick }: { since?: number; tick: number }) {
 }
 
 
-export const hostOf = (url: string) => {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
-};
-
-// Vendor mark from a public favicon service, on a light chip so dark marks stay visible. Falls back to the initial.
+// Vendor mark from a public favicon service, on a light chip so dark marks stay visible. Falls back to the initial,
+// which is also all a pasted custom feed ever gets (see logoUrl).
 // ponytail: fetched from DuckDuckGo's icon endpoint at view time; bundle the icons into /public if that ever becomes a problem
 export function Logo({ source, small }: { source: Source; small?: boolean }) {
   const [bad, setBad] = useState(false);
-  const domain = source.domain ?? hostOf(source.page);
+  const src = logoUrl(source);
   return (
     <span className={cn("grid shrink-0 place-items-center overflow-hidden bg-white font-medium text-neutral-700", small ? "size-[18px] rounded text-[10px]" : "size-8 rounded-lg text-sm")}>
-      {bad || !domain ? (
+      {bad || !src ? (
         source.name.slice(0, 1).toUpperCase()
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`https://icons.duckduckgo.com/ip3/${domain}.ico`} alt="" loading="lazy" width={20} height={20} className={small ? "size-3" : "size-5"} onError={() => setBad(true)} />
+        <img src={src} alt="" loading="lazy" width={20} height={20} className={small ? "size-3" : "size-5"} onError={() => setBad(true)} />
       )}
     </span>
   );
