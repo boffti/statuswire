@@ -4,13 +4,13 @@
 // is open right now. One component, so asking about a service, or clicking its logo, puts it on the wall above.
 // Vendor text is only ever rendered as text: it comes from other people's status pages.
 import { SearchIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Result, Signal } from "@/components/wall";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { DEFAULT_IDS, type Source } from "@/lib/feeds";
 import { loadHealth } from "@/lib/health";
-import { entryKey, toReread } from "@/lib/reread";
+import { keptReads } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { loadOne, snapshot, type Now, type Snapshot } from "~/lib/feed";
 import { Catalogue } from "~/components/catalogue";
@@ -18,6 +18,17 @@ import { OpenNow } from "~/components/open-now";
 import { WallWindow } from "~/components/wall-window";
 
 const EDGE = "px-[clamp(20px,4vw,56px)]";
+
+// Every read of the feed is billed. A service's 30 days are read once, then again only when its snapshot entry changes
+// or the read failed, and the wall and "Open right now" share the read. A kept read still gets a fresh component
+// summary, which comes from the vendor, as every read did before.
+const kept = keptReads<Result>((r) => !!r.error);
+function readOne(s: Source, now: Now | undefined): Promise<Result> {
+  const { p, fresh } = kept(s.id, now, () => loadOne(s, now));
+  if (fresh || !s.url) return p;
+  return p.then(async (r) => (r.feed ? { ...r, health: await loadHealth(s.url, s.health ? s.page : undefined) } : r));
+}
+
 const MAX_ON_WALL = 8; // two incident cards side by side and two full rows of tiles
 type Look = "ok" | "incident" | "maintenance" | "unread";
 
@@ -81,26 +92,12 @@ export function Live() {
 
   const byId = useMemo(() => new Map(data?.sources.map((s) => [s.id, s])), [data]);
 
-  // Each service on the wall reads its own 30 days once, and again only when its entry in the snapshot changes: every
-  // read of the feed is billed. The others still refresh their component summary, which comes from the vendor.
-  const read = useRef<Record<string, string>>({});
+  // Each service on the wall reads its own 30 days through `readOne`, so again only when its snapshot entry changes.
   useEffect(() => {
     if (!data) return;
-    const again = new Set(toReread(ids, data.now.vendors, read.current));
     for (const id of ids) {
       const s = byId.get(id);
-      if (!s) continue;
-      if (!again.has(id)) {
-        if (s.url) loadHealth(s.url, s.health ? s.page : undefined).then((health) => setResults((prev) => (prev[id]?.feed ? { ...prev, [id]: { ...prev[id], health } } : prev)));
-        continue;
-      }
-      const key = entryKey(data.now.vendors[id]);
-      read.current[id] = key;
-      loadOne(s, data.now.vendors[id]).then((r) => {
-        // A read that failed is tried again next time rather than counted as done.
-        if (r.error && read.current[id] === key) delete read.current[id];
-        setResults((prev) => ({ ...prev, [id]: r }));
-      });
+      if (s) readOne(s, data.now.vendors[id]).then((r) => setResults((prev) => ({ ...prev, [id]: r })));
     }
   }, [ids, data, byId]);
 
@@ -144,7 +141,7 @@ export function Live() {
     for (const s of data?.sources ?? []) g.set(s.category, [...(g.get(s.category) ?? []), s]);
     return [...g].sort((a, b) => b[1].length - a[1].length);
   }, [data]);
-  const loadOpen = useCallback((id: string) => loadOne(byId.get(id) ?? { id, name: id, url: "", page: "", category: "" }, now?.vendors[id]), [byId, now]);
+  const loadOpen = useCallback((id: string) => readOne(byId.get(id) ?? { id, name: id, url: "", page: "", category: "" }, now?.vendors[id]), [byId, now]);
   const open = useMemo(
     () =>
       Object.entries(now?.vendors ?? {})
