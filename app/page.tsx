@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Health, loadHealth, offPin, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
-import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
+import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
 import { loadHistory, loadSeeds } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
