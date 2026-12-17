@@ -4,7 +4,7 @@
 import outbound from "../../outbound.json";
 
 const PLAIN: Record<string, string> = {
-  "icons.duckduckgo.com": "Logos, one per service on your wall",
+  "icons.duckduckgo.com": "Logos, one per catalogue service on your wall. A feed you paste gets none",
   "feeds.statuswire.foo": "Every service's state in one request. A copy you run uses it only if you turn it on",
 };
 

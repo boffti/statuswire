@@ -13,5 +13,8 @@
   "routes": [{ "pattern": "app.statuswire.foo", "custom_domain": true }],
   // The workers.dev and preview addresses are off: they sit outside the domain, so its protections would not cover them.
   "workers_dev": false,
-  "preview_urls": false
+  "preview_urls": false,
+  // Wrangler sends the names and versions of this project's npm packages to Cloudflare on each deploy unless this is off
+  // (`dependencies_instrumentation` in Cloudflare's Wrangler configuration docs, read 2026-12-16).
+  "dependencies_instrumentation": { "enabled": false }
 }

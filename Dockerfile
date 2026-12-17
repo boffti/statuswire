@@ -8,8 +8,8 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 # NEXT_PUBLIC_* values are inlined into the client bundle at build time.
-# No default and no ENV: an ARG that is not passed stays unset in RUN, so the
-# app's built-in default applies; an empty value would switch the feed off.
+# No default: without --build-arg the wall uses no feed service and reads every
+# vendor from the browser (lib/live.ts). It never falls back to the hosted one.
 ARG NEXT_PUBLIC_FEEDS_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build

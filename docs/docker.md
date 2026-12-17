@@ -2,8 +2,10 @@
 
 The image is a multi-stage build (Next.js standalone output), runs as the
 non-root `node` user, and has a health check. Nothing is fetched during the
-build except the dependencies in `pnpm-lock.yaml` (`--frozen-lockfile`) and
-the pinned pnpm version from `package.json` (via corepack).
+build except the dependencies in `pnpm-lock.yaml` (`--frozen-lockfile`), the
+pinned pnpm version from `package.json` (via corepack), and the Geist font
+files, which `next build` downloads from Google Fonts. Next.js telemetry is
+off (`NEXT_TELEMETRY_DISABLED=1`) in both the build and the running image.
 
 ## The two commands
 
