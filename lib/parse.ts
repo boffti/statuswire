@@ -213,11 +213,16 @@ export async function loadFeed(url: string, relay = false, read: (body: string) 
     try {
       const res = await fetch(url, { cache: "no-store" });
       if (res.ok) return read(await res.text());
-    } catch {
+      if (process.env.NEXT_PUBLIC_NO_RELAY) throw new Error(`The status page answered ${res.status}`);
+    } catch (e) {
+      // With no relay a failed read is only a failed read: say so, and try again next time instead of giving up on the page.
+      if (process.env.NEXT_PUBLIC_NO_RELAY) throw e;
       // blocked by CORS or network: fall through to the relay
     }
     needsRelay.add(url);
   }
+  // A wall built as plain files has no relay to ask.
+  if (process.env.NEXT_PUBLIC_NO_RELAY) throw new Error("This page does not let a browser read it. A statuswire you run yourself can read it");
   const res = await fetch(`/api/feed?url=${encodeURIComponent(url)}`);
   if (!res.ok) throw new Error((await res.text()) || `Relay returned ${res.status}`);
   return read(await res.text());
