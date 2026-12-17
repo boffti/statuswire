@@ -26,7 +26,7 @@ Free, open source and self-hostable. No login, no pricing page, no paid tier.
 
 Your team depends on a few dozen outside services. When something breaks, the first question is "is it us or them?", and answering it means opening a dozen status pages.
 
-Tools that put those pages in one place exist, and their paid plans cost $27 to $274 a month. statuswire does the same job for free. Pick your vendors, put the wall on a spare monitor, and read the answer from across the room.
+Tools that put those pages in one place exist, and paid plans from IsDown and StatusGator cost $27 to $274 a month. statuswire does the same job for free. Pick your vendors, put the wall on a spare monitor, and read the answer from across the room.
 
 ## Features
 
