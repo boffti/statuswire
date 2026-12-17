@@ -147,6 +147,8 @@ Vendors that the finder could not match are listed in `scripts/catalog-report.tx
 
 There are two repos: this dashboard, and [statuswire-feeds](https://github.com/boffti/statuswire-feeds), a service that reads every vendor once a minute and publishes the result for everyone. The dashboard reads each vendor from the browser.
 
+`site/` is the project's own landing page, at statuswire.foo. It is a second Next.js app that reuses the dashboard's components, and it is not needed to run statuswire.
+
 A map of the stack as it is built today is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
 
 ## Contributing
