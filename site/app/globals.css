@@ -1,0 +1,6 @@
+/* The dashboard's own theme: same graphite ramp, signal colours and tile rules. */
+@import "../../app/globals.css";
+@source "../../components";
+@source "../";
+
+html { scroll-behavior: smooth; }

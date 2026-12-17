@@ -26,7 +26,7 @@ Free, open source and self-hostable. No login, no pricing page, no paid tier.
 
 Your team depends on a few dozen outside services. When something breaks, the first question is "is it us or them?", and answering it means opening a dozen status pages.
 
-Tools that put those pages in one place exist, and they charge $15 to $300 a month for it. statuswire does the same job for free. Pick your vendors, put the wall on a spare monitor, and read the answer from across the room.
+Tools that put those pages in one place exist, and paid plans from IsDown and StatusGator cost $27 to $274 a month. statuswire does the same job for free. Pick your vendors, put the wall on a spare monitor, and read the answer from across the room.
 
 ## Features
 
@@ -103,7 +103,7 @@ pnpm start
 
 To host the wall on a server with no Node process, run `pnpm build:static`. It writes the wall as plain files into `out/`. That build has no relay, so a pasted custom feed that refuses browsers shows as could not be read.
 
-To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the hosted feed service and uploads `out/` as Workers static assets, with no Worker script. Wrangler needs Node.js 22.19 or newer, and asks you to sign in the first time. The Worker name and domain in `wrangler.jsonc` are this project's own. To run your own copy, change them to yours. `public/_headers` sets the security and cache headers Cloudflare sends with each file. Any static host works with the `out/` folder.
+To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the hosted feed service and uploads `out/` as Workers static assets, with no Worker script. Wrangler needs Node.js 22.19 or newer, and asks you to sign in the first time. The Worker name and domain in `wrangler.jsonc` are this project's own. To run your own copy, change them to yours. `public/_headers` sets the security and cache headers Cloudflare sends with each file. Any static host works with the `out/` folder. The landing page deploys the same way with `pnpm deploy:site`, from `site/wrangler.jsonc` and `site/public/_headers`, to statuswire.foo.
 
 ### Settings
 
@@ -146,6 +146,8 @@ Vendors that the finder could not match are listed in `scripts/catalog-report.tx
 ## Architecture
 
 There are two repos: this dashboard, and [statuswire-feeds](https://github.com/boffti/statuswire-feeds), a service that reads every vendor once a minute and publishes the result for everyone. The dashboard reads each vendor from the browser.
+
+`site/` is the project's own landing page, at statuswire.foo. It is a second Next.js app that reuses the dashboard's components, and it is not needed to run statuswire.
 
 A map of the stack as it is built today is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
 

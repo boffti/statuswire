@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/* Scan only the wall's own code, so the landing page in site/ adds nothing here. site/app/globals.css adds its own folder. */
+@import "tailwindcss" source(none);
+@source "../app";
+@source "../components";
+@source "../hooks";
+@source "../lib";
 
 @custom-variant dark (&:is(.dark *));
 
