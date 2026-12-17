@@ -547,3 +547,52 @@ import { statusIo } from "./parse.ts";
   assert.deepEqual([sp.state, sp.kind, sp.phase, sp.update, sp.steps.map((s) => s.phase)], ["ok", "incident", "Resolved", "Fine.", ["Investigating", "Resolved"]]);
   console.log("status.io feeds: all checks passed");
 }
+
+// Long-running incidents: open longer than three days, still shown but no longer a red card, the header or the count.
+import { LONG_RUNNING_MS, isLongRunning, openIncidents, openAcross, wallState } from "./wall.ts";
+{
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const h = 3_600_000;
+  const at = (ms: number) => new Date(now - ms);
+  const inc = (age: number, over: Partial<{ state: string; kind: string; upcoming: boolean }> = {}) => ({ kind: "incident", state: "incident", upcoming: false, start: at(age), ...over });
+  assert.equal(LONG_RUNNING_MS, 3 * 24 * h);
+  assert.equal(isLongRunning(inc(72 * h - 60_000), now), false); // just under three days
+  assert.equal(isLongRunning(inc(72 * h), now), false); // exactly three days is not yet "longer than"
+  assert.equal(isLongRunning(inc(72 * h + 60_000), now), true); // just over
+  assert.equal(isLongRunning(inc(30 * 24 * h, { kind: "maintenance", state: "maintenance" }), now), false); // maintenance never is
+  assert.equal(isLongRunning(inc(30 * 24 * h, { kind: "maintenance" }), now), false);
+  assert.equal(isLongRunning(inc(30 * 24 * h, { state: "ok" }), now), false); // resolved never is
+  assert.equal(isLongRunning(inc(30 * 24 * h, { upcoming: true }), now), false);
+
+  // The saved Salesforce answer: "Agentforce: Degradation", started 2026-11-23 16:44 UTC, still open on 2026-12-17.
+  const sample = readFileSync(new URL("./samples/salesforce-active.json", import.meta.url), "utf8");
+  const sf = salesforceItems(sample, "https://status.salesforce.com");
+  assert.deepEqual([sf[0].title, isLongRunning(sf[0], now), wallState(sf, now)], ["Agentforce: Degradation", true, "long"]);
+  // The day it opened it was a fresh incident.
+  assert.equal(wallState(sf, Date.parse("2026-11-25T12:00:00Z")), "incident");
+
+  // Across the wall: the header list and the open count leave long-running incidents out; they are kept apart.
+  const fresh = inc(2 * h);
+  const all = [
+    { source: { name: "Salesforce" }, item: sf[0] },
+    { source: { name: "Cloudflare" }, item: fresh },
+    { source: { name: "GitHub" }, item: inc(10 * 24 * h, { kind: "maintenance", state: "maintenance" }) },
+  ];
+  const { open, long } = openAcross(all, now);
+  const down = [...new Set(open.filter((o) => o.item.state === "incident").map((o) => o.source.name))];
+  assert.deepEqual(down, ["Cloudflare"]);
+  assert.deepEqual(long.map((o) => o.source.name), ["Salesforce"]);
+  assert.deepEqual(open.map((o) => o.source.name), ["Cloudflare", "GitHub"]); // old maintenance stays where it was
+  assert.equal(verdict({ total: 6, down: down.map((name) => ({ name })), maint: [], unread: 0 }), "Likely them: Cloudflare has an open incident");
+  // Only long-running open: the header reads as when nothing is open.
+  const onlyLong = openAcross(all.slice(0, 1), now);
+  assert.deepEqual([onlyLong.open.length, onlyLong.long.length], [0, 1]);
+  assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
+
+  // A service with a fresh incident and a long-running one stays an incident, led by the fresh one.
+  const mixed = [sf[0], fresh];
+  assert.equal(wallState(mixed, now), "incident");
+  const split = openIncidents(mixed, now);
+  assert.deepEqual([split.fresh, split.long], [[fresh], [sf[0]]]);
+  console.log("long-running: all checks passed");
+}
