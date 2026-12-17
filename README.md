@@ -103,6 +103,8 @@ pnpm start
 
 To host the wall on a server with no Node process, run `pnpm build:static`. It writes the wall as plain files into `out/`. That build has no relay, so a pasted custom feed that refuses browsers shows as could not be read.
 
+To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the hosted feed service and uploads `out/` as Workers static assets, with no Worker script. Wrangler needs Node.js 22.19 or newer, and asks you to sign in the first time. The Worker name and domain in `wrangler.jsonc` are this project's own. To run your own copy, change them to yours. `public/_headers` sets the security and cache headers Cloudflare sends with each file. Any static host works with the `out/` folder.
+
 ### Settings
 
 `NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time.
