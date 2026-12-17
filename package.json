@@ -11,7 +11,8 @@
     "lint": "eslint",
     "check": "node --experimental-strip-types --no-warnings lib/classify.check.ts && node --experimental-strip-types --no-warnings app/api/feed/relay.check.ts && node --experimental-strip-types --no-warnings app/api/feed/route.check.ts && node --experimental-strip-types --no-warnings scripts/outbound.check.ts",
     "site": "next dev site -p 3501",
-    "site:build": "next build site"
+    "site:build": "next build site",
+    "deploy:site": "pnpm site:build && pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.173.1 deploy --config site/wrangler.jsonc"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
