@@ -257,7 +257,8 @@ export function AllLane({ sources, results, now, onOpen }: { sources: Source[]; 
   for (let d = Math.ceil((now - TL_PAST) / DAY_MS) * DAY_MS; d < now + TL_FUTURE; d += DAY_MS) days.push(d);
 
   return (
-    <div className="flex h-full min-h-20 flex-col px-5 pt-2.5 pb-3">
+    // Clipped sideways: the last day's label hangs past the edge and would make a phone scroll sideways.
+    <div className="flex h-full min-h-20 flex-col overflow-x-clip px-5 pt-2.5 pb-3">
       <div className="flex items-baseline gap-4 pb-1.5 text-[11px] text-muted-foreground">
         <h2 className="text-xs text-secondary-foreground">Last 7 days and the next 2, all services</h2>
         <span className="ml-auto inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-[2px] bg-sig-down/45" />Incident</span>

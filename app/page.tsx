@@ -212,7 +212,8 @@ export default function Home() {
       return !o;
     });
 
-  const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+  // The browser may refuse (a hidden tab, an iframe; iPhone Safari has no full screen at all), and then nothing happens.
+  const toggleFull = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => {});
 
   // The list lives in this browser only.
   useEffect(() => {
@@ -846,8 +847,9 @@ function DetailDialog({
                   <dl className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
                     {facts.map(([k, v]) => (
                       <div key={k} className="bg-popover px-3.5 py-2.5">
-                        <dt className="truncate text-xs text-muted-foreground">{k}</dt>
-                        <dd className="mt-0.5 truncate font-mono text-sm tabular-nums">{v}</dd>
+                        {/* Three columns are too narrow on a phone to cut the words short, so there they wrap. */}
+                        <dt className="text-xs text-muted-foreground sm:truncate">{k}</dt>
+                        <dd className="mt-0.5 font-mono text-sm tabular-nums sm:truncate">{v}</dd>
                       </div>
                     ))}
                   </dl>
@@ -1105,7 +1107,8 @@ function AddDialog({
         setQ("");
       }}
       className={cn(
-        "flex h-8 shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] whitespace-nowrap transition-colors duration-150 hover:bg-foreground/[0.05]",
+        // On a phone the row is 32px tall; an invisible margin brings the tap area to 40px, as Button does for touch.
+        "relative flex h-8 shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] whitespace-nowrap transition-colors duration-150 hover:bg-foreground/[0.05] max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-1",
         view === label && !needle ? "bg-foreground/[0.07] text-foreground" : "text-secondary-foreground",
       )}
     >
