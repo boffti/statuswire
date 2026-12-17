@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev -p 3500",
     "build": "next build",
+    "build:static": "STATICWALL=1 next build",
+    "deploy:wall": "NEXT_PUBLIC_FEEDS_URL=https://feeds.statuswire.foo pnpm build:static && pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.173.1 deploy",
     "start": "next start",
     "lint": "eslint",
     "check": "node --experimental-strip-types --no-warnings lib/classify.check.ts && node --experimental-strip-types --no-warnings app/api/feed/relay.check.ts && node --experimental-strip-types --no-warnings app/api/feed/route.check.ts && node --experimental-strip-types --no-warnings scripts/outbound.check.ts",

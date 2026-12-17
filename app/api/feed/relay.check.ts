@@ -258,7 +258,7 @@ assert.notEqual(clientKey(h({ "x-forwarded-for": "::198.51.100.1" }), undefined)
 assert.equal(clientKey(h({}), undefined), "unknown");
 
 // The route: the N+1th request from one client gets 429 with Retry-After, before any fetch is attempted.
-const { GET } = await import("./route.ts");
+const { GET } = await import("./route.server.ts");
 const ask = (ip: string) => GET({ headers: h({ "x-forwarded-for": ip }), nextUrl: new URL("http://localhost/api/feed") } as never);
 for (let i = 0; i < 240; i++) assert.equal((await ask("203.0.113.50")).status, 400);
 const limited = await ask("203.0.113.50");

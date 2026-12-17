@@ -1,0 +1,17 @@
+// The hosted wall on Cloudflare: the files from `pnpm build:static`, served as Workers static assets with no Worker script.
+// `pnpm deploy:wall` builds them and runs `wrangler deploy` with this file.
+{
+  "name": "statuswire-wall",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    // An address with no file gets out/404.html with status 404.
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
+  // The hosted address. Self-hosting: put your own domain here, or delete this line to use workers.dev only.
+  "routes": [{ "pattern": "app.statuswire.foo", "custom_domain": true }],
+  // The workers.dev and preview addresses are off: they sit outside the domain, so its protections would not cover them.
+  "workers_dev": false,
+  "preview_urls": false
+}

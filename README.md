@@ -101,9 +101,15 @@ pnpm build
 pnpm start
 ```
 
+To host the wall on a server with no Node process, run `pnpm build:static`. It writes the wall as plain files into `out/`. That build has no relay, so a pasted custom feed that refuses browsers shows as could not be read.
+
+To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the hosted feed service and uploads `out/` as Workers static assets, with no Worker script. Wrangler needs Node.js 22.19 or newer, and asks you to sign in the first time. The Worker name and domain in `wrangler.jsonc` are this project's own. To run your own copy, change them to yours. `public/_headers` sets the security and cache headers Cloudflare sends with each file. Any static host works with the `out/` folder.
+
 ### Settings
 
 `NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time.
+
+When it is set, the wall makes two kinds of request to it. One asks for the current state of every vendor. The other, `GET <address>/v1/vendors/<id>.json`, asks for one vendor's last 30 days. The second is made for a catalogue vendor whose status page refuses to be read by a browser, and for a catalogue vendor whose page the browser failed to read just now. It is never made for a pasted custom feed. It does tell the feed service that this vendor is on your wall, which the first request does not. In the static build, a catalogue vendor that refuses browsers is read from the feed service when one is set.
 
 ## How it works
 
@@ -112,14 +118,14 @@ statuswire reads the feeds vendors already publish. It does not scrape pages or 
 ```mermaid
 flowchart LR
     V[Vendor status pages] -->|RSS, Atom, JSON| B[Your browser]
-    V -->|feeds that block browsers| R[Relay route]
+    V -->|feeds that block browsers, server build only| R[Relay route]
     R --> B
     B --> W[The wall]
     L[(Browser storage)] -->|your vendor list| B
 ```
 
 - **Feeds** give the incident history. Most are read directly by the browser.
-- **The relay** (`/api/feed`) fetches the feeds that refuse cross-site requests. It stores nothing.
+- **The relay** (`/api/feed`) fetches the feeds that refuse cross-site requests. It stores nothing. It exists only in the server build, not in `pnpm build:static`.
 - **Component health** comes from the vendor's summary file, where they publish one.
 
 ## Add a vendor

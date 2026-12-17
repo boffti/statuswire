@@ -331,8 +331,8 @@ import { googleItems, herokuItems, ohdearItems, posthogItems, slackItems } from 
 }
 
 import { inOrder, moved } from "./wall.ts";
-import { seeds, type Snapshot } from "./live.ts";
-import { currentState as stateOf } from "./parse.ts";
+import { history, seeds, type Snapshot } from "./live.ts";
+import { currentState as stateOf, loadFeed } from "./parse.ts";
 {
   const wall = ["a", "b", "c", "d"].map((id) => ({ id }));
   assert.deepEqual(inOrder(wall).map((x) => x.id), ["a", "b", "c", "d"]); // no order yet: as it comes
@@ -375,5 +375,41 @@ import { currentState as stateOf } from "./parse.ts";
   assert.ok(seeded.calm.items[0].upcoming && seeded.calm.items[1].end); // planned work is not "now"; the last incident is closed
   assert.deepEqual(seeds(snap, t + 6 * 60_000), {}); // the reader has stopped: a stale snapshot paints nothing
   assert.deepEqual(seeds({ ...snap, v: 2 }, t), {}); // a shape this wall does not know
+
+  // The reader's 30 days for a page this browser cannot read: used only while fresh and in step with the snapshot.
+  const was = { id: "x", title: "old", link: "https://x.test/old", kind: "incident" as const, state: "ok" as const, phase: "Resolved", start: "2026-12-10T10:00:00.000Z", end: "2026-12-10T11:00:00.000Z", at: "2026-12-10T11:00:00.000Z", updates: [{ at: "2026-12-10T10:00:00.000Z", phase: "Investigating", text: "Looking" }, { at: "2026-12-10T11:00:00.000Z", phase: "Resolved" }] };
+  const is = { ...was, title: "down", state: "incident" as const, phase: "Identified", start: at, end: undefined, at };
+  const days = history({ v: 1, at, state: "incident", incidents: [was, is] }, seeded.hot, t + 60_000);
+  assert.deepEqual(days?.items.map((i) => [i.title, i.state, i.update, i.steps.length]), [["down", "incident", "Looking", 2], ["old", "ok", "Looking", 2]]); // newest first, with the last thing said
+  assert.equal(history({ v: 1, at, state: "incident", incidents: [was] }, seeded.hot, t + 60_000), null); // the snapshot says incident, the file does not: no guess
+  assert.equal(history({ v: 1, at, state: "ok", incidents: [was, is] }, seeded.calm, t + 60_000), null);
+  assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t + 6 * 60_000), null); // stale
+  assert.ok(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t + 60_000));
+  assert.equal(history({ v: 1, at, state: "ok", unread: "The status page answered 429", incidents: [was] }, seeded.calm, t + 60_000), null); // the reader could not read it
+  assert.equal(history({ v: 1, at, state: "incident", incidents: [was] }, seeded.calm, t + 60_000), null); // the file's verdict is not the snapshot's
+  assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t - 6 * 60_000), null); // a slow clock does not make an old file fresh
+  assert.deepEqual(seeds(snap, t - 6 * 60_000), {});
   console.log("live: all checks passed");
+}
+
+// With no relay, a failed direct read is only a failed read: it must be tried again, not remembered as a refusal.
+{
+  const realFetch = globalThis.fetch;
+  const was = process.env.NEXT_PUBLIC_NO_RELAY;
+  process.env.NEXT_PUBLIC_NO_RELAY = "1";
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; throw new TypeError("network blip"); }) as typeof fetch;
+  try {
+    await assert.rejects(loadFeed("https://blip.test/feed"), /network blip/);
+    await assert.rejects(loadFeed("https://blip.test/feed"), /network blip/);
+    assert.equal(calls, 2); // the second refresh still read the page itself
+    calls = 0;
+    await assert.rejects(loadFeed("https://blip.test/other", true), /does not let a browser read it/);
+    assert.equal(calls, 0); // a page known to refuse browsers is not fetched
+  } finally {
+    globalThis.fetch = realFetch;
+    if (was === undefined) delete process.env.NEXT_PUBLIC_NO_RELAY;
+    else process.env.NEXT_PUBLIC_NO_RELAY = was;
+  }
+  console.log("static wall: all checks passed");
 }

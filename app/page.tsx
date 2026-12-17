@@ -14,8 +14,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Health, loadHealth, offPin, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
-import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
-import { loadSeeds } from "@/lib/live";
+import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
+import { loadHistory, loadSeeds } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
 import { DragDropProvider } from "@dnd-kit/react";
@@ -251,16 +251,24 @@ export default function Home() {
     live.then((m) => setResults((r) => ({ ...r, ...Object.fromEntries(list.filter((s) => m[s.id] && r[s.id]?.loading && !r[s.id].feed).map((s) => [s.id, { feed: m[s.id], partial: true, loading: true }])) })));
     await Promise.all(
       list.map(async (s) => {
+        // The feed says what happened; the component summary (where a page publishes one) says which parts are affected now.
+        const health = loadHealth(s.url, s.health ? s.page : undefined);
+        let asked: ReturnType<typeof loadHistory> | undefined;
+        const theirs = () => (asked ??= live.then((m) => loadHistory(s.id, m[s.id])));
         try {
-          // The feed says what happened; the component summary (where a page publishes one) says which parts are affected now.
-          const [feed, health] = await Promise.all([loadFeed(s.url, s.relay, feedReader(s.via, s.page)), loadHealth(s.url, s.health ? s.page : undefined)]);
-          setResults((r) => ({ ...r, [s.id]: { feed, health, loading: false } }));
+          // A page the catalogue knows refuses browsers is read from the hosted reader when there is one; the relay is for the rest.
+          const feed = (s.relay && (await theirs())) || (await loadFeed(s.url, s.relay, feedReader(s.via, s.page)));
+          const got = await health;
+          setResults((r) => ({ ...r, [s.id]: { feed, health: got, loading: false } }));
         } catch (e) {
-          // This browser could not read the page. If the hosted reader just did, show its reading; otherwise say so.
+          // This browser could not read the page. If the hosted reader just did, show its 30 days, or failing that its
+          // reading of right now; otherwise say so.
           // ponytail: the reader may link an incident differently, so a service that drops to this mid-incident can
-          // notify twice. Key notifications by the reader's ids once the wall reads history from it too.
+          // notify twice. Key notifications by the reader's ids if that is ever reported.
+          const feed = await theirs();
           const seed = (await live)[s.id];
-          setResults((r) => ({ ...r, [s.id]: seed ? { feed: seed, partial: true, loading: false } : { error: e instanceof Error ? e.message : "Failed", loading: false } }));
+          const got = await health;
+          setResults((r) => ({ ...r, [s.id]: feed ? { feed, health: got, loading: false } : seed ? { feed: seed, partial: true, loading: false } : { error: e instanceof Error ? e.message : "Failed", loading: false } }));
         }
       }),
     );
