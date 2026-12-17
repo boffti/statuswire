@@ -3,7 +3,7 @@
 // in a browser and in a check against a saved sample.
 import { type Feed, type Item, parseFeed, plain, readFeed, type State } from "./parse.ts";
 
-export type Via = "feed" | "statuspage" | "betterstack" | "posthog" | "ohdear" | "google" | "slack" | "heroku";
+export type Via = "feed" | "statuspage" | "betterstack" | "posthog" | "ohdear" | "google" | "slack" | "heroku" | "m365" | "azure" | "azuredevops" | "salesforce" | "apple";
 // `page` is the vendor's public status page, for formats that give no link of their own.
 export type Adapter = { accept: string; read(body: string, page?: string): Item[] };
 
@@ -15,13 +15,17 @@ export type Adapter = { accept: string; read(body: string, page?: string): Item[
 // index file, which says start_at and end_at where Statuspage says scheduled_for.
 type Update = { status?: string; body?: string; display_at?: string; created_at?: string };
 type Entry = {
-  id?: string; name?: string; status?: string; shortlink?: string;
+  id?: string; name?: string; status?: string; shortlink?: string; impact?: string; components?: { name?: string }[];
   created_at?: string; updated_at?: string; started_at?: string; scheduled_for?: string; resolved_at?: string;
   start_at?: string; end_at?: string;
   incident_updates?: Update[];
 };
 const words = (s = "") => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()); // "in_progress" -> "In progress"
 const when = (...s: (string | undefined)[]) => new Date(s.find(Boolean) ?? 0);
+// A list of names, as the source gives it; absent when the source has no such list. Not a guess from the text.
+const names = <T,>(x: unknown, name: (t: T) => unknown): { parts?: string[] } =>
+  Array.isArray(x) ? { parts: (x as T[]).flatMap((t) => { const n = name(t); return typeof n === "string" ? [n] : []; }) } : {};
+const said = (s: unknown): { impact?: string } => (typeof s === "string" && s ? { impact: s } : {});
 
 export function statuspageItems(body: string, page = ""): Item[] {
   const j = JSON.parse(body) as { page?: { url?: string }; incidents?: Entry[]; scheduled_maintenances?: Entry[] };
@@ -34,6 +38,7 @@ export function statuspageItems(body: string, page = ""): Item[] {
     const state: State = done ? "ok" : kind;
     const text = (updates[0]?.body ?? "").replace(/\s+/g, " ").trim();
     return {
+      id: e.id ?? "",
       title: e.name ?? "",
       link: e.shortlink ?? (home && e.id ? `${home}/incidents/${e.id}` : home || page),
       date: when(e.updated_at, e.created_at),
@@ -45,7 +50,9 @@ export function statuspageItems(body: string, page = ""): Item[] {
       upcoming,
       start: when(kind === "maintenance" ? e.scheduled_for : e.started_at, e.start_at, e.created_at),
       ...(done && { end: when(e.resolved_at, e.end_at, e.updated_at) }),
-      steps: updates.map((u) => ({ at: when(u.display_at, u.created_at), phase: words(u.status) })).reverse(),
+      steps: updates.map((u) => ({ at: when(u.display_at, u.created_at), phase: words(u.status), text: String(u.body ?? "").replace(/\s+/g, " ").trim() })).reverse(),
+      ...said(e.impact),
+      ...names<{ name?: string }>(e.components, (c) => c?.name),
     };
   };
   const list = (x: unknown) => (Array.isArray(x) ? (x as Entry[]) : []);
@@ -64,6 +71,7 @@ export function betterstackItems(body: string): Item[] {
   const home = a.custom_domain ? `https://${a.custom_domain}` : a.subdomain ? `https://${a.subdomain}.betteruptime.com` : "";
   const str = (x: unknown) => (typeof x === "string" ? x : undefined);
   const updates = new Map(j.included.filter((x) => x.type === "status_update").map((x) => [x.id, x.attributes ?? {}]));
+  const resources = new Map(j.included.filter((x) => x.type === "status_page_resource").map((x) => [String(x.id), x.attributes?.public_name]));
   const now = Date.now();
   return j.included
     .filter((x) => x.type === "status_report")
@@ -82,6 +90,7 @@ export function betterstackItems(body: string): Item[] {
       const last = ups.at(-1);
       const phase = done ? (kind === "maintenance" ? "Completed" : "Resolved") : upcoming ? "Scheduled" : kind === "maintenance" ? "In progress" : words(str(at.aggregate_state));
       return {
+        id: r.id ?? "",
         title: str(at.title) ?? "",
         link: home && r.id ? `${home}/incident/${r.id}` : home,
         date: upcoming ? start : (last?.at ?? start),
@@ -93,7 +102,8 @@ export function betterstackItems(body: string): Item[] {
         upcoming,
         start,
         ...(done && { end: ends ?? last?.at ?? start }),
-        steps: ups.map((u) => ({ at: u.at, phase: "" })),
+        steps: ups.map((u) => ({ at: u.at, phase: "", text: u.text })),
+        ...names<{ status_page_resource_id?: unknown }>(at.affected_resources, (x) => resources.get(String(x?.status_page_resource_id))),
       };
     })
     .sort((x, y) => y.date.getTime() - x.date.getTime())
@@ -107,7 +117,7 @@ const arr = <T,>(x: unknown) => (Array.isArray(x) ? (x as T[]) : []);
 // PostHog's /api/status (an incident.io page): what is active and what happened recently, with every update.
 type Ph = {
   id?: string; name?: string; status?: string; published_at?: string;
-  affected_components?: { start_at?: string; end_at?: string }[];
+  affected_components?: { start_at?: string; end_at?: string; component_name?: string }[];
   updates?: { published_at?: string; status?: string; message_html?: string }[];
 };
 export function posthogItems(body: string, page = ""): Item[] {
@@ -126,6 +136,7 @@ export function posthogItems(body: string, page = ""): Item[] {
     const last = ups.at(-1);
     const upcoming = kind === "maintenance" && !done && start.getTime() > Date.now();
     return [{
+      id: e.id ?? "",
       title: e.name ?? "",
       link: page,
       date: upcoming ? start : (last?.at ?? when(e.published_at)),
@@ -137,7 +148,8 @@ export function posthogItems(body: string, page = ""): Item[] {
       upcoming,
       start,
       ...(done && { end: times("end_at").length ? new Date(Math.max(...times("end_at"))) : (last?.at ?? start) }),
-      steps: ups.map(({ at, phase }) => ({ at, phase })),
+      steps: ups.map(({ at, phase, text }) => ({ at, phase, text })),
+      ...names<{ component_name?: string }>(e.affected_components, (c) => c?.component_name),
     }];
   };
   return newest([
@@ -160,11 +172,11 @@ export function ohdearItems(body: string, page = ""): Item[] {
   const items = log.flatMap((u, i): Item[] => {
     if (u.severity === "resolved") return []; // it closes the entries before it
     const text = cut(plain(u.text ?? ""));
-    const base = { title: u.title ?? "", link: page, date: at(u), summary: text, update: text, start: at(u) };
+    const base = { id: String(u.time ?? ""), title: u.title ?? "", link: page, date: at(u), summary: text, update: text, start: at(u), ...said(u.severity) };
     if (u.severity === "scheduled") {
       const upcoming = at(u).getTime() > now;
       // The log gives a start and no end, so a window that has begun counts as finished.
-      return [{ ...base, phase: upcoming ? "Scheduled" : "Completed", state: "ok", kind: "maintenance", upcoming, ...(!upcoming && { end: at(u) }), steps: [{ at: at(u), phase: "Scheduled" }] }];
+      return [{ ...base, phase: upcoming ? "Scheduled" : "Completed", state: "ok", kind: "maintenance", upcoming, ...(!upcoming && { end: at(u) }), steps: [{ at: at(u), phase: "Scheduled", text }] }];
     }
     if (u.severity === "info") return [{ ...base, phase: "Notice", state: "ok", kind: "notice", upcoming: false, steps: [] }];
     const closed = log.slice(i + 1).find((x) => x.severity === "resolved");
@@ -175,7 +187,7 @@ export function ohdearItems(body: string, page = ""): Item[] {
       state: closed ? "ok" : "incident",
       kind: "incident",
       upcoming: false,
-      steps: [{ at: at(u), phase: words(u.severity || "warning") }, ...(closed ? [{ at: at(closed), phase: "Resolved" }] : [])],
+      steps: [{ at: at(u), phase: words(u.severity || "warning"), text }, ...(closed ? [{ at: at(closed), phase: "Resolved", text: cut(plain(String(closed.text ?? ""))) }] : [])],
     }];
   });
   // A monitor can be down with nothing posted about it. Say so, instead of showing green.
@@ -183,7 +195,8 @@ export function ohdearItems(body: string, page = ""): Item[] {
   if ((down.length || j.summarizedStatus !== "up") && !items.some((i) => i.state === "incident")) {
     const today = new Date(new Date(now).toISOString().slice(0, 10)); // the file says "down", not since when; the day keeps this steady between reads
     const text = down.length ? `Down: ${down.join(", ")}` : `The page reports "${j.summarizedStatus}"`;
-    items.push({ title: down.length ? `${down[0]} is down` : "Service trouble", link: page, date: today, summary: text, update: text, phase: "Down", state: "incident", kind: "incident", upcoming: false, start: today, steps: [] });
+    // No id of its own: named() gives it the page and the day, so each day's outage is its own row in history.
+    items.push({ id: "", title: down.length ? `${down[0]} is down` : "Service trouble", link: page, date: today, summary: text, update: text, phase: "Down", state: "incident", kind: "incident", upcoming: false, start: today, steps: [], ...(down.length && { parts: down }) });
   }
   return newest(items);
 }
@@ -191,7 +204,8 @@ export function ohdearItems(body: string, page = ""): Item[] {
 // Google's incident file, as used by Firebase, Google Cloud and Workspace: every recent incident, open
 // until it has an end.
 type Go = {
-  uri?: string; begin?: string; end?: string; created?: string; modified?: string; external_desc?: string; service_name?: string; status_impact?: string;
+  id?: string; uri?: string; begin?: string; end?: string; created?: string; modified?: string; external_desc?: string; service_name?: string; status_impact?: string;
+  severity?: string; affected_products?: { title?: string }[];
   updates?: { when?: string; text?: string; status?: string }[];
 };
 const GOOGLE: Record<string, string> = { AVAILABLE: "Resolved", SERVICE_INFORMATION: "Information", SERVICE_DISRUPTION: "Disruption", SERVICE_OUTAGE: "Outage" };
@@ -203,9 +217,14 @@ export function googleItems(body: string, page = ""): Item[] {
     const ups = arr<NonNullable<Go["updates"]>[number]>(e.updates).map((u) => ({ at: when(u.when), phase: say(u.status), text: (u.text ?? "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim() })).sort((a, b) => a.at.getTime() - b.at.getTime());
     const last = ups.at(-1);
     const done = !!e.end;
-    const desc = (e.external_desc ?? "").replace(/\s+/g, " ").trim();
+    const flat = (s: string) => s.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+    const desc = flat(e.external_desc ?? "");
+    // Workspace descriptions come in bold-headed sections ("**Title**", "**Summary:**", "**Description**"): the title is the first one's text.
+    const head = (e.external_desc ?? "").match(/^\s*\*\*\s*(?:title|summary|description)\s*:?\s*\*\*([^]*?)(?=\*\*[^*\n]{1,40}\*\*|$)/i);
+    const line = head ? flat(head[1]) : desc;
     return {
-      title: [e.service_name, desc.length > 140 ? `${desc.slice(0, 137)}...` : desc].filter(Boolean).join(": "),
+      id: e.id ?? e.uri ?? "",
+      title: [e.service_name, line.length > 140 ? `${line.slice(0, 137)}...` : line].filter(Boolean).join(": "),
       link: page && e.uri ? `${page.replace(/\/+$/, "")}/${e.uri}` : page,
       date: when(e.modified, e.created, e.begin),
       summary: cut(last?.text ?? desc),
@@ -216,13 +235,15 @@ export function googleItems(body: string, page = ""): Item[] {
       upcoming: false,
       start: when(e.begin, e.created),
       ...(done && { end: when(e.end) }),
-      steps: ups.map(({ at, phase }) => ({ at, phase })),
+      steps: ups.map(({ at, phase, text }) => ({ at, phase, text })),
+      ...said(e.severity), // low, medium or high, set once per incident; status_impact moves with each update
+      ...names<{ title?: string }>(e.affected_products, (p) => p?.title),
     };
   }));
 }
 
 // Slack's /api/v2.0.0/history: recent entries, the active ones included. A "notice" is an announcement, not an outage.
-type Sl = { title?: string; type?: string; status?: string; url?: string; date_created?: string; date_updated?: string; notes?: { body?: string; date_created?: string }[] };
+type Sl = { id?: number | string; title?: string; type?: string; status?: string; url?: string; date_created?: string; date_updated?: string; services?: string[]; notes?: { body?: string; date_created?: string }[] };
 export function slackItems(body: string, page = ""): Item[] {
   const raw = JSON.parse(body) as Sl[] | { active_incidents?: Sl[] };
   const j = Array.isArray(raw) ? raw : raw?.active_incidents; // /current wraps the same entries
@@ -233,6 +254,7 @@ export function slackItems(body: string, page = ""): Item[] {
     const done = e.status !== "active";
     const text = cut(notes.at(-1)?.text ?? "");
     return {
+      id: String(e.id ?? e.url ?? ""),
       title: e.title ?? "",
       link: e.url ?? page,
       date: when(e.date_updated, e.date_created),
@@ -244,14 +266,16 @@ export function slackItems(body: string, page = ""): Item[] {
       upcoming: false,
       start: when(e.date_created),
       ...(done && { end: when(e.date_updated, e.date_created) }),
-      steps: notes.map((n) => ({ at: n.at, phase: "" })),
+      steps: notes.map((n) => ({ at: n.at, phase: "", text: n.text })),
+      ...said(e.type), // Slack's own scale: an "outage" is worse than an "incident"
+      ...names<string>(e.services, (n) => n),
     };
   }));
 }
 
 // Heroku's /api/v4/incidents: recent incidents and maintenance, each with its updates.
 // The file gives a maintenance window no start time of its own, so one that is announced shows as under way.
-type He = { title?: string; state?: string; full_url?: string; created_at?: string; updated_at?: string; resolved_at?: string | null; updates?: { created_at?: string; contents?: string; update_type?: string }[] };
+type He = { id?: number | string; title?: string; state?: string; full_url?: string; created_at?: string; updated_at?: string; resolved_at?: string | null; systems?: { name?: string }[]; updates?: { created_at?: string; contents?: string; update_type?: string }[] };
 export function herokuItems(body: string, page = ""): Item[] {
   const raw = JSON.parse(body) as He[] | { incidents?: He[]; scheduled?: He[] };
   const j = Array.isArray(raw) ? raw : raw && Array.isArray(raw.incidents) ? [...raw.incidents, ...arr<He>(raw.scheduled)] : undefined; // /current-status wraps the same entries
@@ -263,6 +287,7 @@ export function herokuItems(body: string, page = ""): Item[] {
     const last = ups.at(-1);
     const closed = ups.findLast((u) => u.phase === "Resolved"); // updates can follow the fix
     return {
+      id: String(e.id ?? e.full_url ?? ""),
       title: e.title ?? "",
       link: e.full_url ?? page,
       date: last?.at ?? when(e.created_at), // updated_at moves months later when Heroku edits old entries
@@ -274,7 +299,177 @@ export function herokuItems(body: string, page = ""): Item[] {
       upcoming: false,
       start: when(e.created_at),
       ...(done && { end: when(e.resolved_at ?? undefined, closed?.at.toISOString(), e.updated_at) }),
-      steps: ups.map(({ at, phase }) => ({ at, phase })),
+      steps: ups.map(({ at, phase, text }) => ({ at, phase, text })),
+      ...names<{ name?: string }>(e.systems, (x) => x?.name),
+    };
+  }));
+}
+
+// Microsoft 365's public status (status.cloud.microsoft/api/posts/m365Consumer): one row per consumer
+// service, each "Operational" or carrying a post. The page's own code knows three words: "Operational",
+// "Service degradation" (shown as down) and "Service restored". Anything else is not read as fine.
+type Ms = { ServiceDisplayName?: string; ServiceWorkloadName?: string; Id?: string | null; AuthoredDateTime?: string; InternalDateTime?: string; Title?: string | null; Message?: string | null; Status?: string };
+const real = (s?: string) => (s && !s.startsWith("0001-") ? s : undefined); // "0001-01-01" means "no date"
+export function m365Items(body: string, page = ""): Item[] {
+  const j = JSON.parse(body) as Ms[];
+  if (!Array.isArray(j) || (j.length > 0 && !("ServiceWorkloadName" in j[0] && "Status" in j[0]))) throw new Error("Not a Microsoft 365 status file");
+  return newest(j.flatMap((s): Item[] => {
+    if (s.Status === "Operational" || s.Status === "Available") return [];
+    if (s.Status !== "Service degradation" && s.Status !== "Service restored") throw new Error(`Microsoft 365 says "${s.Status}" for ${s.ServiceDisplayName}`);
+    const done = s.Status === "Service restored";
+    const text = cut(plain(s.Message ?? ""));
+    // ponytail: LastUpdatedTime is the time of the read, so it is never used. Which date marks the restore is a
+    // guess until a restored post has been seen live.
+    const start = when(real(s.AuthoredDateTime), real(s.InternalDateTime));
+    const date = when(real(s.InternalDateTime), real(s.AuthoredDateTime));
+    return [{
+      id: s.Id || `${s.ServiceWorkloadName}#${start.toISOString()}`,
+      title: [s.ServiceDisplayName, s.Title?.trim()].filter(Boolean).join(": ") || "Microsoft 365",
+      link: page,
+      date,
+      summary: text,
+      update: text,
+      phase: done ? "Service restored" : "Service degradation",
+      state: done ? "ok" : "incident",
+      kind: "incident",
+      upcoming: false,
+      start,
+      ...(done && { end: date }),
+      steps: [],
+      ...(s.ServiceDisplayName && { parts: [s.ServiceDisplayName] }), // one row per service: the post is about that one
+    }];
+  }));
+}
+
+// Azure's feed lists only what its status page shows now, and that page "is only used for widespread
+// incidents". So an entry is an open incident unless its title says it is over.
+// ponytail: no live incident seen yet; check the wording the first time one appears.
+export function azureItems(body: string): Item[] {
+  return readFeed(body).items.map((i) => {
+    const done = /^\s*\[?(resolved|mitigated)\b/i.test(i.title);
+    return { ...i, kind: "incident", upcoming: false, state: done ? "ok" : "incident", phase: done ? "Mitigated" : i.phase || "Active", ...(done ? { end: i.end ?? i.date } : { end: undefined }) };
+  });
+}
+
+// Azure DevOps' health file: every service in every geography, "healthy" or not, with one message for all.
+// One entry per service that is not healthy, naming where. "advisory" with a maintenance message is
+// maintenance; other known words are an incident; a word not seen before is not read as fine.
+type Ado = { lastUpdated?: string; status?: { health?: string; message?: string }; services?: { id?: string; geographies?: { name?: string; health?: string }[] }[] };
+const ADO_WORDS = new Set(["healthy", "advisory", "degraded", "unhealthy"]);
+export function azureDevopsItems(body: string, page = ""): Item[] {
+  const j = JSON.parse(body) as Ado;
+  if (!j || !j.status || !Array.isArray(j.services)) throw new Error("Not an Azure DevOps health file");
+  const all = [j.status.health, ...j.services.flatMap((s) => arr<{ health?: string }>(s.geographies).map((g) => g.health))];
+  const odd = all.find((h) => !ADO_WORDS.has(h ?? ""));
+  if (odd !== undefined) throw new Error(`Azure DevOps says "${odd}"`);
+  const message = (j.status.message ?? "").trim();
+  const start = when(j.lastUpdated);
+  const item = (name: string, health: string, service?: string): Item => {
+    const kind = health === "advisory" && /maintenance/i.test(message) ? "maintenance" : "incident";
+    // ponytail: the file says when it last changed, not when each service did; that time keys the history.
+    return { id: `${name}#${start.toISOString()}`, title: name, link: page, date: start, summary: message, update: message, phase: words(health), state: kind, kind, upcoming: false, start, steps: [], impact: health, ...(service && { parts: [service] }) };
+  };
+  const rank = (h = "") => ["healthy", "advisory", "degraded", "unhealthy"].indexOf(h);
+  const items = j.services.flatMap((s) => {
+    const bad = arr<{ name?: string; health?: string }>(s.geographies).filter((g) => g.health !== "healthy");
+    if (!bad.length) return [];
+    const worst = bad.reduce((w, g) => (rank(g.health) > rank(w) ? g.health! : w), "advisory");
+    return [item(`${s.id ?? "Azure DevOps"} in ${bad.map((g) => g.name).join(", ")}`, worst, s.id)];
+  });
+  // The headline can be unhealthy with every service green. Say so, instead of showing green.
+  if (!items.length && j.status.health !== "healthy") items.push(item("Azure DevOps", j.status.health!));
+  return newest(items);
+}
+
+// Salesforce's /v1/incidents/active (api.status.salesforce.com): open incidents, each with the products
+// (`serviceKeys`) and instances it touches and its updates. No title: the product and the kind stand in.
+// The list is of active incidents, so an entry is open unless it says it is over.
+// ponytail: planned maintenance is a separate list (/v1/maintenances) and is not read yet.
+type Sf = {
+  id?: number | string; status?: string; type?: string; createdAt?: string; updatedAt?: string; additionalInformation?: string | null;
+  serviceKeys?: string[]; instanceKeys?: string[];
+  IncidentImpacts?: { startTime?: string; endTime?: string | null; severity?: string }[];
+  IncidentEvents?: { type?: string; message?: string; createdAt?: string }[];
+};
+export function salesforceItems(body: string, page = ""): Item[] {
+  const j = JSON.parse(body) as Sf[];
+  if (!Array.isArray(j) || (j.length > 0 && !("IncidentEvents" in j[0] && "serviceKeys" in j[0]))) throw new Error("Not a Salesforce incident list");
+  return newest(j.map((e): Item => {
+    const ups = arr<NonNullable<Sf["IncidentEvents"]>[number]>(e.IncidentEvents)
+      .map((u) => ({ at: when(u.createdAt), phase: words(String(u.type ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()), text: (u.message ?? "").replace(/\s+/g, " ").trim() }))
+      .sort((a, b) => a.at.getTime() - b.at.getTime());
+    const impacts = arr<NonNullable<Sf["IncidentImpacts"]>[number]>(e.IncidentImpacts);
+    const starts = impacts.flatMap((i) => (i.startTime ? [Date.parse(i.startTime)] : []));
+    const done = /^(resolved|closed)$/i.test(e.status ?? "");
+    const last = ups.at(-1);
+    const parts = arr<string>(e.serviceKeys).filter((s) => typeof s === "string");
+    return {
+      id: String(e.id ?? ""),
+      title: [parts.join(", "), words((e.type ?? "Incident").toLowerCase())].filter(Boolean).join(": "),
+      link: e.additionalInformation || page,
+      date: last?.at ?? when(e.updatedAt, e.createdAt),
+      summary: cut(last?.text ?? ""),
+      update: cut(last?.text ?? ""),
+      phase: done ? "Resolved" : words(e.status || "Active"),
+      state: done ? "ok" : "incident",
+      kind: "incident",
+      upcoming: false,
+      start: starts.length ? new Date(Math.min(...starts)) : when(e.createdAt),
+      ...(done && { end: when(e.updatedAt) }),
+      steps: ups.map(({ at, phase, text }) => ({ at, phase, text })),
+      ...said(impacts[0]?.severity),
+      ...(parts.length && { parts }),
+    };
+  }));
+}
+
+// Apple's system status files (consumer services, and the developer one wrapped in `jsonCallback(...)`): every
+// service, each with its recent events. One event is listed under each service it touches, so events are joined
+// by messageId. The words are the ones the page's own code knows: eventStatus "ongoing", "upcoming", "resolved",
+// "completed"; statusType "Outage", "Issue", "Performance", "Maintenance". A word not seen before is not read as fine.
+type Ap = { messageId?: string; statusType?: string; eventStatus?: string; message?: string; epochStartDate?: number | null; epochEndDate?: number | null; usersAffected?: string; affectedServices?: string[] };
+const APPLE_STATUS = new Set(["ongoing", "upcoming", "resolved", "completed"]);
+const APPLE_TYPE = new Set(["outage", "issue", "performance", "maintenance"]);
+export function appleItems(body: string, page = ""): Item[] {
+  const j = JSON.parse(body.trim().replace(/^jsonCallback\(/, "").replace(/\);?$/, "")) as { services?: { serviceName?: string; events?: Ap[] }[] };
+  if (!j || !Array.isArray(j.services)) throw new Error("Not an Apple system status file");
+  const byId = new Map<string, { e: Ap; names: string[] }>();
+  for (const s of j.services)
+    for (const e of arr<Ap>(s.events)) {
+      const status = String(e.eventStatus ?? "").toLowerCase(), type = String(e.statusType ?? "").toLowerCase();
+      if (!APPLE_STATUS.has(status)) throw new Error(`Apple says "${e.eventStatus}" for ${s.serviceName}`);
+      if (!APPLE_TYPE.has(type)) throw new Error(`Apple says "${e.statusType}" for ${s.serviceName}`);
+      const key = e.messageId || `${s.serviceName}#${e.epochStartDate}`;
+      const had = byId.get(key) ?? byId.set(key, { e, names: [] }).get(key)!;
+      if (s.serviceName) had.names.push(s.serviceName);
+    }
+  const now = Date.now();
+  return newest([...byId].map(([id, { e, names }]): Item => {
+    const status = String(e.eventStatus).toLowerCase();
+    const kind = String(e.statusType).toLowerCase() === "maintenance" ? "maintenance" : "incident";
+    const done = status === "resolved" || status === "completed";
+    const start = new Date(e.epochStartDate ?? 0);
+    const end = e.epochEndDate ? new Date(e.epochEndDate) : undefined;
+    const upcoming = status === "upcoming" || (kind === "maintenance" && !done && start.getTime() > now);
+    const parts = [...new Set([...arr<string>(e.affectedServices), ...names])].filter((n) => typeof n === "string");
+    const text = cut([e.message, e.usersAffected].filter(Boolean).join(" ").replace(/\s+/g, " ").trim());
+    const shown = parts.length > 3 ? `${parts.slice(0, 3).join(", ")} and ${parts.length - 3} more` : parts.join(", ");
+    return {
+      id,
+      title: [shown, words(String(e.statusType).toLowerCase())].filter(Boolean).join(": "),
+      link: page,
+      date: upcoming ? start : (done ? (end ?? start) : start),
+      summary: text,
+      update: text,
+      phase: done ? (kind === "maintenance" ? "Completed" : "Resolved") : upcoming ? "Scheduled" : kind === "maintenance" ? "In progress" : words(String(e.statusType).toLowerCase()),
+      state: done ? "ok" : kind,
+      kind,
+      upcoming,
+      start,
+      ...(done && { end: end ?? start }),
+      steps: [],
+      ...said(e.statusType),
+      ...(parts.length && { parts }),
     };
   }));
 }
@@ -289,6 +484,11 @@ export const ADAPTERS: Record<Via, Adapter> = {
   google: { accept: JSON_ONLY, read: googleItems },
   slack: { accept: JSON_ONLY, read: slackItems },
   heroku: { accept: JSON_ONLY, read: herokuItems },
+  m365: { accept: JSON_ONLY, read: m365Items },
+  azure: { accept: "application/rss+xml, application/xml, text/xml, */*;q=0.1", read: azureItems },
+  azuredevops: { accept: JSON_ONLY, read: azureDevopsItems },
+  salesforce: { accept: JSON_ONLY, read: salesforceItems },
+  apple: { accept: "application/json, text/javascript, */*;q=0.1", read: appleItems },
 };
 
 // For the dashboard, which reads in a browser and wants a Feed.

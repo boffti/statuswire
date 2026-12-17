@@ -18,6 +18,15 @@ const HAND: Source[] = [
   { id: "supabase", name: "Supabase", category: "Hosting", url: "https://status.supabase.com/history.rss", page: "https://status.supabase.com" },
   { id: "cloudflare", name: "Cloudflare", category: "Cloud", url: "https://www.cloudflarestatus.com/history.rss", page: "https://www.cloudflarestatus.com" },
   { id: "aws", name: "AWS", category: "Cloud", url: "https://status.aws.amazon.com/rss/all.rss", page: "https://health.aws.amazon.com/health/status" },
+  // Microsoft: three public sources, each its own format. Microsoft 365 and Azure do not let a browser read them.
+  { id: "m365", name: "Microsoft 365", category: "Productivity", domain: "microsoft.com", url: "https://status.cloud.microsoft/api/posts/m365Consumer", page: "https://status.cloud.microsoft", via: "m365", relay: true },
+  { id: "azure", name: "Azure", category: "Cloud", domain: "azure.microsoft.com", url: "https://azure.status.microsoft/en-us/status/feed/", page: "https://azure.status.microsoft/en-us/status/", via: "azure", relay: true },
+  { id: "azuredevops", name: "Azure DevOps", category: "Dev tools", domain: "dev.azure.com", url: "https://status.dev.azure.com/_apis/status/health?api-version=7.1-preview.1", page: "https://status.dev.azure.com", via: "azuredevops" },
+  // Suites, each one vendor whose events name the products they touch (`parts`).
+  { id: "googleworkspace", name: "Google Workspace", category: "Productivity", domain: "workspace.google.com", url: "https://www.google.com/appsstatus/dashboard/incidents.json", page: "https://www.google.com/appsstatus/dashboard", via: "google" },
+  { id: "salesforce", name: "Salesforce", category: "Marketing", domain: "salesforce.com", url: "https://api.status.salesforce.com/v1/incidents/active", page: "https://status.salesforce.com", via: "salesforce" },
+  { id: "apple", name: "Apple services", category: "Productivity", domain: "apple.com", url: "https://www.apple.com/support/systemstatus/data/system_status_en_US.js", page: "https://www.apple.com/support/systemstatus/", via: "apple", relay: true },
+  { id: "appledeveloper", name: "Apple Developer", category: "Dev tools", domain: "developer.apple.com", url: "https://www.apple.com/support/systemstatus/data/developer/system_status_en_US.js", page: "https://developer.apple.com/system-status/", via: "apple", relay: true },
   { id: "gcp", name: "Google Cloud", category: "Cloud", url: "https://status.cloud.google.com/en/feed.atom", page: "https://status.cloud.google.com" },
   { id: "openai", name: "OpenAI", category: "AI", url: "https://status.openai.com/history.rss", page: "https://status.openai.com", relay: true },
   { id: "anthropic", name: "Claude", category: "AI", url: "https://status.claude.com/history.rss", page: "https://status.claude.com" },

@@ -238,7 +238,9 @@ export async function relayFetch(raw: string, { hop = nodeHop(), beforeHop, time
       // here and must still sniff as a feed below. The route always re-labels what it returns, with nosniff and a sandbox.
       const type = res.type.split(";")[0].trim().toLowerCase();
       const anyText = type === "text/plain" || type === "application/octet-stream" || type === "binary/octet-stream";
-      const jsonType = type.includes("json") || anyText;
+      // Apple serves its status data as JavaScript: JSON, or JSON wrapped in one callback. Only the JSON comes back.
+      const jsType = type === "text/javascript" || type === "application/javascript";
+      const jsonType = type.includes("json") || anyText || jsType;
       const xmlType = type === "" || type.includes("xml") || type === "text/html" || anyText;
       if (!jsonType && !xmlType) {
         res.cancel();
@@ -251,6 +253,8 @@ export async function relayFetch(raw: string, { hop = nodeHop(), beforeHop, time
       }
       const body = new TextDecoder().decode(decode(await readCapped(res, maxBytes), list, maxBytes));
       if (jsonType && /^\s*[{[]/.test(body) && isJson(body)) return { body, json: true };
+      const wrapped = jsType ? body.trim().match(/^[A-Za-z_$][\w$]*\(([^]*)\);?$/)?.[1] : undefined;
+      if (wrapped !== undefined && /^\s*[{[]/.test(wrapped) && isJson(wrapped)) return { body: wrapped, json: true };
       if (xmlType && FEED_ROOT.test(body.slice(0, 2000))) return { body, json: false };
       throw new RelayError(422, "Not a feed or a status data file");
     }
