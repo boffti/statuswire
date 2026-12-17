@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types lib/reread.check.ts
 import assert from "node:assert/strict";
-import { entryKey, toReread } from "./reread.ts";
+import { entryKey, keptReads, toReread } from "./reread.ts";
 import { seeds } from "./live.ts";
 
 const ok = { state: "ok", last: { title: "Old", link: "", kind: "incident", phase: "Resolved", at: "2026-12-01T00:00:00Z" } };
@@ -28,3 +28,26 @@ assert.deepEqual(toReread(["x"], seeds(snap(down) as never, now), kept), []); //
 assert.deepEqual(toReread(["x"], seeds(snap(later) as never, now), kept), ["x"]); // the open incident moved on
 assert.deepEqual(toReread(["x"], seeds({ ...snap(down), at: "2026-12-16T10:00:00Z" } as never, now), kept), ["x"]); // stale snapshot: no seed
 console.log("reread: all checks passed");
+
+// The landing page: the wall and "Open right now" share one read per service per entry; a failed read is made again.
+{
+  let calls = 0;
+  const read = (ok: boolean) => () => (calls++, Promise.resolve({ error: !ok }));
+  const get = keptReads<{ error: boolean }>((r) => r.error);
+  const a = get("x", down, read(true));
+  const b = get("x", structuredClone(down), read(true)); // the next minute's snapshot, same entry; or a second section
+  assert.equal(calls, 1);
+  assert.equal(b.p, a.p);
+  assert.deepEqual([a.fresh, b.fresh], [true, false]);
+  await a.p;
+  get("x", down, read(true));
+  assert.equal(calls, 1); // still kept once settled
+  get("x", later, read(false));
+  assert.equal(calls, 2); // entry changed
+  await new Promise((r) => setTimeout(r));
+  get("x", later, read(true));
+  assert.equal(calls, 3); // last read failed, so read again
+  get("y", ok, read(true));
+  assert.equal(calls, 4); // another service is its own read
+}
+console.log("kept reads: all checks passed");

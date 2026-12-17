@@ -9,3 +9,19 @@ export const entryKey = (entry: unknown) => JSON.stringify(entry ?? null);
 export function toReread(ids: string[], vendors: Record<string, unknown>, read: Record<string, string>): string[] {
   return ids.filter((id) => read[id] !== entryKey(vendors[id]));
 }
+
+// One read per service per entry, shared by every caller: `read` runs only when the service was never read, its entry
+// changed, or its last read failed. Callers asking about the same entry get the same read, even while it is in flight.
+// `fresh` says whether this call started the read.
+export function keptReads<T>(failed: (r: T) => boolean) {
+  const kept = new Map<string, { key: string; p: Promise<T> }>();
+  return (id: string, entry: unknown, read: () => Promise<T>): { p: Promise<T>; fresh: boolean } => {
+    const had = kept.get(id);
+    if (had && !toReread([id], { [id]: entry }, { [id]: had.key }).length) return { p: had.p, fresh: false };
+    const mine = { key: entryKey(entry), p: read() };
+    kept.set(id, mine);
+    const drop = () => void (kept.get(id) === mine && kept.delete(id));
+    mine.p.then((r) => failed(r) && drop(), drop);
+    return { p: mine.p, fresh: true };
+  };
+}
