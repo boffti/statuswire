@@ -4,11 +4,13 @@
 // is open right now. One component, so asking about a service, or clicking its logo, puts it on the wall above.
 // Vendor text is only ever rendered as text: it comes from other people's status pages.
 import { SearchIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Result, Signal } from "@/components/wall";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { DEFAULT_IDS, type Source } from "@/lib/feeds";
+import { loadHealth } from "@/lib/health";
+import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { loadOne, snapshot, type Now, type Snapshot } from "~/lib/feed";
 import { Catalogue } from "~/components/catalogue";
@@ -79,12 +81,26 @@ export function Live() {
 
   const byId = useMemo(() => new Map(data?.sources.map((s) => [s.id, s])), [data]);
 
-  // Each service on the wall reads its own 30 days, again whenever the snapshot moves on.
+  // Each service on the wall reads its own 30 days once, and again only when its entry in the snapshot changes: every
+  // read of the feed is billed. The others still refresh their component summary, which comes from the vendor.
+  const read = useRef<Record<string, string>>({});
   useEffect(() => {
     if (!data) return;
+    const again = new Set(toReread(ids, data.now.vendors, read.current));
     for (const id of ids) {
       const s = byId.get(id);
-      if (s) loadOne(s, data.now.vendors[id]).then((r) => setResults((prev) => ({ ...prev, [id]: r })));
+      if (!s) continue;
+      if (!again.has(id)) {
+        if (s.url) loadHealth(s.url, s.health ? s.page : undefined).then((health) => setResults((prev) => (prev[id]?.feed ? { ...prev, [id]: { ...prev[id], health } } : prev)));
+        continue;
+      }
+      const key = entryKey(data.now.vendors[id]);
+      read.current[id] = key;
+      loadOne(s, data.now.vendors[id]).then((r) => {
+        // A read that failed is tried again next time rather than counted as done.
+        if (r.error && read.current[id] === key) delete read.current[id];
+        setResults((prev) => ({ ...prev, [id]: r }));
+      });
     }
   }, [ids, data, byId]);
 
