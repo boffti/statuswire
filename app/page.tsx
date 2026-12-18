@@ -25,6 +25,8 @@ import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots
 import { Kbd } from "@/components/ui/kbd";
 import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall } from "@/lib/wall-link";
+import { PhoneWall, usePhone } from "@/components/phone-wall";
+import { phoneSummary } from "@/lib/phone";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -151,6 +153,7 @@ export default function Home() {
   const [selected, setSelected] = useState<Source | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
+  const phone = usePhone(); // below 640px the wall is one screen (components/phone-wall.tsx)
   const [theme, setThemeState] = useState("system");
   useEffect(() => setThemeState(localStorage.getItem(THEME_KEY) ?? "system"), []);
   // Where the last press landed, so the new theme can spread out from it.
@@ -558,20 +561,20 @@ export default function Home() {
   return (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Phones scroll normally.
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2 max-sm:flex-nowrap max-sm:gap-x-2 max-sm:pr-3 max-sm:pl-4">
         {/* On a wall the status line leads; the name only matters while setting it up. */}
         {!fullscreen && (
           <>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 max-sm:hidden">
               <Signal state="ok" className="size-2.5" />
               <span className="text-[17px] font-medium tracking-tight">statuswire</span>
             </div>
             <div className="hidden h-5 w-px bg-border md:block" />
           </>
         )}
-        <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full">
+        <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full max-sm:order-none max-sm:w-auto max-sm:flex-1">
           {ready && (unread && summaryState === "ok" ? <span className="size-2 shrink-0 rounded-full bg-muted-foreground/50" /> : <Signal state={summaryState} live />)}
-          <h1 className="truncate text-[15px] font-medium">{summary}</h1>
+          <h1 className="truncate text-[15px] font-medium">{phone && ready ? phoneSummary({ total: sources.length, down: down.size, maint: new Set(open.filter((o) => o.item.state === "maintenance" && !down.has(o.source.id)).map((o) => o.source.id)).size, unread }) : summary}</h1>
         </div>
         <div className="ml-auto flex items-center gap-1">
           {clock && <span className="hidden pr-3 font-mono text-sm tabular-nums md:inline">{utcTime(clock)}</span>}
@@ -629,6 +632,9 @@ export default function Home() {
         </p>
       )}
 
+      {phone && sources.length > 0 ? (
+        <PhoneWall sources={sources} results={results} hot={hot} tick={tick} onOpen={setSelected} />
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
           <main className="flex min-h-0 flex-1 flex-col">
@@ -830,6 +836,7 @@ export default function Home() {
           </div>
         </aside>
       </div>
+      )}
 
       <DetailDialog
         source={selected}
