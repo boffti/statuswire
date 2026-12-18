@@ -68,7 +68,7 @@ A shared timeline lays every vendor's incidents on one track, so you can see whe
 
 **No account, no tracking**
 
-Your vendor list lives in your browser. There is nothing to sign up for and no server that knows what you watch. The hosted copies count page views, with no cookies; a copy you build yourself counts nothing.
+Your vendor list lives in your browser. There is nothing to sign up for and no server that knows what you watch. "Get view link" copies a link that shows your wall to someone else, read-only. The list of services is in the link itself, after the `#`, which browsers never send to a server. The hosted copies count page views, with no cookies; a copy you build yourself counts nothing.
 
 </td>
 <td valign="top">
@@ -148,7 +148,8 @@ The catalogue is built by a script, so adding a vendor is one line.
    node scripts/build-catalog.mjs
    ```
 
-3. Open a pull request with both files. The hosted reader in [statuswire-feeds](https://github.com/boffti/statuswire-feeds) keeps its own copy of `lib/catalog.json`, so copy the new file there in a pull request of its own.
+3. Give each new vendor the next free number in [`lib/numbers.json`](lib/numbers.json). View links hold these numbers, so a number is never changed or given to another vendor, and a removed vendor keeps its line. `pnpm check` fails if a catalogue vendor has no number.
+4. Open a pull request with the three files. The hosted reader in [statuswire-feeds](https://github.com/boffti/statuswire-feeds) keeps its own copy of `lib/catalog.json`, so copy the new `lib/catalog.json` and `lib/numbers.json` there in a pull request of its own. Its copy of `lib/numbers.json` is the one that counts, and `pnpm check` here compares the two when that repo sits next to this one.
 
 To check a few rows without rewriting anything, name them: `node scripts/build-catalog.mjs "Name" "Other name"`.
 
