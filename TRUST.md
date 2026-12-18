@@ -54,6 +54,8 @@ Everything is in your browser's `localStorage`, on your device. The code sets no
 
 None of these expire. They go away when you clear the site's data.
 
+**View links.** "Get view link" in the menu copies the wall's address with `#w=` and a short code after it. The code holds the permanent numbers ([`lib/numbers.json`](lib/numbers.json)) of the catalogue services on your wall and nothing else: no pasted feeds, order, hidden parts or settings. Browsers do not send the part of an address after `#` to any server, and the dashboard's code does not send it anywhere. Opening a view link shows that wall read-only, and does not read or change `statuswire:v1`.
+
 On a copy built with `NEXT_PUBLIC_GOATCOUNTER_URL`, GoatCounter's script can also set `skipgc`, but only if you open a page whose address ends in `#toggle-goatcounter`. It stops GoatCounter counting your visits in that browser, and opening that address again removes it.
 
 Browser notifications are drawn by your browser from what is already on the page. Nothing is sent to a push service.

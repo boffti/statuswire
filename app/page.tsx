@@ -23,6 +23,8 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
 import { Kbd } from "@/components/ui/kbd";
+import NUMBERS from "@/lib/numbers.json";
+import { decodeWall, encodeWall } from "@/lib/wall-link";
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -36,6 +38,29 @@ const REFRESH_MS = 2 * 60 * 1000;
 // `pins`: per service, the parts this person depends on. The wall ignores the rest of that service.
 // `order`: the person's own arrangement of the wall, as service ids. Absent until they move something.
 type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]>; order?: string[] };
+
+const ownWall = (): Saved => {
+  try {
+    return JSON.parse(localStorage.getItem(STORE_KEY) ?? "") as Saved;
+  } catch {
+    return { ids: DEFAULT_IDS, custom: [] };
+  }
+};
+
+// A view link: `#w=<code>` holds a set of catalogue services by their permanent numbers (lib/numbers.json,
+// lib/wall-link.ts). The part after # stays in the browser: it is not sent with the page request.
+const NUMBER = NUMBERS as Record<string, number>;
+const BY_NUMBER = new Map(POPULAR.map((p) => [NUMBER[p.id], p.id]));
+type View = { ids: string[]; unknown: number } | { error: string };
+function readLink(hash: string): View | null {
+  const code = /^#w=(.*)$/.exec(hash)?.[1];
+  if (code === undefined) return null;
+  const d = decodeWall(code);
+  if (d.unknownVersion !== undefined) return { error: "This link was made by a newer version of statuswire" };
+  if (d.error) return { error: "This link is damaged or incomplete" };
+  const ids = d.numbers.flatMap((n) => BY_NUMBER.get(n) ?? []);
+  return { ids, unknown: d.numbers.length - ids.length };
+}
 // `partial`: the feed holds only what the hosted reader publishes (what is open, what is planned, the last incident), not the history.
 
 // ---------- fit N tiles into the available box without scrolling ----------
@@ -220,17 +245,44 @@ export default function Home() {
   // The browser may refuse (a hidden tab, an iframe; iPhone Safari has no full screen at all), and then nothing happens.
   const toggleFull = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => {});
 
-  // The list lives in this browser only.
+  // The list lives in this browser only. A view link shows its own wall instead, and never reads or writes this one.
+  const [view, setView] = useState<View | null>(null);
   useEffect(() => {
-    try {
-      setSaved(JSON.parse(localStorage.getItem(STORE_KEY) ?? "") as Saved);
-    } catch {
-      setSaved({ ids: DEFAULT_IDS, custom: [] });
-    }
+    const load = () => {
+      const v = readLink(location.hash);
+      setView(v);
+      setSaved(v ? { ids: "ids" in v ? v.ids : [], custom: [] } : ownWall());
+    };
+    load();
+    window.addEventListener("hashchange", load);
+    return () => window.removeEventListener("hashchange", load);
   }, []);
   useEffect(() => {
-    if (saved) localStorage.setItem(STORE_KEY, JSON.stringify(saved));
-  }, [saved]);
+    if (saved && !view) localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+  }, [saved, view]);
+  const viewing = !!view && "ids" in view;
+  const leaveView = () => {
+    history.pushState(null, "", location.pathname + location.search);
+    setView(null);
+    setSaved(ownWall());
+  };
+  // The link for the wall as it is: its catalogue services only.
+  const copyLink = async () => {
+    if (!saved) return;
+    const ids = sources.filter((s) => !saved.custom.includes(s)).map((s) => NUMBER[s.id]);
+    const link = `${location.origin}${location.pathname}#w=${encodeWall(ids)}`;
+    const left = saved.custom.length;
+    try {
+      await navigator.clipboard.writeText(link);
+      toastManager.add({
+        title: `View link copied, with ${ids.length} ${ids.length === 1 ? "service" : "services"}`,
+        description: left ? `Your ${left} pasted ${left === 1 ? "feed is" : "feeds are"} not in the link.` : "Anyone who opens it sees these services, read-only.",
+        type: "success",
+      });
+    } catch {
+      toastManager.add({ title: "The link could not be copied", description: link, type: "error" });
+    }
+  };
 
   // Wall clock, for people glancing at a dedicated screen.
   useEffect(() => {
@@ -435,7 +487,8 @@ export default function Home() {
   // Not yet arranged: those first, then the newest incident. Arranged: the same services get the tiles, but they are
   // shown in the person's order. A second sort here could undo a drop and leave the page and React disagreeing about
   // where each tile is, because the drag library has already moved it.
-  const ordered = keep >= calm.length ? calm : saved?.order ? fullFirst(calm, keep, quiet) : calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a));
+  // A view link: open incidents first (the cards above), then by name, which is the catalogue's order.
+  const ordered = keep >= calm.length ? calm : saved?.order || viewing ? fullFirst(calm, keep, quiet) : calm.toSorted((a, b) => quiet(a) - quiet(b) || lastAt(b) - lastAt(a));
   const tiles = ordered.slice(0, keep);
   const chips = ordered.slice(keep);
   const grid = useFitGrid(tiles.length);
@@ -489,6 +542,19 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkedAt]);
 
+  if (view && "error" in view)
+    return (
+      <div className="grid min-h-dvh place-items-center p-8 text-center">
+        <div>
+          <p className="font-medium">{view.error}</p>
+          <p className="mt-1 text-sm text-muted-foreground">Ask for a new link, or open your own wall</p>
+          <Button variant="outline" size="sm" className="mt-4" onClick={leaveView}>
+            Open your wall
+          </Button>
+        </div>
+      </div>
+    );
+
   return (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Phones scroll normally.
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
@@ -517,13 +583,19 @@ export default function Home() {
               <EllipsisIcon className="size-4" strokeWidth={1.5} />
             </MenuTrigger>
             <MenuPopup align="end" className="min-w-56">
-              <MenuCheckboxItem variant="switch" checked={notify} onCheckedChange={toggleNotify}>
-                Notify me about incidents
-              </MenuCheckboxItem>
-              <MenuCheckboxItem variant="switch" checked={railOpen} onCheckedChange={toggleRail} className="max-lg:hidden">
-                Side panel
-              </MenuCheckboxItem>
-              <MenuSeparator />
+              {!viewing && (
+                <>
+                  <MenuItem onClick={copyLink} disabled={!saved}>Get view link</MenuItem>
+                  <MenuSeparator />
+                  <MenuCheckboxItem variant="switch" checked={notify} onCheckedChange={toggleNotify}>
+                    Notify me about incidents
+                  </MenuCheckboxItem>
+                  <MenuCheckboxItem variant="switch" checked={railOpen} onCheckedChange={toggleRail} className="max-lg:hidden">
+                    Side panel
+                  </MenuCheckboxItem>
+                  <MenuSeparator />
+                </>
+              )}
               <MenuGroup>
                 <MenuGroupLabel>Theme</MenuGroupLabel>
                 <MenuRadioGroup value={theme} onValueChange={setTheme}>
@@ -542,9 +614,20 @@ export default function Home() {
             </MenuPopup>
           </Menu>
           {/* A wall display doesn't need editing controls; leave full screen to add services. */}
-          {saved && !fullscreen && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
+          {viewing && !fullscreen && (
+            <Button variant="outline" size="sm" onClick={leaveView}>
+              Your wall
+            </Button>
+          )}
+          {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
         </div>
       </header>
+      {viewing && !fullscreen && (
+        <p className="border-b px-5 py-1.5 text-xs text-muted-foreground">
+          A shared wall, view only. Your own wall is unchanged.
+          {"unknown" in view && view.unknown > 0 && ` ${view.unknown} ${view.unknown === 1 ? "service in this link is" : "services in this link are"} not known to this version.`}
+        </p>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
@@ -552,8 +635,8 @@ export default function Home() {
             {saved && sources.length === 0 ? (
               <div className="grid h-full min-h-80 place-items-center p-8 text-center">
                 <div>
-                  <p className="font-medium">No services yet</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Add popular status pages, or paste any RSS or Atom feed</p>
+                  <p className="font-medium">{viewing ? "No services this version knows" : "No services yet"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{viewing ? "This link holds none of the services in this copy's catalogue" : "Add popular status pages, or paste any RSS or Atom feed"}</p>
                 </div>
               </div>
             ) : (
@@ -582,7 +665,7 @@ export default function Home() {
                     style={{ "--cols": grid.cols, "--rows": grid.rows } as React.CSSProperties}
                   >
                     {tiles.map((s, i) => (
-                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen} onOpen={() => setSelected(s)} />
+                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen && !viewing} onOpen={() => setSelected(s)} />
                     ))}
                   </div>
                   </DragDropProvider>
@@ -752,13 +835,13 @@ export default function Home() {
         source={selected}
         result={selected ? raw[selected.id] : undefined}
         pins={(selected && saved?.pins?.[selected.id]) || []}
-        onPins={(next) => selected && setSaved((x) => x && { ...x, pins: { ...x.pins, [selected.id]: next } })}
+        onPins={viewing ? undefined : (next) => selected && setSaved((x) => x && { ...x, pins: { ...x.pins, [selected.id]: next } })}
         now={now}
         onClose={() => setSelected(null)}
-        onRemove={remove}
+        onRemove={viewing ? undefined : remove}
         // For keyboards and phones, and for chips, which cannot be dragged: step a service one place along the wall.
         // Steps among the tiles and chips as shown. A service with an open incident sits in its own card above, out of the order.
-        onMove={fullscreen || !selected || !ordered.includes(selected) ? undefined : (by) => {
+        onMove={fullscreen || viewing || !selected || !ordered.includes(selected) ? undefined : (by) => {
           const to = ordered[ordered.indexOf(selected) + by];
           if (to) place(selected.id, to.id);
         }}
@@ -907,10 +990,10 @@ function DetailDialog({
   source: Source | null;
   result?: Result;
   pins: string[];
-  onPins: (next: string[]) => void;
+  onPins?: (next: string[]) => void;
   now: number;
   onClose: () => void;
-  onRemove: (s: Source) => void;
+  onRemove?: (s: Source) => void;
   onMove?: (by: -1 | 1) => void;
   place: [at: number, of: number];
 }) {
@@ -986,7 +1069,7 @@ function DetailDialog({
 
               <TabsList variant="underline" className="mt-3 -mb-px">
                 <TabsTab value="now">Now{active.length + maintNow.length + upcoming.length > 0 && <Count n={active.length + maintNow.length + upcoming.length} />}</TabsTab>
-                {health && <TabsTab value="parts">Parts you use{pins.length > 0 && <Count n={pins.length} />}</TabsTab>}
+                {health && onPins && <TabsTab value="parts">Parts you use{pins.length > 0 && <Count n={pins.length} />}</TabsTab>}
                 <TabsTab value="history">History{past.length > 0 && <Count n={past.length} />}</TabsTab>
               </TabsList>
             </div>
@@ -1031,7 +1114,7 @@ function DetailDialog({
               {!feed && <p className="text-sm text-muted-foreground">{result?.error ?? "Loading"}</p>}
             </TabsPanel>
 
-            {health && (
+            {health && onPins && (
               <TabsPanel value="parts" className={panel}>
                 <PartPicker health={health} pins={pins} hidden={hidden} onChange={onPins} />
               </TabsPanel>
@@ -1042,9 +1125,11 @@ function DetailDialog({
             </TabsPanel>
 
             <DialogFooter className="px-5 py-3">
-              <Button variant="ghost" size="sm" className="sm:mr-auto" onClick={() => onRemove(source)}>
-                <XIcon className="size-3.5" strokeWidth={1.5} /> Remove from wall
-              </Button>
+              {onRemove && (
+                <Button variant="ghost" size="sm" className="sm:mr-auto" onClick={() => onRemove(source)}>
+                  <XIcon className="size-3.5" strokeWidth={1.5} /> Remove from wall
+                </Button>
+              )}
               {onMove && place[1] > 1 && (
                 <>
                   <Button variant="ghost" size="sm" disabled={place[0] <= 0} onClick={() => onMove(-1)}>
