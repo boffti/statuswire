@@ -810,9 +810,8 @@ export function Quiet({ since, tick }: { since?: number; tick: number }) {
 }
 
 
-// Vendor mark from a public favicon service, on a light chip so dark marks stay visible. Falls back to the initial,
-// which is also all a pasted custom feed ever gets (see logoUrl).
-// ponytail: fetched from DuckDuckGo's icon endpoint at view time; bundle the icons into /public if that ever becomes a problem
+// Vendor mark from the feed service, on a light chip so dark marks stay visible (an all-white mark was redrawn dark
+// when it was collected). Falls back to the initial, which is also all a pasted custom feed ever gets (see logoUrl).
 export function Logo({ source, small }: { source: Source; small?: boolean }) {
   const [bad, setBad] = useState(false);
   const src = logoUrl(source);

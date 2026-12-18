@@ -462,23 +462,23 @@ import { freshness } from "./live.ts";
   console.log("static wall: all checks passed");
 }
 
-// Logos: a catalogue vendor gets its catalogue domain's icon. A pasted custom feed gets none, so its address, which can
-// be internal, never reaches the icon service. Nor does a saved entry's own domain or page, which the browser holds.
+// Logos: a catalogue vendor's comes from the feed service, by catalogue id, and only when one is set. A pasted custom
+// feed gets none, so its address, which can be internal, is never sent. Nor does a saved entry's own domain or page.
 import { POPULAR } from "./feeds.ts";
 import { logoUrl } from "./logo.ts";
 {
   const github = POPULAR.find((s) => s.id === "github")!;
-  assert.equal(logoUrl(github), "https://icons.duckduckgo.com/ip3/www.githubstatus.com.ico");
-  const withDomain = POPULAR.find((s) => s.domain)!;
-  assert.equal(logoUrl(withDomain), `https://icons.duckduckgo.com/ip3/${withDomain.domain}.ico`);
-  assert.equal(logoUrl({ ...github, domain: "evil.example", page: "https://evil.example" }), logoUrl(github));
+  const feeds = "https://feeds.example";
+  assert.equal(logoUrl(github, feeds), "https://feeds.example/v1/logo/github");
+  assert.equal(logoUrl(github, ""), ""); // no feed service, no logo: the wall shows letters and contacts nobody
+  assert.equal(logoUrl({ ...github, domain: "evil.example", page: "https://evil.example" }, feeds), logoUrl(github, feeds));
   for (const url of ["https://status.internal.corp/feed.rss", "http://10.0.0.5/history.atom", "https://status.example.com/history.rss"]) {
     const u = new URL(url);
     const custom = { id: `custom:${u.href}`, name: "Mine", url: u.href, page: u.origin, category: "Custom" };
-    assert.equal(logoUrl(custom), "", url);
-    assert.equal(logoUrl({ ...custom, domain: u.hostname }), "", url);
+    assert.equal(logoUrl(custom, feeds), "", url);
+    assert.equal(logoUrl({ ...custom, domain: u.hostname }, feeds), "", url);
   }
-  assert.ok(POPULAR.every((s) => logoUrl(s).startsWith("https://icons.duckduckgo.com/ip3/")));
+  assert.ok(POPULAR.every((s) => logoUrl(s, feeds) === `${feeds}/v1/logo/${s.id}`));
   console.log("logos: all checks passed");
 }
 
