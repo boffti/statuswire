@@ -24,4 +24,4 @@ To leave wall mode, press `W` or `Esc`, or move the pointer to the top right cor
 
 **Copy embed code** in the ⋯ menu copies an `<iframe>` that shows your wall's catalogue services, read-only and in wall mode, inside another page such as an internal dashboard. It points at `/embed#w=<code>`, which holds the same code as a view link. The embedded wall never reads or changes the wall saved in that browser. `/embed` is the only address of the wall that another site may frame; every other address tells the browser to refuse.
 
-The embed uses the wall's desktop layout when its frame is at least 1024 pixels wide. A narrower frame gets the phone layout, which scrolls.
+The embed uses the wall's desktop layout when its frame is at least 1024 pixels wide. A frame narrower than 640 pixels gets the phone layout, which fits the frame. A frame in between gets a stacked layout that does not scroll, so services below the frame's height are cut off.

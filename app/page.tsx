@@ -613,7 +613,7 @@ export default function Home() {
     );
 
   return (
-    // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Phones scroll normally.
+    // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Below 640px the phone layout fits one screen itself.
     // In wall mode it is locked at every size, and scaled: its height is divided by the scale so it still fills the screen once scaled.
     <div
       className={cn("flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden", wall && "min-h-0 overflow-hidden")}
