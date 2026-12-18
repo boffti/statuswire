@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
+import { desktopFits, incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
 import { Kbd } from "@/components/ui/kbd";
 import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall } from "@/lib/wall-link";
@@ -309,16 +309,25 @@ export default function Home() {
     history.replaceState(null, "", location.pathname + (wall ? "" : "?wall") + location.hash);
     setWall(!wall);
   };
-  // Scale for wall mode (see WALL_BASE). Never below 1: a small window keeps the normal sizes.
-  const [zoom, setZoom] = useState(1);
+  // The screen's size in wall mode, for the scale (see WALL_BASE) and for whether the desktop layout fits at all.
+  const [screen, setScreen] = useState(() => (typeof window === "undefined" ? { w: 0, h: 0 } : { w: innerWidth, h: innerHeight }));
   useEffect(() => {
-    // The phone layout is already one screen, sized for the phone: no scaling there.
-    if (!wall || phone) return setZoom(1);
-    const fit = () => setZoom(Math.max(1, Math.min(innerWidth / WALL_BASE.w, innerHeight / WALL_BASE.h)));
+    if (!wall) return;
+    const fit = () => setScreen({ w: innerWidth, h: innerHeight });
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [wall, phone]);
+  }, [wall]);
+  // Wall mode hides the menu. On a touch screen its way out cannot wait in a corner for a pointer, where it would take
+  // taps meant for a tile, so touching the wall with two fingers at once shows it for a few seconds instead.
+  const [reveal, setReveal] = useState(false);
+  useEffect(() => {
+    if (!wall || embed) return;
+    let t: ReturnType<typeof setTimeout>;
+    const on = (e: TouchEvent) => e.touches.length === 2 && (setReveal(true), clearTimeout(t), (t = setTimeout(() => setReveal(false), 4000)));
+    window.addEventListener("touchstart", on, { passive: true });
+    return () => (window.removeEventListener("touchstart", on), clearTimeout(t));
+  }, [wall, embed]);
   // A wall screen should not go dark. The browser drops the lock whenever the tab is hidden, so it is asked for again
   // each time the tab is shown. Where there is no Wake Lock API, or it says no (an iframe without permission), nothing happens.
   useEffect(() => {
@@ -547,6 +556,11 @@ export default function Home() {
   const tiles = ordered.slice(0, keep);
   const chips = ordered.slice(keep);
   const grid = useFitGrid(tiles.length);
+  // Scale for wall mode. Never below 1: a small window keeps the normal sizes. Where even then the desktop layout would
+  // cut services off, wall mode and embeds use the phone layout, which fits any size, unscaled.
+  const scale = Math.max(1, Math.min(screen.w / WALL_BASE.w, screen.h / WALL_BASE.h));
+  const compact = phone || (wall && !desktopFits(screen.w / scale, screen.h / scale, calm.length, hot.length));
+  const zoom = wall && !compact ? scale : 1;
 
   const ready = saved && checkedAt;
   const unread = sources.filter((s) => results[s.id]?.error).length;
@@ -620,8 +634,14 @@ export default function Home() {
       style={wall ? { zoom, height: `calc(100dvh / ${zoom})` } : undefined}
     >
       {wall && !embed && (
-        // Wall mode hides the menu, so the way out sits in the corner, unseen until a pointer or the keyboard reaches it.
-        <Button variant="outline" size="sm" onClick={toggleWall} className="fixed top-3 right-3 z-30 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100">
+        // Wall mode hides the menu, so the way out sits in the corner, unseen until a pointer or the keyboard reaches it,
+        // or, on a touch screen, two fingers show it. Until then it lets taps through to the tile beneath.
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={toggleWall}
+          className={cn("fixed top-3 right-3 z-30 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100", reveal ? "opacity-100" : "pointer-coarse:not-focus-visible:pointer-events-none")}
+        >
           Leave wall mode <Kbd className="h-4 min-w-4 text-[10px]">W</Kbd>
         </Button>
       )}
@@ -702,8 +722,8 @@ export default function Home() {
         </p>
       )}
 
-      {phone && sources.length > 0 ? (
-        <PhoneWall sources={sources} results={results} hot={hot} tick={tick} onOpen={setSelected} />
+      {compact && sources.length > 0 ? (
+        <PhoneWall sources={sources} results={results} hot={hot} tick={tick} onOpen={setSelected} fit={wall} />
       ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">

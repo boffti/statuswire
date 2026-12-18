@@ -6,11 +6,13 @@ Turn on **Wall mode** in the ⋯ menu, or press `W`. The wall then shows its til
 
 Wall mode lays the wall out as if the screen were 1280 by 720 and then scales it up to fill the real screen, so every word grows with the screen. On a 1920 by 1080 screen everything is drawn 1.5 times its usual size, and on 3840 by 2160, 3 times. A screen smaller than 1280 by 720 keeps the usual sizes.
 
+Where even the usual sizes would cut services off (a screen under 1024 pixels wide, one too short for every service, or one too small for its incident cards), wall mode uses the phone layout instead, with as many columns as the width allows. Each service gets a tile while they fit, then an icon with its name, then the icon alone. When even icons do not fit, the last cell says "+N" and opens the full list, and incident cards that do not fit become one "+N incidents" row that opens the same list.
+
 Adding `?wall` to the address opens the wall straight into wall mode, for example `https://app.statuswire.foo/?wall`. It works with a view link too: `https://app.statuswire.foo/?wall#w=<code>`. The menu switch adds or removes `?wall` in the address, so a reload keeps the mode. Nothing else is saved.
 
 While wall mode is on, the wall asks the browser to keep the screen awake, with the Screen Wake Lock API. The wall asks again each time the tab is shown. A browser without the API, or one that says no, gets no lock and no message; turn off the TV's own sleep timer as well.
 
-To leave wall mode, press `W` or `Esc`, or move the pointer to the top right corner and select **Leave wall mode**. The wall goes back to the layout it had before.
+To leave wall mode, press `W` or `Esc`, or move the pointer to the top right corner and select **Leave wall mode**. On a touch screen the hidden button lets taps through to the service under it; touch the wall with two fingers at once to show it for 4 seconds, then tap it. The wall goes back to the layout it had before.
 
 ## Three ways to get it onto the TV
 
@@ -24,4 +26,4 @@ To leave wall mode, press `W` or `Esc`, or move the pointer to the top right cor
 
 **Copy embed code** in the ⋯ menu copies an `<iframe>` that shows your wall's catalogue services, read-only and in wall mode, inside another page such as an internal dashboard. It points at `/embed#w=<code>`, which holds the same code as a view link. The embedded wall never reads or changes the wall saved in that browser. `/embed` is the only address of the wall that another site may frame; every other address tells the browser to refuse.
 
-The embed uses the wall's desktop layout when its frame is at least 1024 pixels wide. A frame narrower than 640 pixels gets the phone layout, which fits the frame. A frame in between gets a stacked layout that does not scroll, so services below the frame's height are cut off.
+The embed lays itself out like wall mode, so it fits any frame from 320 by 240 up without scrolling: the desktop layout where it fits, the phone layout everywhere else.

@@ -29,6 +29,17 @@ export function tilesThatFit(n: number, w: number, h: number): number {
   return 0;
 }
 
+// Whether wall mode's desktop layout holds n quiet services and k incident cards in a w×h screen (after scaling) with
+// nothing cut off: every quiet service at least a chip, every card at least this big. Incident cards take the top 42%
+// when there are quiet services too. When it does not hold, wall mode and embeds use the phone layout, which always fits.
+// ponytail: CARD_MIN is read off the cards by eye, not measured; a card a little smaller may still have fitted.
+export const CARD_MIN = { w: 260, h: 200 };
+export function desktopFits(w: number, h: number, n: number, k: number): boolean {
+  if (w < 1024) return false; // below this the desktop layout stacks and scrolls
+  if (k && (w / k < CARD_MIN.w || (n ? h * 0.42 : h) < CARD_MIN.h)) return false;
+  return Math.ceil(n / Math.max(1, Math.floor(w / CHIP.w))) * CHIP.h <= Math.floor(k ? h * 0.58 : h);
+}
+
 // Which incidents opened or closed between two readings. Keys are "<source id>|<incident>".
 // An incident only counts as resolved if its feed was read this time: a failed read is not good news.
 export function incidentChanges<T>(prev: Map<string, T>, cur: Map<string, T>, readable: Set<string>) {
