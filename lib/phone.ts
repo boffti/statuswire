@@ -9,13 +9,15 @@
 // Past that, the last cell says "+N" and opens the full list.
 export type Level = "tile" | "icon" | "chip";
 
-// Fewest and most columns, the smallest cell, and the shape each step looks best at (width / height).
-export const LEVELS: { level: Level; cols: [number, number]; w: number; h: number; aspect: number }[] = [
-  { level: "tile", cols: [2, 4], w: 88, h: 64, aspect: 1.4 },
-  { level: "icon", cols: [4, 6], w: 60, h: 68, aspect: 0.9 },
-  { level: "chip", cols: [5, 12], w: 44, h: 44, aspect: 1 },
+// Fewest and most columns, the smallest cell, and the shape each step looks best at (width / height). On a screen wider
+// than a phone (wall mode or an embed in a mid-sized frame) the most columns grows to one per `span` pixels.
+export const LEVELS: { level: Level; cols: [number, number]; span: number; w: number; h: number; aspect: number }[] = [
+  { level: "tile", cols: [2, 4], span: 150, w: 88, h: 64, aspect: 1.4 },
+  { level: "icon", cols: [4, 6], span: 100, w: 60, h: 68, aspect: 0.9 },
+  { level: "chip", cols: [5, 12], span: 64, w: 44, h: 44, aspect: 1 },
 ];
 const CHIP = LEVELS[2];
+const most = (l: (typeof LEVELS)[number], w: number) => Math.max(l.cols[1], Math.floor(w / l.span));
 
 // Cells sit edge to edge in a cols × rows grid; dividers are drawn inside the cells. A last row that is not full keeps
 // its cells the same width and leaves the rest as plain background.
@@ -24,7 +26,7 @@ export type PhoneGrid = { level: Level; cols: number; rows: number; cellW: numbe
 export function phoneGrid(w: number, h: number, n: number): PhoneGrid {
   for (const l of LEVELS) {
     let best: { cols: number; rows: number; score: number } | undefined;
-    for (let cols = Math.min(l.cols[0], Math.max(1, n)); cols <= l.cols[1]; cols++) {
+    for (let cols = Math.min(l.cols[0], Math.max(1, n)); cols <= most(l, w); cols++) {
       const cw = w / cols;
       if (cw < l.w) break;
       const rows = Math.max(1, Math.ceil(n / cols));
@@ -41,11 +43,23 @@ export function phoneGrid(w: number, h: number, n: number): PhoneGrid {
   return { level: "chip", cols, rows, cellW: w / cols, cellH: h / rows, shown, more: n - shown };
 }
 
-const chipCols = (w: number) => Math.min(CHIP.cols[1], Math.max(1, Math.floor(w / CHIP.w)));
+const chipCols = (w: number) => Math.min(most(CHIP, w), Math.max(1, Math.floor(w / CHIP.w)));
 
 // How tall the grid must be to hold n cells at the smallest step. With several incidents the cards push the grid down;
 // it keeps at least this much (up to half a screen) and the page scrolls instead of hiding services behind "+N".
 export const chipHeight = (w: number, n: number) => Math.ceil(n / chipCols(w)) * CHIP.h;
+
+// In wall mode and embeds nothing may scroll, so the incident cards share the height h with the grid of n quiet
+// services: the grid keeps room for them all as chips (up to half of h), and the cards that do not fit in the rest
+// collapse into one "+N incidents" row that opens the full list. Returns how many of k cards are shown.
+// ponytail: a fixed upper bound for a card (two-line title, divider), not a measurement, so a card with a one-line
+// title can leave a little room unused. Measure the cards if that room is ever missed.
+export const ROW_H = 120;
+export const MORE_H = 44;
+export function hotRows(h: number, w: number, n: number, k: number): number {
+  const room = h - (n ? Math.min(chipHeight(w, n), Math.floor(h / 2)) : 0);
+  return k * ROW_H <= room ? k : Math.max(0, Math.floor((room - MORE_H) / ROW_H));
+}
 
 // The header's one line on a phone. Like the desktop line, it never says all quiet while a feed could not be read.
 export function phoneSummary({ total, down, maint, unread }: { total: number; down: number; maint: number; unread: number }): string {

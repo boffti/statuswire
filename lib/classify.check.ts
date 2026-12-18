@@ -81,6 +81,15 @@ assert.equal(tilesThatFit(6, 0, 0), 6); // not measured yet
 const t = tilesThatFit(40, 1100, 760);
 assert.ok(t > 0 && t < 40, "a long list keeps some tiles and turns the rest into chips");
 assert.ok(Math.floor(1100 / 260) * Math.floor((760 - Math.ceil((40 - t) / 6) * 36) / 170) >= t, "the kept tiles still fit above the chips");
+// Wall mode keeps the desktop layout only where nothing is cut off; elsewhere the phone layout takes over.
+import { desktopFits } from "./wall.ts";
+assert.equal(desktopFits(1280, 720, 24, 0), true); // the base size, and every screen it scales up to
+assert.equal(desktopFits(1280, 720, 60, 1), true);
+assert.equal(desktopFits(900, 600, 9, 0), false); // narrower than the desktop layout: it would stack and scroll
+assert.equal(desktopFits(1280, 400, 60, 1), false); // too short for an incident card above the chips
+assert.equal(desktopFits(1024, 768, 60, 0), true);
+assert.equal(desktopFits(1024, 300, 60, 0), false); // too short for every chip
+assert.equal(desktopFits(1280, 720, 0, 6), false); // six cards side by side are too narrow
 console.log("wall: all checks passed");
 
 import { incidentChanges } from "./wall.ts";
