@@ -7,7 +7,7 @@ import { Analytics } from "./analytics.ts";
 
 delete process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN;
 delete process.env.NEXT_PUBLIC_GOATCOUNTER_URL;
-const html = (props: { cfToken?: string; goatcounterUrl?: string } = {}) => renderToStaticMarkup(h(Analytics, props));
+const html = (props: { cfToken?: string; goatcounterUrl?: string; skipPath?: string } = {}) => renderToStaticMarkup(h(Analytics, props));
 const CF = "static.cloudflareinsights.com/beacon.min.js";
 const GC = "gc.zgo.at/count.js";
 
@@ -41,5 +41,25 @@ assert.ok(both.includes(CF) && both.includes(GC), both);
 for (const goatcounterUrl of ["http://example.goatcounter.com/count", "javascript:alert(1)", "//example.goatcounter.com/count", "example.goatcounter.com/count", "https://user:pw@example.goatcounter.com/count", "not a url"])
   assert.equal(html({ goatcounterUrl }), "", goatcounterUrl);
 for (const cfToken of ['abc"}', "abc 123", "<x>"]) assert.equal(html({ cfToken }), "", cfToken);
+
+// With skipPath: one inline script that adds the same tags, unless the page's path matches. Run it against a fake page.
+const skip = (pathname: string, props: { cfToken?: string; goatcounterUrl?: string }) => {
+  const out = html({ ...props, skipPath: "/embed(/|\\.html)?$" });
+  const m = out.match(/^<script>([\s\S]*)<\/script>$/);
+  assert.ok(m, out);
+  const added: Record<string, string>[] = [];
+  const document = { createElement: () => { const a: Record<string, string> = {}; return { setAttribute: (k: string, v: string) => (a[k] = v), a }; }, body: { appendChild: (s: { a: Record<string, string> }) => added.push(s.a) } };
+  new Function("location", "document", m[1])({ pathname }, document);
+  return added;
+};
+for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
+const onWall = skip("/", { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" });
+assert.deepEqual(onWall[0], { type: "module", src: `https://${CF}`, "data-cf-beacon": '{"token":"abc123"}' });
+assert.equal(onWall[1].src, `https://${GC}`);
+assert.equal(onWall.length, 2);
+assert.deepEqual(skip("/embedded", { cfToken: "abc123" }).length, 1);
+// Nothing in a value can close the script tag.
+assert.ok(!html({ goatcounterUrl: "https://example.goatcounter.com/</script><x>", skipPath: "/embed$" }).slice(8, -9).includes("<"));
+assert.equal(html({ skipPath: "/embed$" }), "");
 
 console.log("analytics: all checks passed");

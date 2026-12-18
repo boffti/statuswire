@@ -63,6 +63,11 @@ function readLink(hash: string): View | null {
   const ids = d.numbers.flatMap((n) => BY_NUMBER.get(n) ?? []);
   return { ids, unknown: d.numbers.length - ids.length };
 }
+// The embeddable wall (app/embed) is this same page at /embed. It only ever shows a view link, in wall mode.
+const isEmbed = () => /\/embed\/?$/.test(location.pathname);
+// Wall mode lays the page out as if the screen were this size, then scales it up to fill the real one, so every
+// label grows with the screen: 1.5 times on 1920x1080, 3 times on 3840x2160.
+const WALL_BASE = { w: 1280, h: 720 };
 // `partial`: the feed holds only what the hosted reader publishes (what is open, what is planned, the last incident), not the history.
 
 // ---------- fit N tiles into the available box without scrolling ----------
@@ -209,7 +214,7 @@ export default function Home() {
   const [since, setSince] = useState<number | null>(null);
   useEffect(() => {
     const look = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || isEmbed()) return;
       const last = Number(localStorage.getItem(SEEN_KEY));
       if (last && Date.now() - last > AWAY_MS) setSince(last);
       localStorage.setItem(SEEN_KEY, String(Date.now()));
@@ -250,9 +255,18 @@ export default function Home() {
 
   // The list lives in this browser only. A view link shows its own wall instead, and never reads or writes this one.
   const [view, setView] = useState<View | null>(null);
+  // Wall mode: tiles only, for a screen on a wall. `?wall` in the address opens straight into it, and the menu's
+  // switch adds or removes that flag, so there is nothing to save: a reload keeps whichever the address says.
+  const [wall, setWall] = useState(false);
+  const [embed, setEmbed] = useState(false);
   useEffect(() => {
     const load = () => {
-      const v = readLink(location.hash);
+      const e = isEmbed();
+      const read = readLink(location.hash);
+      // An embed shows a view link and nothing else: never this browser's own wall, so it never touches STORE_KEY.
+      const v: View | null = e && !(read && "ids" in read) ? (read ?? { error: "This embed has no wall in its link" }) : read;
+      setEmbed(e);
+      setWall(e || new URLSearchParams(location.search).has("wall"));
       setView(v);
       setSaved(v ? { ids: "ids" in v ? v.ids : [], custom: [] } : ownWall());
     };
@@ -269,16 +283,20 @@ export default function Home() {
     setView(null);
     setSaved(ownWall());
   };
-  // The link for the wall as it is: its catalogue services only.
-  const copyLink = async () => {
+  // The link for the wall as it is: its catalogue services only. Or the same wall as an <iframe> for another site,
+  // pointing at /embed, the one address that may be framed (public/_headers).
+  const copyLink = async (asEmbed?: boolean) => {
     if (!saved) return;
     const ids = sources.filter((s) => !saved.custom.includes(s)).map((s) => NUMBER[s.id]);
-    const link = `${location.origin}${location.pathname}#w=${encodeWall(ids)}`;
+    const code = encodeWall(ids);
+    const link = asEmbed
+      ? `<iframe src="${location.origin}${location.pathname.replace(/[^/]*$/, "")}embed#w=${code}" title="statuswire" style="width:100%;aspect-ratio:16/9;border:0" allow="screen-wake-lock" loading="lazy"></iframe>`
+      : `${location.origin}${location.pathname}#w=${code}`;
     const left = saved.custom.length;
     try {
       await navigator.clipboard.writeText(link);
       toastManager.add({
-        title: `View link copied, with ${ids.length} ${ids.length === 1 ? "service" : "services"}`,
+        title: `${asEmbed ? "Embed code" : "View link"} copied, with ${ids.length} ${ids.length === 1 ? "service" : "services"}`,
         description: left ? `Your ${left} pasted ${left === 1 ? "feed is" : "feeds are"} not in the link.` : "Anyone who opens it sees these services, read-only.",
         type: "success",
       });
@@ -286,6 +304,38 @@ export default function Home() {
       toastManager.add({ title: "The link could not be copied", description: link, type: "error" });
     }
   };
+
+  const toggleWall = () => {
+    history.replaceState(null, "", location.pathname + (wall ? "" : "?wall") + location.hash);
+    setWall(!wall);
+  };
+  // Scale for wall mode (see WALL_BASE). Never below 1: a small window keeps the normal sizes.
+  const [zoom, setZoom] = useState(1);
+  useEffect(() => {
+    // The phone layout is already one screen, sized for the phone: no scaling there.
+    if (!wall || phone) return setZoom(1);
+    const fit = () => setZoom(Math.max(1, Math.min(innerWidth / WALL_BASE.w, innerHeight / WALL_BASE.h)));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [wall, phone]);
+  // A wall screen should not go dark. The browser drops the lock whenever the tab is hidden, so it is asked for again
+  // each time the tab is shown. Where there is no Wake Lock API, or it says no (an iframe without permission), nothing happens.
+  useEffect(() => {
+    if (!wall || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | undefined;
+    let done = false;
+    const ask = () =>
+      document.visibilityState === "visible" &&
+      navigator.wakeLock.request("screen").then((l) => (done ? void l.release() : (lock = l)), () => {});
+    ask();
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", ask);
+      void lock?.release().catch(() => {});
+    };
+  }, [wall]);
 
   // Wall clock, for people glancing at a dedicated screen.
   useEffect(() => {
@@ -404,7 +454,7 @@ export default function Home() {
   const loading = sources.some((s) => results[s.id]?.loading !== false);
   const now = checkedAt?.getTime() ?? 0;
 
-  // F and R do what the menu does. Not while typing, with a modifier held, or with a dialog or menu open.
+  // F, R and W do what the menu does; Escape also leaves wall mode. Not while typing, with a modifier held, or with a dialog or menu open.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
@@ -413,10 +463,12 @@ export default function Home() {
       const k = e.key.toLowerCase();
       if (k === "f") toggleFull();
       else if (k === "r") refresh(sources);
+      else if (!embed && (k === "w" || (k === "escape" && wall))) toggleWall();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [refresh, sources]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toggleWall reads `wall`, which is listed
+  }, [refresh, sources, wall, embed]);
 
   const all = useMemo(
     () => sources.flatMap((source) => (results[source.id]?.feed?.items ?? []).map((item) => ({ source, item }))),
@@ -550,17 +602,30 @@ export default function Home() {
       <div className="grid min-h-dvh place-items-center p-8 text-center">
         <div>
           <p className="font-medium">{view.error}</p>
-          <p className="mt-1 text-sm text-muted-foreground">Ask for a new link, or open your own wall</p>
-          <Button variant="outline" size="sm" className="mt-4" onClick={leaveView}>
-            Open your wall
-          </Button>
+          <p className="mt-1 text-sm text-muted-foreground">{embed ? "Ask whoever shared it for new embed code" : "Ask for a new link, or open your own wall"}</p>
+          {!embed && (
+            <Button variant="outline" size="sm" className="mt-4" onClick={leaveView}>
+              Open your wall
+            </Button>
+          )}
         </div>
       </div>
     );
 
   return (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Phones scroll normally.
-    <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
+    // In wall mode it is locked at every size, and scaled: its height is divided by the scale so it still fills the screen once scaled.
+    <div
+      className={cn("flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden", wall && "min-h-0 overflow-hidden")}
+      style={wall ? { zoom, height: `calc(100dvh / ${zoom})` } : undefined}
+    >
+      {wall && !embed && (
+        // Wall mode hides the menu, so the way out sits in the corner, unseen until a pointer or the keyboard reaches it.
+        <Button variant="outline" size="sm" onClick={toggleWall} className="fixed top-3 right-3 z-30 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100">
+          Leave wall mode <Kbd className="h-4 min-w-4 text-[10px]">W</Kbd>
+        </Button>
+      )}
+      {!wall && (
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2 max-sm:flex-nowrap max-sm:gap-x-2 max-sm:pr-3 max-sm:pl-4">
         {/* On a wall the status line leads; the name only matters while setting it up. */}
         {!fullscreen && (
@@ -588,7 +653,8 @@ export default function Home() {
             <MenuPopup align="end" className="min-w-56">
               {!viewing && (
                 <>
-                  <MenuItem onClick={copyLink} disabled={!saved}>Get view link</MenuItem>
+                  <MenuItem onClick={() => copyLink()} disabled={!saved}>Get view link</MenuItem>
+                  <MenuItem onClick={() => copyLink(true)} disabled={!saved}>Copy embed code</MenuItem>
                   <MenuSeparator />
                   <MenuCheckboxItem variant="switch" checked={notify} onCheckedChange={toggleNotify}>
                     Notify me about incidents
@@ -608,6 +674,9 @@ export default function Home() {
                 </MenuRadioGroup>
               </MenuGroup>
               <MenuSeparator />
+              <MenuCheckboxItem variant="switch" checked={wall} onCheckedChange={toggleWall}>
+                Wall mode
+              </MenuCheckboxItem>
               <MenuItem className="max-lg:hidden" onClick={toggleFull}>
                 {fullscreen ? "Exit full screen" : "Full screen"} <MenuShortcut>F</MenuShortcut>
               </MenuItem>
@@ -625,7 +694,8 @@ export default function Home() {
           {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
         </div>
       </header>
-      {viewing && !fullscreen && (
+      )}
+      {viewing && !fullscreen && !wall && (
         <p className="border-b px-5 py-1.5 text-xs text-muted-foreground">
           A shared wall, view only. Your own wall is unchanged.
           {"unknown" in view && view.unknown > 0 && ` ${view.unknown} ${view.unknown === 1 ? "service in this link is" : "services in this link are"} not known to this version.`}
@@ -671,7 +741,7 @@ export default function Home() {
                     style={{ "--cols": grid.cols, "--rows": grid.rows } as React.CSSProperties}
                   >
                     {tiles.map((s, i) => (
-                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen && !viewing} onOpen={() => setSelected(s)} />
+                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen && !viewing && !wall} onOpen={() => setSelected(s)} />
                     ))}
                   </div>
                   </DragDropProvider>
@@ -687,7 +757,7 @@ export default function Home() {
               </>
             )}
           </main>
-          {ready && sources.length > 0 && (
+          {ready && sources.length > 0 && !wall && (
             <section className="shrink-0 border-t lg:h-[84px]">
               <AllLane sources={sources} results={results} now={tick} onOpen={setSelected} />
             </section>
@@ -700,11 +770,11 @@ export default function Home() {
           aria-label={railOpen ? "Hide side panel" : "Show side panel"}
           aria-expanded={railOpen}
           onClick={toggleRail}
-          className="h-auto! w-3.5 shrink-0 self-stretch rounded-none border-0 border-l p-0 text-muted-foreground/60 hover:text-foreground max-lg:hidden"
+          className={cn("h-auto! w-3.5 shrink-0 self-stretch rounded-none border-0 border-l p-0 text-muted-foreground/60 hover:text-foreground max-lg:hidden", wall && "hidden")}
         >
           {railOpen ? <ChevronRightIcon className="size-3" strokeWidth={1.5} /> : <ChevronLeftIcon className="size-3" strokeWidth={1.5} />}
         </Button>
-        <aside className={cn("flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l", !railOpen && "lg:hidden")}>
+        <aside className={cn("flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l", !railOpen && "lg:hidden", wall && "hidden")}>
           <div
             ref={rail.ref}
             onScroll={rail.onScroll}
@@ -842,13 +912,13 @@ export default function Home() {
         source={selected}
         result={selected ? raw[selected.id] : undefined}
         pins={(selected && saved?.pins?.[selected.id]) || []}
-        onPins={viewing ? undefined : (next) => selected && setSaved((x) => x && { ...x, pins: { ...x.pins, [selected.id]: next } })}
+        onPins={viewing || wall ? undefined : (next) => selected && setSaved((x) => x && { ...x, pins: { ...x.pins, [selected.id]: next } })}
         now={now}
         onClose={() => setSelected(null)}
-        onRemove={viewing ? undefined : remove}
+        onRemove={viewing || wall ? undefined : remove}
         // For keyboards and phones, and for chips, which cannot be dragged: step a service one place along the wall.
         // Steps among the tiles and chips as shown. A service with an open incident sits in its own card above, out of the order.
-        onMove={fullscreen || viewing || !selected || !ordered.includes(selected) ? undefined : (by) => {
+        onMove={fullscreen || viewing || wall || !selected || !ordered.includes(selected) ? undefined : (by) => {
           const to = ordered[ordered.indexOf(selected) + by];
           if (to) place(selected.id, to.id);
         }}
@@ -1147,6 +1217,12 @@ function DetailDialog({
                   </Button>
                 </>
               )}
+              {/* A badge for a README, drawn by the feed service, which has catalogue services only. */}
+              {LIVE && POPULAR.some((p) => p.id === source.id) && (
+                <Button variant="ghost" size="sm" onClick={() => copyBadge(source)}>
+                  Copy badge
+                </Button>
+              )}
               <Button variant="outline" size="sm" render={<a href={source.page || source.url} target="_blank" rel="noreferrer" />}>
                 Status page <ArrowUpRightIcon className="size-3.5" strokeWidth={1.5} />
               </Button>
@@ -1156,6 +1232,17 @@ function DetailDialog({
       </DialogPopup>
     </Dialog>
   );
+}
+
+// Markdown for a README: the feed service's badge for this service, linking to its status page.
+async function copyBadge(source: Source) {
+  const md = `[![${source.name} status](${LIVE}/v1/badge/${source.id}.svg)](${source.page || source.url})`;
+  try {
+    await navigator.clipboard.writeText(md);
+    toastManager.add({ title: "Badge copied as Markdown", description: "It shows this service’s state from the feed service, and updates about once a minute.", type: "success" });
+  } catch {
+    toastManager.add({ title: "The badge could not be copied", description: md, type: "error" });
+  }
 }
 
 const Count = ({ n }: { n: number }) => <span className="ml-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">{n}</span>;

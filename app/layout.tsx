@@ -9,9 +9,18 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 const geistHeading = Geist({ subsets: ["latin"], variable: "--font-heading" });
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
+const title = "statuswire";
+const description = "Every status page you depend on, in one place. Free, open source, no account.";
+// The address the wall is served from, for the preview that chat apps show for a shared link. WALL_URL at build time
+// for a self-hosted copy. One picture for every link: the wall in a view link sits after #, which never reaches a server.
+const site = process.env.WALL_URL ?? "https://app.statuswire.foo";
+
 export const metadata: Metadata = {
-  title: "statuswire",
-  description: "Every status page you depend on, in one place. Free, open source, no account.",
+  metadataBase: new URL(site),
+  title,
+  description,
+  openGraph: { title, description, type: "website", url: "/", siteName: title, images: [{ url: "/og.png", width: 1200, height: 630, alt: "statuswire: Is it us, or them?" }] },
+  twitter: { card: "summary_large_image", title, description, images: ["/og.png"] },
 };
 
 // Pick light or dark before first paint: the person's own choice if they made one (statuswire:theme), else the system setting.
@@ -28,7 +37,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ToastProvider>{children}</ToastProvider>
-        <Analytics />
+        {/* No page views from /embed: an embedded wall sits on someone else's site, and must not count their visitors. */}
+        <Analytics skipPath={"/embed(/|\\.html)?$"} />
       </body>
     </html>
   );
