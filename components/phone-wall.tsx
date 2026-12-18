@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { Sheet, SheetHeader, SheetPanel, SheetPopup, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
-import { chipHeight, phoneGrid, quietOrder, type Level } from "@/lib/phone";
+import { chipHeight, hotRows, MORE_H, phoneGrid, quietOrder, type Level } from "@/lib/phone";
 import { justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
 import { COOL, dur, DAY_MS, HOT, Hint, type Result, Signal, STAGES, stageOf } from "@/components/wall";
 import { cn } from "@/lib/utils";
@@ -253,8 +253,10 @@ function IncidentRow({ source, result, tick, onOpen }: { source: Source; result?
 // ponytail: the side panel (what is planned, since you last looked, recently resolved) and the all-services week lane
 // are not on the phone screen; the detail view still has each service's history. Add a sheet for them if they are missed.
 // ponytail: the quiet grid is ordered by name, not by the person's own arrangement, which is a desktop thing.
-export function PhoneWall({ sources, results, hot, tick, onOpen }: { sources: Source[]; results: Record<string, Result>; hot: Source[]; tick: number; onOpen: (s: Source) => void }) {
+// `fit`: wall mode or an embed, where nothing may scroll, at any size the desktop layout does not fit (app/page.tsx).
+export function PhoneWall({ sources, results, hot, tick, onOpen, fit }: { sources: Source[]; results: Record<string, Result>; hot: Source[]; tick: number; onOpen: (s: Source) => void; fit?: boolean }) {
   const [ref, area] = useSize();
+  const [outer, page] = useSize();
   const [all, setAll] = useState(false);
   const hotIds = new Set(hot.map((s) => s.id));
   const looks = new Map(sources.map((s) => [s.id, look(results[s.id], tick)]));
@@ -263,19 +265,29 @@ export function PhoneWall({ sources, results, hot, tick, onOpen }: { sources: So
   const g = phoneGrid(area.w, area.h, calm.length);
   const Face = FACE[g.level];
   const rest = calm.slice(g.shown);
+  const rows = fit && page.h ? hotRows(page.h, page.w, calm.length, hot.length) : hot.length;
 
   return (
     // ponytail: the inset is 0 until the page opts in with viewport-fit=cover; without it the browser keeps the page clear of the notch and home bar itself.
-    <div className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]">
+    <div ref={outer} className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]">
       {hot.length > 0 && (
         <div className="flex shrink-0 flex-col gap-px border-b bg-border">
-          {hot.map((s) => (
+          {hot.slice(0, rows).map((s) => (
             <IncidentRow key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => onOpen(s)} />
           ))}
+          {rows < hot.length && (
+            <button type="button" onClick={() => setAll(true)} style={{ height: MORE_H - 1 }} className={cn("flex w-full shrink-0 items-center gap-2 bg-background px-4 text-left text-sm font-medium transition-colors duration-150 active:bg-card hover:bg-card", HOT)}>
+              <Signal state="incident" live />
+              {rows ? "+" : ""}
+              {hot.length - rows} {hot.length - rows === 1 ? "incident" : "incidents"}
+              <span className="ml-auto text-xs font-normal text-muted-foreground">Show all</span>
+            </button>
+          )}
         </div>
       )}
       {/* The grid is drawn inside a measured box and never sizes it, so it fills the screen exactly. With several
-          incidents it keeps room for every service as bare chips, up to half a screen, and the page scrolls. Tiles draw
+          incidents it keeps room for every service as bare chips, up to half a screen, and the page scrolls; in wall mode
+          and embeds the cards that do not fit collapse into one row instead (hotRows). Tiles draw
           their own dividers, left and top, so a last row that is not full ends in plain background, not an empty box. */}
       <div ref={ref} className={cn("relative flex-1 basis-0", !calm.length && "hidden")} style={{ minHeight: `min(${chipHeight(area.w || 360, calm.length)}px, 50svh)` }}>
         {area.w > 0 && (
