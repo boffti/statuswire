@@ -101,8 +101,9 @@ const letters = (name: string) => {
   return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] ?? "?").slice(0, 2)).replace(/^(.)(.?)$/, (_, a, b) => a.toUpperCase() + b.toLowerCase());
 };
 
-// The vendor's logo on a rounded chip, or two letters on a neutral one when there is no logo or the icon service sent its
-// grey placeholder (a 48×48 PNG; real favicons come back 16 or 32). In dark mode the chip is a soft grey, not white.
+// The vendor's logo on a rounded chip, or two letters on a neutral one when there is no logo: no feed service, a custom
+// feed, or a logo that fails to load (the feed service answers 404 for a vendor without one). In dark mode the chip is a
+// soft grey, not white.
 function Chip({ source, size, dim }: { source: Source; size: number; dim?: boolean }) {
   const [bad, setBad] = useState(false);
   const src = logoUrl(source);
@@ -128,7 +129,6 @@ function Chip({ source, size, dim }: { source: Source; size: number; dim?: boole
           alt=""
           style={{ width: Math.round(size * 0.6), height: Math.round(size * 0.6) }}
           onError={() => setBad(true)}
-          onLoad={(e) => e.currentTarget.naturalWidth === 48 && e.currentTarget.naturalHeight === 48 && setBad(true)}
         />
       )}
     </span>

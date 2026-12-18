@@ -153,6 +153,8 @@ The catalogue is built by a script, so adding a vendor is one line.
 3. Give each new vendor the next free number in [`lib/numbers.json`](lib/numbers.json). View links hold these numbers, so a number is never changed or given to another vendor, and a removed vendor keeps its line. `pnpm check` fails if a catalogue vendor has no number.
 4. Open a pull request with the three files. The hosted reader in [statuswire-feeds](https://github.com/boffti/statuswire-feeds) keeps its own copy of `lib/catalog.json`, so copy the new `lib/catalog.json` and `lib/numbers.json` there in a pull request of its own. Its copy of `lib/numbers.json` is the one that counts, and `pnpm check` here compares the two when that repo sits next to this one.
 
+5. In statuswire-feeds, run `pnpm logos` to collect the new vendor's logo (it reads only vendors that have none yet), look at the new file in `logos/`, and add `logos/` and `lib/logos.json` to that pull request. A vendor it finds nothing for shows letters on the wall.
+
 To check a few rows without rewriting anything, name them: `node scripts/build-catalog.mjs "Name" "Other name"`.
 
 Vendors that the finder could not match are listed in `scripts/catalog-report.txt` after each run, in three groups: status.io pages with a feed that `robots.txt` forbids and the page does not link, Statuspage pages with feeds switched off that still publish a JSON summary, and the rest.
@@ -182,4 +184,4 @@ pnpm check
 
 [MIT](LICENSE). Use it, fork it, host it for your company.
 
-Vendor names and logos belong to their owners. statuswire is not affiliated with any of them.
+Vendor names and logos belong to their owners. statuswire is not affiliated with any of them. Each logo is the icon the vendor's own website gives browsers, collected into [statuswire-feeds](https://github.com/boffti/statuswire-feeds#logos) and shown only to say which service is which.
