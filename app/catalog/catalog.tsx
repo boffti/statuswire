@@ -1,21 +1,22 @@
 "use client";
 
-// The whole catalogue, to search and add from: every vendor with its logo, category and (with a feed service) what its
-// page says now, whether it is on the wall, and a box for pasting any feed. Changes go through lib/wall-store.ts only.
+// The whole catalogue as a grid of cards, to search and add from: every vendor with its logo, category and (with a feed
+// service) what its page says now, whether it is on the wall, and a box for pasting any feed. Changes go through lib/wall-store.ts only.
 // Reads: the bundled catalogue, this browser's wall, and with NEXT_PUBLIC_FEEDS_URL set the feed service's current.json
 // and logos (the same files the wall reads). Stores: the wall, in this browser. Sends: a pasted feed address is read
 // to check it, exactly as the wall's own picker does.
-import { CheckIcon, RssIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, PlusIcon, RssIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toastManager } from "@/components/ui/toast";
 import { LABEL, Logo, Signal } from "@/components/wall";
 import { POPULAR, type Source } from "@/lib/feeds";
@@ -31,8 +32,9 @@ const SHOW = [
   { value: "all", label: `All categories` },
   ...CATEGORIES.map((c) => ({ value: c.value, label: c.label })),
 ];
-const STEP = 100; // rows drawn at a time; more join as the list scrolls near its end
-const LEAD = 20; // rows before the end of what is drawn at which the next STEP is added
+// ponytail: a page of cards and a "Show more" button, not sections or an endless scroll. 24 fills whole rows at 3, 2 and 1
+// columns. Sections per category would suit browsing more; switch if people mostly browse rather than search.
+const PAGE = 24;
 
 export function Catalog() {
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -40,8 +42,6 @@ export function Catalog() {
   const [category, setCategory] = useState("all");
   const [states, setStates] = useState<Record<string, State> | null>(null); // null: no reading (no feed service, or not yet)
   const search = useRef<HTMLInputElement>(null);
-  const more = useRef<HTMLTableRowElement>(null); // a row LEAD from the end of what is drawn, to fetch more early
-  const end = useRef<HTMLParagraphElement>(null); // the last row, for a jump straight to the end that skips `more`
 
   // The wall as stored, and again if another tab (the wall itself) changes it.
   useEffect(() => {
@@ -78,27 +78,21 @@ export function Catalog() {
     return () => window.removeEventListener("keydown", on);
   }, []);
 
-  // Typing stays quick however long the list: the filtering waits behind the keystroke, and only the first rows are drawn.
+  // Typing stays quick however long the list: the filtering waits behind the keystroke.
   const needle = useDeferredValue(q);
   const list = useMemo(() => findVendors([...(saved?.custom ?? []), ...POPULAR], needle, category), [saved?.custom, needle, category]);
-  // How many rows are drawn, counted afresh for each search: a new search starts again at the top.
+  // A page of cards at a time, with "Show more" for the next: counted afresh for each search, which starts at the top.
   const key = `${category}\n${needle}`;
-  const [paged, setPaged] = useState({ key, n: STEP });
-  const shown = paged.key === key ? paged.n : STEP;
-  useEffect(() => {
-    const els = [more.current, end.current].filter((el) => el !== null);
-    if (!els.length) return;
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setPaged((p) => ({ key, n: (p.key === key ? p.n : STEP) + STEP })));
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [key, shown, list.length]);
+  const [paged, setPaged] = useState({ key, n: PAGE });
+  const shown = paged.key === key ? paged.n : PAGE;
+  // After "Show more", focus moves to the first new card, so the keyboard carries on where the list grew.
+  const first = useRef<HTMLLIElement>(null);
 
   const count = saved ? saved.ids.length + saved.custom.length : 0;
-  const live = !!states; // the Now column only once the feed service has given a fresh reading
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4 p-5 max-sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto w-full max-w-6xl px-5 pb-8 max-sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
         <p className="text-sm text-muted-foreground">
           {POPULAR.length} status pages ready to add, or paste your own.{" "}
           {saved && (
@@ -113,8 +107,9 @@ export function Catalog() {
         <FeedDialog onAdd={addFeed} />
       </div>
 
-      <div className="flex gap-2 max-sm:flex-col">
-        <InputGroup className="sm:max-w-sm">
+      {/* Search stays in reach while the cards scroll beneath it. */}
+      <div className="sticky top-0 z-10 -mx-5 mb-4 flex gap-2 border-b bg-background px-5 py-3 max-sm:-mx-4 max-sm:px-4">
+        <InputGroup className="min-w-0 flex-1 sm:max-w-md">
           <InputGroupAddon>
             <SearchIcon strokeWidth={1.5} />
           </InputGroupAddon>
@@ -124,7 +119,7 @@ export function Catalog() {
           </InputGroupAddon>
         </InputGroup>
         <Select items={SHOW} value={category} onValueChange={(v) => setCategory(v ?? "all")}>
-          <SelectTrigger aria-label="Category" className="sm:w-56">
+          <SelectTrigger aria-label="Category" className="w-56 shrink-0 max-sm:w-36">
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -140,96 +135,93 @@ export function Catalog() {
         </Select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border">
-        <Table className="table-fixed">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-4">Vendor</TableHead>
-              <TableHead className="w-40 max-md:hidden">Category</TableHead>
-              {live && <TableHead className="w-36 max-sm:hidden">Now</TableHead>}
-              <TableHead className="w-36 pr-4 text-right max-sm:w-28">
-                <span className="sr-only">On the wall</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {list.slice(0, shown).map((p, i) => (
-              <Row key={p.id} rowRef={i === shown - LEAD && list.length > shown ? more : undefined} source={p} on={!!saved && onWall(saved, p.id)} ready={!!saved} live={live} state={states?.[p.id]} onChange={(on) => change((s) => withVendor(s, p.id, on))} />
-            ))}
-          </TableBody>
-        </Table>
-        {/* Outside the table: a cell spanning columns that a narrow screen hides would add empty ones back. */}
-        {list.length > shown && (
-          <p ref={end} className="border-t py-3 text-center text-sm text-muted-foreground">
-            Showing {shown} of {list.length}
+      {list.length === 0 ? (
+        <div className="rounded-2xl border py-12 text-center">
+          <p className="font-medium">
+            No vendor matches “{needle.trim()}”{category !== "all" && ` in ${category}`}
           </p>
-        )}
-        {list.length === 0 && (
-          <div className="border-t py-10 text-center">
-            <p className="font-medium">No vendor matches “{needle.trim()}”</p>
-            <p className="mt-1 text-sm text-muted-foreground">If it has a status page with a feed, paste the feed below</p>
-          </div>
-        )}
-      </div>
+          <p className="mt-1 text-sm text-muted-foreground">If it has a status page with a feed, paste the feed below</p>
+          {category !== "all" && (
+            <Button variant="ghost" size="sm" className="mt-3" onClick={() => setCategory("all")}>
+              Search all categories
+            </Button>
+          )}
+        </div>
+      ) : (
+        <ul role="list" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Vendors">
+          {list.slice(0, shown).map((p, i) => (
+            <li key={p.id} ref={i === shown - PAGE ? first : undefined} className="flex scroll-mt-24">
+              <VendorCard source={p} on={!!saved && onWall(saved, p.id)} ready={!!saved} live={!!states} state={states?.[p.id]} onChange={(on) => change((s) => withVendor(s, p.id, on))} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.length > 0 && (
+        <div className="mt-4 flex flex-col items-center gap-2">
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            Showing <span className="font-mono tabular-nums">{Math.min(shown, list.length)}</span> of <span className="font-mono tabular-nums">{list.length}</span>
+          </p>
+          {list.length > shown && (
+            <Button variant="outline" size="sm" onClick={() => {
+                flushSync(() => setPaged({ key, n: shown + PAGE }));
+                first.current?.querySelector("button")?.focus();
+              }}>
+              Show more
+            </Button>
+          )}
+        </div>
+      )}
 
-      <CustomFeed onAdd={addFeed} />
+      <div className="mt-8">
+        <CustomFeed onAdd={addFeed} />
+      </div>
     </div>
   );
 }
 
-function Row({ rowRef, source: p, on, ready, live, state, onChange }: { rowRef?: React.Ref<HTMLTableRowElement>; source: Source; on: boolean; ready: boolean; live: boolean; state?: State; onChange: (on: boolean) => void }) {
+function VendorCard({ source: p, on, ready, live, state, onChange }: { source: Source; on: boolean; ready: boolean; live: boolean; state?: State; onChange: (on: boolean) => void }) {
   const custom = p.category === "Custom";
   return (
-    <TableRow ref={rowRef}>
-      <TableCell className="pl-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Logo source={p} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              {/* On a phone the Now column is left out; its dot sits by the name instead. */}
-              {state && (
-                <span className="contents sm:hidden">
-                  <Signal state={state} />
-                  <span className="sr-only">{LABEL[state]}</span>
-                </span>
-              )}
-              <span className="truncate font-medium">{p.name}</span>
-              {on && (
-                <Badge variant="outline" className="shrink-0">
-                  <CheckIcon strokeWidth={2} /> On the wall
-                </Badge>
-              )}
-            </div>
-            <span className="block truncate font-mono text-xs text-muted-foreground">{custom ? p.url : siteOf(p)}</span>
-          </div>
+    <Card className={cn("w-full gap-4 p-4", on && "border-foreground/25 bg-foreground/[0.03]")}>
+      <div className="flex min-w-0 items-start gap-3">
+        <Logo source={p} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-medium">{p.name}</h3>
+          <p className="truncate font-mono text-xs text-muted-foreground">{custom ? p.url : siteOf(p)}</p>
         </div>
-      </TableCell>
-      <TableCell className="truncate text-secondary-foreground max-md:hidden">{custom ? "Your own feed" : p.category}</TableCell>
-      {live && (
-        <TableCell className="max-sm:hidden">
-          {state ? (
-            <span className="flex items-center gap-2">
-              <Signal state={state} /> {LABEL[state]}
-            </span>
-          ) : (
-            // Only what the feed service read just now. A vendor it could not read, or a pasted feed, says so.
-            <span className="text-muted-foreground">{custom ? "" : "Not read"}</span>
-          )}
-        </TableCell>
-      )}
-      <TableCell className="pr-4 text-right">
+        {/* Only what the feed service read just now. A vendor it could not read says so; a pasted feed, nothing. */}
+        {live && !custom && (
+          <span className={cn("flex shrink-0 items-center gap-1.5 text-xs", state ? "text-secondary-foreground" : "text-muted-foreground")}>
+            {state ? (
+              <>
+                <Signal state={state} /> {LABEL[state]}
+              </>
+            ) : (
+              "Not read"
+            )}
+          </span>
+        )}
+      </div>
+      <div className="mt-auto flex min-h-8 items-center justify-between gap-2">
+        {on ? (
+          <Badge variant="outline" className="gap-1">
+            <CheckIcon strokeWidth={2} /> On your wall
+          </Badge>
+        ) : (
+          <span className="truncate text-xs text-muted-foreground">{custom ? "Your own feed" : p.category}</span>
+        )}
         {ready &&
           (on ? (
-            <Button variant="ghost" size="sm" onClick={() => onChange(false)} aria-label={`Remove ${p.name} from the wall`}>
+            <Button variant="ghost" size="sm" onClick={() => onChange(false)} aria-label={`Remove ${p.name} from your wall`}>
               Remove
             </Button>
           ) : (
-            <Button variant="outline" size="sm" onClick={() => onChange(true)} aria-label={`Add ${p.name} to the wall`}>
-              Add to wall
+            <Button variant="outline" size="sm" onClick={() => onChange(true)} aria-label={`Add ${p.name} to your wall`}>
+              <PlusIcon strokeWidth={1.5} /> Add to wall
             </Button>
           ))}
-      </TableCell>
-    </TableRow>
+      </div>
+    </Card>
   );
 }
 
