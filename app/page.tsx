@@ -27,6 +27,8 @@ import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall } from "@/lib/wall-link";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
+import { AppShell } from "@/components/app-shell";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 
 // Only on an install with accounts. NEXT_PUBLIC_MODE is fixed at build time, so an Open build drops the import and
 // everything it pulls in (a static import would leave the avatar code in the bundle).
@@ -631,7 +633,11 @@ export default function Home() {
       </div>
     );
 
-  return (
+  // The app's sidebar (components/app-shell.tsx), except where the wall must look as it always has: wall (TV) mode, an
+  // embed, a view link and full screen. Not before the address has been read (saved is set then), so the page's first
+  // HTML, which every one of those also gets, has no sidebar either.
+  const shell = !!saved && !wall && !embed && !viewing && !fullscreen;
+  const page = (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Below 640px the phone layout fits one screen itself.
     // In wall mode it is locked at every size, and scaled: its height is divided by the scale so it still fills the screen once scaled.
     <div
@@ -652,6 +658,7 @@ export default function Home() {
       )}
       {!wall && (
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2 max-sm:flex-nowrap max-sm:gap-x-2 max-sm:pr-3 max-sm:pl-4">
+        {shell && <SidebarTrigger className="-ml-1.5 sm:-mr-3" />}
         {/* On a wall the status line leads; the name only matters while setting it up. */}
         {!fullscreen && (
           <>
@@ -717,7 +724,8 @@ export default function Home() {
             </Button>
           )}
           {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
-          {AccountChip && !fullscreen && (
+          {/* With the sidebar, the signed-in person is at its foot instead. */}
+          {AccountChip && !fullscreen && !shell && (
             <Suspense fallback={null}>
               <AccountChip />
             </Suspense>
@@ -956,6 +964,7 @@ export default function Home() {
       />
     </div>
   );
+  return shell ? <AppShell here="wall">{page}</AppShell> : page;
 }
 
 // ---------- freshness ----------

@@ -102,14 +102,15 @@ async function browserSignIn(s: Server, page: Page, email: string) {
 
 describe(`accounts on ${runtime}`, () => {
   describe("in a real browser", () => {
-    test("email link: sign in, the header shows it, sign out", async () => {
+    test("email link: sign in, the sidebar shows it, sign out", async () => {
       const ctx = await newContext(open);
       const page = await ctx.newPage();
       await browserSignIn(open, page, "browser@example.com");
       // The scanner-proof page took the token out of the address bar.
       assert.equal(new URL(page.url()).hash, "");
       await page.goto(`${open.base}/`);
-      await page.getByRole("button", { name: "Account" }).click();
+      // The signed-in person sits at the foot of the sidebar (components/shell-account.tsx), named by their email.
+      await page.getByRole("button", { name: /browser@example\.com/ }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
       await page.getByRole("link", { name: "Sign in" }).waitFor();
       assert.equal((await call(open, "/api/me", { cookie: (await ctx.cookies()).map((c) => `${c.name}=${c.value}`).join("; ") })).status, 401);
