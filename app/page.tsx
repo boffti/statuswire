@@ -547,10 +547,10 @@ export default function Home() {
     edit((x) => ({ ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) }));
     setSelected(null);
   };
-  // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
-  // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
   // The Add services picker, opened from the header or from an empty wall.
   const [adding, setAdding] = useState(false);
+  // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
+  // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
   const place = (id: string, onto: string) => edit((x) => ({ ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) }));
   const addCustom = (s: Source) => edit((x) => ({ ...x, custom: [...x.custom.filter((c) => c.id !== s.id), s] }));
 
@@ -589,14 +589,15 @@ export default function Home() {
   const compact = phone || (wall && !desktopFits(screen.w / scale, screen.h / scale, calm.length, hot.length));
   const zoom = wall && !compact ? scale : 1;
 
-  const ready = saved && checkedAt;
+  // An empty wall has nothing to check: it is never ready, even if it had services a moment ago, and it says so instead.
+  // No state signal, no freshness, a grey tab icon, and no side panel waiting to load.
+  const empty = !!saved && !sources.length;
+  const ready = !empty && saved && checkedAt;
   const unread = sources.filter((s) => results[s.id]?.error).length;
   const summaryState: State = down.size ? "incident" : open.length ? "maintenance" : "ok";
-  // An empty wall has nothing to check, so it never becomes ready: it says so, and has no side panel waiting to load.
-  const empty = !!saved && !sources.length;
   const summary = empty
     ? viewing
-      ? "No services this version knows"
+      ? "No services to show"
       : "No services on this wall yet"
     : !ready
     ? "Checking your services"
@@ -612,7 +613,7 @@ export default function Home() {
       });
 
   // Most people keep this in a background tab: say the state in the tab itself.
-  const tabState = !ready ? "" : down.size ? `${down.size === 1 ? hot[0].name : `${down.size} services`}: open incident` : unread ? "blind" : "ok";
+  const tabState = empty ? "blind" : !ready ? "" : down.size ? `${down.size === 1 ? hot[0].name : `${down.size} services`}: open incident` : unread ? "blind" : "ok";
   useEffect(() => {
     if (!tabState) return;
     document.title = tabState === "ok" || tabState === "blind" ? "statuswire" : `${tabState} · statuswire`;
@@ -708,7 +709,7 @@ export default function Home() {
           {clock && <span className="hidden pr-3 font-mono text-sm tabular-nums md:inline">{utcTime(clock)}</span>}
           {/* Freshness, and the refresh button: the wall checks itself, so it speaks only when something is off. Calm, it
               is a quiet "Live" that a phone has no room for; a warning shows at every width. */}
-          {(checkedAt || !online) && clock && <Freshness fresh={fresh} tick={tick} loading={loading} onRefresh={() => !loading && refresh(sources)} />}
+          {!empty && (checkedAt || !online) && clock && <Freshness fresh={fresh} tick={tick} loading={loading} onRefresh={() => !loading && refresh(sources)} />}
           <Menu>
             <MenuTrigger render={<Button variant="ghost" size="icon" aria-label="More" />}>
               <EllipsisIcon className="size-4" strokeWidth={1.5} />
@@ -724,9 +725,11 @@ export default function Home() {
                   <MenuCheckboxItem variant="switch" checked={notify} onCheckedChange={toggleNotify}>
                     Notify me about incidents
                   </MenuCheckboxItem>
-                  <MenuCheckboxItem variant="switch" checked={railOpen} onCheckedChange={toggleRail} className="max-lg:hidden">
-                    Side panel
-                  </MenuCheckboxItem>
+                  {!empty && (
+                    <MenuCheckboxItem variant="switch" checked={railOpen} onCheckedChange={toggleRail} className="max-lg:hidden">
+                      Side panel
+                    </MenuCheckboxItem>
+                  )}
                   <MenuSeparator />
                 </>
               )}
@@ -756,7 +759,8 @@ export default function Home() {
               Your wall
             </Button>
           )}
-          {saved && !fullscreen && !viewing && <AddDialog open={adding} onOpenChange={setAdding} saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
+          {/* Kept mounted in full screen, without its button, so an empty wall's Add services still opens it there. */}
+          {saved && !viewing && <AddDialog open={adding} onOpenChange={setAdding} button={!fullscreen} saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
           {/* With the sidebar, the signed-in person is at its foot instead. */}
           {AccountChip && saved && !fullscreen && !shell && (
             <Suspense fallback={null}>
@@ -1410,6 +1414,7 @@ const CATEGORIES = [...new Set(POPULAR.map((p) => p.category))].sort((a, b) => a
 function AddDialog({
   open,
   onOpenChange,
+  button,
   saved,
   onToggle,
   onAddCustom,
@@ -1417,6 +1422,7 @@ function AddDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  button: boolean;
   saved: Saved;
   onToggle: (id: string, on: boolean) => void;
   onAddCustom: (s: Source) => void;
@@ -1482,12 +1488,8 @@ function AddDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Loud only when it is the one thing to do. Once the wall has services, it is a quiet icon beside the menu. */}
-      {saved.ids.length + saved.custom.length === 0 ? (
-        <DialogTrigger render={<Button size="sm" className="ml-2" />}>
-          <PlusIcon className="size-4" strokeWidth={1.5} /> <span className="max-sm:hidden">Add services</span>
-        </DialogTrigger>
-      ) : (
+      {/* A quiet icon beside the menu. On an empty wall the empty state carries the loud one. */}
+      {button && (
         <Hint
           render={
             <DialogTrigger render={<Button variant="ghost" size="icon" aria-label="Add services" />}>

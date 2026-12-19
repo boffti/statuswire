@@ -5,7 +5,7 @@
 import { ArrowDownIcon, ArrowUpIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
 import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -72,9 +72,9 @@ export function WallEmpty({ mode, onAdd }: { mode: "own" | "tv" | "link"; onAdd:
         <EmptyTitle className="text-base font-medium">{mode === "link" ? "No services this version knows" : "This wall has no services yet"}</EmptyTitle>
         <EmptyDescription>
           {mode === "link"
-            ? "This link holds none of the services in this copy’s catalogue."
+            ? "This link holds none of the services in this copy’s catalog."
             : mode === "tv"
-              ? "Leave wall mode to add some: press W, or use the button in the top corner."
+              ? "Leave wall mode to add some: press W, or point at the top right corner for the button. On a touch screen, touch with two fingers to show it."
               : "Pick vendors from the catalog, or paste any status page’s RSS or Atom feed."}
         </EmptyDescription>
       </EmptyHeader>
@@ -122,9 +122,9 @@ function EmptyWallArt() {
 // Every vendor on any wall, read once: the feed service's snapshot where the copy has one, the vendor's own feed for the
 // rest, as the wall paints first. null: could not be read. `now`: when the last one came in, read then and not while
 // rendering, so the server build can prerender the page. For a service some wall chose parts of, its component summary
-// too, so each card leaves out what its wall leaves out (pinFeed, as the wall does).
-// ponytail: one request per vendor on every visit when there is no feed service, plus one summary read per service with
-// chosen parts. Cache them across visits if the walls page is ever opened often.
+// too (loadHealth, as the wall reads it), so each card leaves out what its wall leaves out (pinFeed, as the wall does).
+// ponytail: one request per vendor on every visit when there is no feed service, plus, per service with chosen parts,
+// two more (its summary.json and incidents.json). Cache them across visits if the walls page is ever opened often.
 function useFeeds(walls: Wall[] | undefined) {
   const [got, setGot] = useState<{ f: Record<string, Feed | null>; h: Record<string, Health | null>; now: number }>({ f: {}, h: {}, now: 0 });
   const add = (f: Record<string, Feed | null>, h: Record<string, Health | null> = {}) => {
@@ -133,11 +133,10 @@ function useFeeds(walls: Wall[] | undefined) {
   };
   const all = useMemo(() => [...new Map((walls ?? []).flatMap(sourcesOf).map((s) => [s.id, s])).values()], [walls]);
   const pinned = useMemo(() => new Set((walls ?? []).flatMap((w) => Object.entries(w.pins ?? {}).flatMap(([id, p]) => (p.length ? [id] : [])))), [walls]);
-  const key = `${all.map((s) => s.id).sort().join(" ")} | ${[...pinned].sort().join(" ")}`;
+  const key = all.map((s) => s.id).sort().join(" ");
   useEffect(() => {
     if (!all.length) return;
     let live = true;
-    for (const s of all.filter((x) => pinned.has(x.id))) void loadHealth(s.url, s.health ? s.page : undefined).then((h) => live && add({}, { [s.id]: h }), () => live && add({}, { [s.id]: null }));
     void (async () => {
       const seeds = (await loadSeeds()).feeds;
       if (!live) return;
@@ -152,8 +151,21 @@ function useFeeds(walls: Wall[] | undefined) {
       );
     })();
     return () => void (live = false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the list of vendors and of those with chosen parts
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the list of vendors
   }, [key]);
+  // Summaries on their own, so choosing parts on a wall reads the one new summary and not every feed again.
+  const asked = useRef(new Set<string>());
+  const pinnedKey = all.filter((s) => pinned.has(s.id)).map((s) => s.id).sort().join(" ");
+  useEffect(() => {
+    for (const s of all.filter((x) => pinned.has(x.id) && !asked.current.has(x.id))) {
+      asked.current.add(s.id);
+      void loadHealth(s.url, s.health ? s.page : undefined).then(
+        (h) => add({}, { [s.id]: h }),
+        () => add({}, { [s.id]: null }),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pinnedKey` is the list of services with chosen parts
+  }, [pinnedKey]);
   return got;
 }
 

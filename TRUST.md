@@ -21,7 +21,7 @@ These hold for both repos.
 
 ## What it reads
 
-- **Vendor status pages.** For each vendor on your wall, your browser asks the vendor's own status page for its public feed or data file, and reads it again about every two minutes while the page is open. The Walls page reads every vendor on any of your walls once each time it opens, the same way, to show each wall's state; for a vendor where a wall uses only some of its parts, it also reads that page's component summary once, as the wall does.
+- **Vendor status pages.** For each vendor on your wall, your browser asks the vendor's own status page for its public feed or data file, and reads it again about every two minutes while the page is open. The Walls page reads every vendor on any of your walls once each time it opens, the same way, to show each wall's state; for a vendor where a wall uses only some of its parts, it also reads that status page's component summary and recent incidents (`/api/v2/summary.json` and `/api/v2/incidents.json`), as the wall itself does.
 - **Your wall settings**, from your browser's own storage.
 
 In Open mode, the default, the dashboard has no login and takes no credentials.
