@@ -185,7 +185,10 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
     ],
     // An unexpected error in a Better Auth route goes up to app.ts, which logs its name, code and request id only.
     // Otherwise the library prints the whole error, and a failed query's message holds its parameters.
-    onAPIError: { throw: true },
+    // errorURL: a Google or GitHub sign-in that fails before it knows where to send errors (a state that does not
+    // check out), and Better Auth's own /error page, go to the sign-in page, which shows the error. The library's error
+    // page would link to better-auth.com.
+    onAPIError: { throw: true, errorURL: "/sign-in" },
     advanced: {
       // A host-only cookie: __Host- means Secure, Path=/ and no Domain, so no other subdomain can read or set it.
       // useSecureCookies stays false only because it would put __Secure- in front of the name; Secure comes from below.

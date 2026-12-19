@@ -328,6 +328,18 @@ describe(`accounts on ${runtime}`, () => {
       await ctx.close();
     });
 
+    test("a Google or GitHub sign-in that fails its state check comes back to the sign-in page, not Better Auth's error page", async () => {
+      for (const provider of ["github", "google"]) {
+        const r = await call(open, `/api/auth/callback/${provider}?code=stub-code&state=forged`, { ip: freshIp() });
+        assert.equal(r.status, 302, provider);
+        assert.match(r.headers.get("location") ?? "", /^\/sign-in\?error=[a-z_]+$/, provider);
+      }
+      // Better Auth's own error page, which links to better-auth.com, sends the browser on to the sign-in page too.
+      const page = await call(open, "/api/auth/error?error=state_mismatch");
+      assert.equal(page.status, 302);
+      assert.equal(page.headers.get("location"), "/sign-in?error=state_mismatch");
+    });
+
     test("5 sign-in emails per address, then 429", async () => {
       const codes = [];
       for (let i = 0; i < 6; i++) codes.push((await call(open, "/api/auth/sign-in/magic-link", { body: { email: "flood@example.com" }, ip: freshIp() })).status);
