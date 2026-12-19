@@ -8,6 +8,8 @@ A wall can sit inside another page: a wiki, an intranet page, a dashboard or a s
 2. Open the ⋯ menu and select **Copy embed code**. It is greyed out until the page has loaded your wall from this browser, which takes a moment after the page opens.
 3. A message says how many services it holds. Feeds you pasted yourself are not in it.
 
+<img src="embed-menu.png" alt="The wall's ⋯ menu open at the top right, with Get view link and Copy embed code as its first two items, above Notify me about incidents, Side panel, Theme and Wall mode" width="600" />
+
 What you copied is an `<iframe>`:
 
 ```html
@@ -17,6 +19,10 @@ What you copied is an `<iframe>`:
 `<code>` here stands for your wall's code: the real one is in what the app copies, so paste that rather than this example. On your own copy of statuswire the address starts with your own host instead.
 
 Paste that whole `<iframe>` into any web page or intranet page that accepts HTML. It fills the width it is given, 16 by 9.
+
+<img src="embed-in-a-page.png" alt="A plain white web page titled Team status, with a short paragraph and below it the embedded wall: an open Cloudflare incident across the top and tiles for Claude, GitHub, OpenAI, Slack and Vercel" width="600" />
+
+An embedded wall inside an ordinary page, 720 pixels wide.
 
 Some tools want only the address. The **embed link** is the part inside `src="…"`: `https://app.statuswire.foo/embed#w=<code>`. The code after `#` is your wall. Every tool below takes either the `<iframe>` or the embed link.
 
@@ -87,11 +93,19 @@ A badge is a small picture of one service's state, for a README or a wiki page.
 2. Select **Copy badge**. It is there for catalogue services only.
 3. Paste the Markdown into a README or any page that shows Markdown.
 
+<img src="embed-copy-badge.png" alt="The detail of the GitHub tile, Operational, with Copy badge in its bottom row between Move later and Status page" width="600" />
+
 The Markdown is an image that links to the vendor's status page:
 
 ```markdown
 [![GitHub status](https://feeds.statuswire.foo/v1/badge/github.svg)](https://www.githubstatus.com)
 ```
+
+It shows as:
+
+![GitHub status badge, following the viewer's light or dark setting](https://feeds.statuswire.foo/v1/badge/github.svg)
+
+This one is live, loaded from the feed service.
 
 Where Markdown is not shown, use the image address in HTML:
 
@@ -105,12 +119,14 @@ The picture comes from statuswire's feed service, `https://feeds.statuswire.foo/
 
 With no options the badge follows the viewer's own light or dark setting on their device, not the colours of the page it sits on. On a page that is always dark, a viewer whose device is set to light sees a light pill. Pin the theme to match the page:
 
-- `https://feeds.statuswire.foo/v1/badge/github.svg?theme=dark` for a dark page
-- `https://feeds.statuswire.foo/v1/badge/github.svg?theme=light` for a light page
+- `https://feeds.statuswire.foo/v1/badge/github.svg?theme=dark` for a dark page: ![GitHub status badge, dark](https://feeds.statuswire.foo/v1/badge/github.svg?theme=dark)
+- `https://feeds.statuswire.foo/v1/badge/github.svg?theme=light` for a light page: ![GitHub status badge, light](https://feeds.statuswire.foo/v1/badge/github.svg?theme=light)
 
 ### The older flat badge
 
 `https://feeds.statuswire.foo/v1/badge/github.svg?style=flat` is the older two-box badge, 20 pixels tall, with the name on the left and the state on the right. It has no logo and the same colours everywhere, so it takes no `theme`.
+
+![GitHub status, older flat badge](https://feeds.statuswire.foo/v1/badge/github.svg?style=flat)
 
 Any other option, or `theme` together with `style=flat`, is not part of the badge: the feed service answers with one redirect to the plain address (or to the plain `?style=flat` address), and the image still shows.
 
