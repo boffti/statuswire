@@ -21,7 +21,7 @@ These hold for both repos.
 
 ## What it reads
 
-- **Vendor status pages.** For each vendor on your wall, your browser asks the vendor's own status page for its public feed or data file, and reads it again about every two minutes while the page is open. The Walls page reads every vendor on any of your walls once each time it opens, the same way, to show each wall's state.
+- **Vendor status pages.** For each vendor on your wall, your browser asks the vendor's own status page for its public feed or data file, and reads it again about every two minutes while the page is open. The Walls page reads every vendor on any of your walls once each time it opens, the same way, to show each wall's state; for a vendor where a wall uses only some of its parts, it also reads that page's component summary once, as the wall does.
 - **Your wall settings**, from your browser's own storage.
 
 In Open mode, the default, the dashboard has no login and takes no credentials.
@@ -56,7 +56,7 @@ Everything is in your browser's `localStorage`, on your device. In Open mode the
 
 None of these expire, except `statuswire:return-to`: it is removed when the link is used, and ignored after 15 minutes. They go away when you clear the site's data.
 
-**View links.** "Get view link" in the menu copies the wall's address with `#w=` and a short code after it. The code holds the permanent numbers ([`lib/numbers.json`](lib/numbers.json)) of the catalogue services on your wall and nothing else: no pasted feeds, order, hidden parts or settings. Browsers do not send the part of an address after `#` to any server, and the dashboard's code does not send it anywhere. Opening a view link shows that wall read-only, and does not read or change `statuswire:walls` or `statuswire:v1`. A damaged link shows a message with the sidebar beside it, and the sidebar reads `statuswire:walls` only to count your walls; nothing is changed.
+**View links.** "Get view link" in the menu copies the wall's address with `#w=` and a short code after it. The code holds the permanent numbers ([`lib/numbers.json`](lib/numbers.json)) of the catalogue services on your wall and nothing else: no pasted feeds, order, hidden parts or settings. Browsers do not send the part of an address after `#` to any server, and the dashboard's code does not send it anywhere. Opening a view link shows that wall read-only, and does not read or change `statuswire:walls` or `statuswire:v1`. A damaged link shows only a message, and does not read them either.
 
 **Wall mode.** Wall mode is the `?wall` flag in the page's address and is not saved anywhere. While it is on, the page asks the browser to keep the screen awake (the Screen Wake Lock API), which sends nothing.
 

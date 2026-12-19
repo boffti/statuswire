@@ -13,7 +13,7 @@ import { toastManager } from "@/components/ui/toast";
 import { POPULAR, type Source } from "@/lib/feeds";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type Health, loadHealth, offPin, pinHealth, pinKey } from "@/lib/health";
+import { type Health, loadHealth, offPin, pinFeed, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
 import { freshness, LIVE, loadHistory, loadSeeds } from "@/lib/live";
@@ -30,7 +30,7 @@ import { change, contents, currentWall, find, loadWalls, onWalls, type Saved, up
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
 import { AppShell } from "@/components/app-shell";
-import { copyBadge, hasBadge } from "@/components/walls";
+import { copyBadge, hasBadge, WallEmpty } from "@/components/walls";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 // Only on an install with accounts. NEXT_PUBLIC_MODE is fixed at build time, so an Open build drops the import and
@@ -479,7 +479,7 @@ export default function Home() {
         if (!p?.length || !r.health) return [id, r];
         const health = pinHealth(r.health, p);
         if (health === r.health) return [id, r];
-        const feed = r.feed && { ...r.feed, items: r.feed.items.filter((i) => !((i.state !== "ok" || i.upcoming) && offPin(r.health, p, i.link))) };
+        const feed = r.feed && pinFeed(r.feed, r.health, p);
         return [id, { ...r, health, feed, pinned: true }];
       }),
     );
@@ -549,6 +549,8 @@ export default function Home() {
   };
   // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
   // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
+  // The Add services picker, opened from the header or from an empty wall.
+  const [adding, setAdding] = useState(false);
   const place = (id: string, onto: string) => edit((x) => ({ ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) }));
   const addCustom = (s: Source) => edit((x) => ({ ...x, custom: [...x.custom.filter((c) => c.id !== s.id), s] }));
 
@@ -590,7 +592,13 @@ export default function Home() {
   const ready = saved && checkedAt;
   const unread = sources.filter((s) => results[s.id]?.error).length;
   const summaryState: State = down.size ? "incident" : open.length ? "maintenance" : "ok";
-  const summary = !ready
+  // An empty wall has nothing to check, so it never becomes ready: it says so, and has no side panel waiting to load.
+  const empty = !!saved && !sources.length;
+  const summary = empty
+    ? viewing
+      ? "No services this version knows"
+      : "No services on this wall yet"
+    : !ready
     ? "Checking your services"
     : verdict({
         total: sources.length,
@@ -748,7 +756,7 @@ export default function Home() {
               Your wall
             </Button>
           )}
-          {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
+          {saved && !fullscreen && !viewing && <AddDialog open={adding} onOpenChange={setAdding} saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
           {/* With the sidebar, the signed-in person is at its foot instead. */}
           {AccountChip && saved && !fullscreen && !shell && (
             <Suspense fallback={null}>
@@ -771,13 +779,8 @@ export default function Home() {
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
           <main className="flex min-h-0 flex-1 flex-col">
-            {saved && sources.length === 0 ? (
-              <div className="grid h-full min-h-80 place-items-center p-8 text-center">
-                <div>
-                  <p className="font-medium">{viewing ? "No services this version knows" : "No services yet"}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{viewing ? "This link holds none of the services in this copy's catalogue" : "Add popular status pages, or paste any RSS or Atom feed"}</p>
-                </div>
-              </div>
+            {empty ? (
+              <WallEmpty mode={viewing ? "link" : wall ? "tv" : "own"} onAdd={() => setAdding(true)} />
             ) : (
               <>
                 {hot.length > 0 && (
@@ -833,11 +836,11 @@ export default function Home() {
           aria-label={railOpen ? "Hide side panel" : "Show side panel"}
           aria-expanded={railOpen}
           onClick={toggleRail}
-          className={cn("h-auto! w-3.5 shrink-0 self-stretch rounded-none border-0 border-l p-0 text-muted-foreground/60 hover:text-foreground max-lg:hidden", wall && "hidden")}
+          className={cn("h-auto! w-3.5 shrink-0 self-stretch rounded-none border-0 border-l p-0 text-muted-foreground/60 hover:text-foreground max-lg:hidden", (wall || empty) && "hidden")}
         >
           {railOpen ? <ChevronRightIcon className="size-3" strokeWidth={1.5} /> : <ChevronLeftIcon className="size-3" strokeWidth={1.5} />}
         </Button>
-        <aside className={cn("flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l", !railOpen && "lg:hidden", wall && "hidden")}>
+        <aside className={cn("flex shrink-0 flex-col border-t bg-background lg:w-[340px] lg:border-t-0 lg:border-l", !railOpen && "lg:hidden", (wall || empty) && "hidden")}>
           <div
             ref={rail.ref}
             onScroll={rail.onScroll}
@@ -1405,11 +1408,15 @@ function EventList({ items, source }: { items: Item[]; source: Source }) {
 const CATEGORIES = [...new Set(POPULAR.map((p) => p.category))].sort((a, b) => a.localeCompare(b));
 
 function AddDialog({
+  open,
+  onOpenChange,
   saved,
   onToggle,
   onAddCustom,
   onRemove,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   saved: Saved;
   onToggle: (id: string, on: boolean) => void;
   onAddCustom: (s: Source) => void;
@@ -1474,7 +1481,7 @@ function AddDialog({
   );
 
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Loud only when it is the one thing to do. Once the wall has services, it is a quiet icon beside the menu. */}
       {saved.ids.length + saved.custom.length === 0 ? (
         <DialogTrigger render={<Button size="sm" className="ml-2" />}>

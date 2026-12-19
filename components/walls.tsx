@@ -13,7 +13,7 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbP
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { Logo, Signal } from "@/components/wall";
 import { feedReader } from "@/lib/adapters";
+import { type Health, loadHealth, pinFeed } from "@/lib/health";
 import { POPULAR, type Source } from "@/lib/feeds";
 import { LIVE, loadSeeds } from "@/lib/live";
 import NUMBERS from "@/lib/numbers.json";
@@ -57,24 +58,86 @@ function useOpen() {
   };
 }
 
+// ---------- an empty wall ----------
+
+// A wall with nothing on it. own: this browser's wall, with the two ways to fill it. tv: the same wall in wall mode,
+// where there is nothing to click, so it says how to leave. link: a view link holding no service this copy knows.
+export function WallEmpty({ mode, onAdd }: { mode: "own" | "tv" | "link"; onAdd: () => void }) {
+  return (
+    <Empty className="h-full min-h-80">
+      <EmptyHeader>
+        <EmptyMedia>
+          <EmptyWallArt />
+        </EmptyMedia>
+        <EmptyTitle className="text-base font-medium">{mode === "link" ? "No services this version knows" : "This wall has no services yet"}</EmptyTitle>
+        <EmptyDescription>
+          {mode === "link"
+            ? "This link holds none of the services in this copy’s catalogue."
+            : mode === "tv"
+              ? "Leave wall mode to add some: press W, or use the button in the top corner."
+              : "Pick vendors from the catalog, or paste any status page’s RSS or Atom feed."}
+        </EmptyDescription>
+      </EmptyHeader>
+      {mode === "own" && (
+        <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+          <Button variant="outline" size="sm" render={<Link href="/catalog" />}>
+            Browse the catalog
+          </Button>
+          <Button size="sm" onClick={onAdd}>
+            <PlusIcon strokeWidth={1.5} /> Add services
+          </Button>
+        </EmptyContent>
+      )}
+    </Empty>
+  );
+}
+
+// Six wall tiles, five still empty and one lit green: line work in the theme's neutrals, status green the only colour,
+// so it follows light and dark through the CSS variables. Drawn here: no image file, no request.
+function EmptyWallArt() {
+  const tiles = [0, 1, 2].flatMap((c) => [0, 1].map((r) => ({ x: 6 + c * 54, y: 9 + r * 46, first: c === 0 && r === 0, plus: c === 1 && r === 1 })));
+  return (
+    <svg viewBox="0 0 168 104" width="168" height="104" fill="none" aria-hidden="true">
+      {tiles.map((t) =>
+        t.first ? (
+          <g key={`${t.x}${t.y}`}>
+            <rect x={t.x + 0.5} y={t.y + 0.5} width="47" height="39" rx="6" className="fill-card stroke-border" />
+            <circle cx={t.x + 11} cy={t.y + 12} r="3" className="fill-sig-ok" />
+            <rect x={t.x + 8} y={t.y + 23} width="26" height="3" rx="1.5" className="fill-muted-foreground/40" />
+            <rect x={t.x + 8} y={t.y + 30} width="16" height="3" rx="1.5" className="fill-muted-foreground/20" />
+          </g>
+        ) : (
+          <g key={`${t.x}${t.y}`}>
+            <rect x={t.x + 0.5} y={t.y + 0.5} width="47" height="39" rx="6" strokeDasharray="3 3" className="stroke-muted-foreground/30" />
+            {t.plus && <path d={`M${t.x + 24} ${t.y + 14}v12M${t.x + 18} ${t.y + 20}h12`} strokeLinecap="round" strokeWidth="1.5" className="stroke-muted-foreground/50" />}
+          </g>
+        ),
+      )}
+    </svg>
+  );
+}
+
 // ---------- the list ----------
 
 // Every vendor on any wall, read once: the feed service's snapshot where the copy has one, the vendor's own feed for the
 // rest, as the wall paints first. null: could not be read. `now`: when the last one came in, read then and not while
-// rendering, so the server build can prerender the page.
-// ponytail: one request per vendor on every visit when there is no feed service, and pinned parts are not applied, so a
-// card can show an incident on a part the wall ignores. Load each wall's health here if that ever matters.
+// rendering, so the server build can prerender the page. For a service some wall chose parts of, its component summary
+// too, so each card leaves out what its wall leaves out (pinFeed, as the wall does).
+// ponytail: one request per vendor on every visit when there is no feed service, plus one summary read per service with
+// chosen parts. Cache them across visits if the walls page is ever opened often.
 function useFeeds(walls: Wall[] | undefined) {
-  const [feeds, setFeeds] = useState<{ f: Record<string, Feed | null>; now: number }>({ f: {}, now: 0 });
-  const add = (more: Record<string, Feed | null>) => {
+  const [got, setGot] = useState<{ f: Record<string, Feed | null>; h: Record<string, Health | null>; now: number }>({ f: {}, h: {}, now: 0 });
+  const add = (f: Record<string, Feed | null>, h: Record<string, Health | null> = {}) => {
     const now = Date.now();
-    setFeeds((x) => ({ f: { ...x.f, ...more }, now }));
+    setGot((x) => ({ f: { ...x.f, ...f }, h: { ...x.h, ...h }, now }));
   };
   const all = useMemo(() => [...new Map((walls ?? []).flatMap(sourcesOf).map((s) => [s.id, s])).values()], [walls]);
-  const key = all.map((s) => s.id).sort().join(" ");
+  const pinned = useMemo(() => new Set((walls ?? []).flatMap((w) => Object.entries(w.pins ?? {}).flatMap(([id, p]) => (p.length ? [id] : [])))), [walls]);
+  const key = `${all.map((s) => s.id).sort().join(" ")} | ${[...pinned].sort().join(" ")}`;
   useEffect(() => {
     if (!all.length) return;
     let live = true;
+    for (const s of all.filter((x) => pinned.has(x.id))) void loadHealth(s.url, s.health ? s.page : undefined).then((h) => live && add({}, { [s.id]: h }), () => live && add({}, { [s.id]: null }));
     void (async () => {
       const seeds = (await loadSeeds()).feeds;
       if (!live) return;
@@ -89,22 +152,23 @@ function useFeeds(walls: Wall[] | undefined) {
       );
     })();
     return () => void (live = false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the list of vendors
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the list of vendors and of those with chosen parts
   }, [key]);
-  return feeds;
+  return got;
 }
 
 type Cell = State | "unread" | "waiting";
-function cellOf(feed: Feed | null | undefined, now: number): Cell {
-  if (feed === undefined) return "waiting";
+// A service with chosen parts waits for its summary, so the card never shows, even briefly, an incident the wall hides.
+function cellOf(feed: Feed | null | undefined, health: Health | null | undefined, pins: string[] | undefined, now: number): Cell {
+  if (feed === undefined || (pins?.length && health === undefined)) return "waiting";
   if (!feed) return "unread";
-  const s = wallState(feed.items, now);
+  const s = wallState(pinFeed(feed, health, pins).items, now);
   return s === "long" ? "ok" : s; // a long-running incident is not counted as open on the wall either
 }
 
 export function WallsList() {
   const [state] = useWalls();
-  const { f: feeds, now } = useFeeds(state?.walls);
+  const { f: feeds, h: health, now } = useFeeds(state?.walls);
   const show = useOpen();
   const [q, setQ] = useState("");
   // A dialog keeps what it is about while it closes, so its words do not change during the closing animation.
@@ -147,6 +211,7 @@ export function WallsList() {
                 wall={w}
                 current={state.walls.length > 1 && w.id === state.current}
                 feeds={feeds}
+                health={health}
                 now={now}
                 onOpen={() => show(w.id)}
                 onRename={() => setNaming((x) => ({ n: x.n + 1, open: true, wall: w }))}
@@ -198,9 +263,9 @@ export function WallsList() {
 const PREVIEW = 8; // cells in a card's small picture of its wall
 const DOT: Record<Cell, string> = { ok: "bg-sig-ok", incident: "bg-sig-down", maintenance: "bg-sig-maint", unread: "bg-muted-foreground/50", waiting: "bg-muted-foreground/25" };
 
-function WallCard({ wall, current, feeds, now, onOpen, onRename, onDuplicate, onDelete }: { wall: Wall; current: boolean; feeds: Record<string, Feed | null>; now: number; onOpen: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void }) {
+function WallCard({ wall, current, feeds, health, now, onOpen, onRename, onDuplicate, onDelete }: { wall: Wall; current: boolean; feeds: Record<string, Feed | null>; health: Record<string, Health | null>; now: number; onOpen: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void }) {
   const sources = sourcesOf(wall);
-  const cells = sources.map((s) => ({ s, c: cellOf(feeds[s.id], now) }));
+  const cells = sources.map((s) => ({ s, c: cellOf(feeds[s.id], health[s.id], wall.pins?.[s.id], now) }));
   const count = (c: Cell) => cells.filter((x) => x.c === c).length;
   const [down, maint, unread, waiting] = [count("incident"), count("maintenance"), count("unread"), count("waiting")];
   // Open incidents first in the picture, as on the wall.
