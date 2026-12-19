@@ -1,25 +1,22 @@
-// The catalog's one way in to "the wall": what is on it, and adding or taking off a service. Same browser storage, key
-// and shape as the wall's own (STORE_KEY and Saved in app/page.tsx), so a change here shows on the wall on return.
-// ponytail: one wall per browser. When there are several (HIG-415), point readWall/writeWall at the chosen wall here;
-// nothing else in the catalog knows where the wall is kept.
-// ponytail: the wall page does not listen for changes from other tabs, so a wall left open in one tab writes its own copy
-// back on its next change and drops what the catalog added meanwhile. The catalog does listen. Fix on the wall side (HIG-415).
+// The catalog's one way in to "the wall": the wall the wall page shows now (lib/walls.ts), what is on it, and adding or
+// taking off a service. Only that wall changes; the others in this browser are left alone.
 import { DEFAULT_IDS, type Source } from "./feeds.ts";
 import { loadFeed } from "./parse.ts";
+import { change, contents, currentWall, loadWalls, type Saved, update, V1_KEY } from "./walls.ts";
 
-export const STORE_KEY = "statuswire:v1";
-export type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]>; order?: string[] };
+export type { Saved };
+// Every save also rewrites v1 with the current wall, so another tab's change to it shows up as a storage event on this key.
+export const STORE_KEY = V1_KEY;
 
-// As the wall reads it: nothing saved yet (or something unreadable) is the starter wall.
+// Storage the browser refuses reads as the starter wall, as the wall page shows it.
 export function readWall(): Saved {
   try {
-    const s = JSON.parse(localStorage.getItem(STORE_KEY) ?? "") as Saved;
-    return { ...s, ids: s.ids ?? [], custom: s.custom ?? [] };
+    return contents(currentWall(loadWalls()));
   } catch {
     return { ids: DEFAULT_IDS, custom: [] };
   }
 }
-export const writeWall = (s: Saved) => localStorage.setItem(STORE_KEY, JSON.stringify(s));
+export const writeWall = (s: Saved) => void change((w) => update(w, w.current, s));
 
 export const onWall = (s: Saved, id: string) => s.ids.includes(id) || s.custom.some((c) => c.id === id);
 
