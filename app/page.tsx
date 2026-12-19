@@ -661,13 +661,15 @@ export default function Home() {
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2 max-sm:flex-nowrap max-sm:gap-x-2 max-sm:pr-3 max-sm:pl-4">
         {shell && <SidebarTrigger className="-ml-1.5 sm:-mr-3" />}
         {/* On a wall the status line leads; the name only matters while setting it up. */}
+        {/* The name once: hidden while an open sidebar shows it at its top (data-brand), kept when the sidebar is collapsed
+            to icons, shows an organization instead, or is not there. */}
         {!fullscreen && (
           <>
-            <div className="flex items-center gap-2 max-sm:hidden">
+            <div className="flex items-center gap-2 max-sm:hidden group-has-[[data-state=expanded]_[data-brand]]/sidebar-wrapper:md:hidden">
               <Signal state="ok" className="size-2.5" />
               <span className="text-[17px] font-medium tracking-tight">statuswire</span>
             </div>
-            <div className="hidden h-5 w-px bg-border md:block" />
+            <div className="hidden h-5 w-px bg-border md:block group-has-[[data-state=expanded]_[data-brand]]/sidebar-wrapper:md:hidden" />
           </>
         )}
         <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full max-sm:order-none max-sm:w-auto max-sm:flex-1">

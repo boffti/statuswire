@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { Named } from "@/components/app-shell";
 import { Signal } from "@/components/wall";
 import { api, type Answer, type Me } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
@@ -33,15 +34,18 @@ export function ShellOrg() {
   const org = useMe()?.organization;
   if (!org)
     return (
-      <SidebarMenuButton size="lg" render={<Link href="/" />}>
-        <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
-          <Signal state="ok" className="size-2.5" />
-        </span>
-        <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">{T.appName}</span>
-      </SidebarMenuButton>
+      <Named label={T.appName}>
+        <SidebarMenuButton size="lg" data-brand render={<Link href="/" />}>
+          <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
+            <Signal state="ok" className="size-2.5" />
+          </span>
+          <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">{T.appName}</span>
+        </SidebarMenuButton>
+      </Named>
     );
   // ponytail: the name only. Switching organizations comes with HIG-400.
   return (
+    <Named label={org.name}>
     <SidebarMenuButton size="lg" render={<Link href="/" />}>
       <Avatar className="size-8 rounded-md text-xs">
         <AvatarFallback className="rounded-md">{initials(org.name)}</AvatarFallback>
@@ -51,6 +55,7 @@ export function ShellOrg() {
         <span className="truncate text-xs text-muted-foreground">{T.account.roles[org.role] ?? org.role}</span>
       </span>
     </SidebarMenuButton>
+    </Named>
   );
 }
 

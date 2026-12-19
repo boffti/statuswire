@@ -7,7 +7,8 @@
 // Open build has none of their code.
 import { ActivityIcon, BellIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactElement, type ReactNode } from "react";
+import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import {
   Sidebar,
   SidebarContent,
@@ -50,17 +51,32 @@ const useClose = () => {
   return () => setOpenMobile(false);
 };
 
+// Collapsed to icons, an entry's name shows in a small card beside it on hover or keyboard focus. A card, not coss's
+// tooltip: hover detail is always a styled card here.
+export function Named({ label, children }: { label: string; children: ReactElement }) {
+  const { state, isMobile } = useSidebar();
+  if (state === "expanded" || isMobile) return children;
+  return (
+    <PreviewCard>
+      <PreviewCardTrigger delay={150} closeDelay={0} render={children} />
+      <PreviewCardPopup side="right" sideOffset={10} className="w-auto px-2.5 py-1.5 text-xs font-medium">
+        {label}
+      </PreviewCardPopup>
+    </PreviewCard>
+  );
+}
+
 function Item({ item, here }: { item: (typeof main)[number] | (typeof bottom)[number]; here: Here }) {
   const Icon = item.icon;
   const close = useClose();
   return (
     <SidebarMenuItem>
-      {/* ponytail: no hover label when collapsed to icons; coss's tooltip is not allowed here (hover detail is a card).
-          The name is still read out, and Ctrl/Cmd+B or the edge opens the sidebar. */}
-      <SidebarMenuButton isActive={item.here === here} onClick={close} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
-        <Icon strokeWidth={1.5} />
-        <span>{item.label}</span>
-      </SidebarMenuButton>
+      <Named label={item.label}>
+        <SidebarMenuButton isActive={item.here === here} onClick={close} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
+          <Icon strokeWidth={1.5} />
+          <span>{item.label}</span>
+        </SidebarMenuButton>
+      </Named>
     </SidebarMenuItem>
   );
 }
@@ -98,12 +114,14 @@ function Nav({ here }: { here: Here }) {
                   <Org />
                 </Suspense>
               ) : (
-                <SidebarMenuButton size="lg" onClick={close} render={<Link href="/" />}>
-                  <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
-                    <Signal state="ok" className="size-2.5" />
-                  </span>
-                  <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">statuswire</span>
-                </SidebarMenuButton>
+                <Named label="statuswire">
+                  <SidebarMenuButton size="lg" onClick={close} data-brand render={<Link href="/" />}>
+                    <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
+                      <Signal state="ok" className="size-2.5" />
+                    </span>
+                    <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">statuswire</span>
+                  </SidebarMenuButton>
+                </Named>
               )}
             </SidebarMenuItem>
           </SidebarMenu>
