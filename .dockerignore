@@ -1,12 +1,21 @@
+# Patterns without **/ match only at the top of the build context; secrets and local state use **/ so a copy in any
+# folder (server/.dev.vars, test/accounts/.wrangler) stays out of the image too.
 .git
 .next
-node_modules
-.env*
+**/node_modules
+**/.env*
 .claude
-.DS_Store
+**/.DS_Store
 *.md
 !docs/docker.md
 Dockerfile
 .dockerignore
-npm-debug.log*
+**/npm-debug.log*
 site
+out
+**/.test-accounts
+**/.wrangler
+**/data
+**/.dev.vars
+**/*.db
+**/*.db-*

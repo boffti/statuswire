@@ -1,0 +1,33 @@
+// Every limit and lifetime the accounts server uses, in one place. Windows and lifetimes are in seconds.
+// The numbers for sign-in emails come from docs/accounts-threats.md; they are a starting guess, not measured.
+export const LIMITS = {
+  // Sign-in emails, counted when one is asked for, before anything is sent.
+  signInEmailsPerAddress: { max: 5, window: 15 * 60 },
+  signInEmailsPerIp: { max: 20, window: 60 * 60 },
+  // Every email this install sends in a day. EMAIL_DAILY_BUDGET replaces the number.
+  emailsPerDay: { max: 200, window: 24 * 60 * 60 },
+  // The day's hard ceiling on every email, as a multiple of the budget. Once the budget is spent, people with an
+  // account still get links, up to this; nothing goes out past it. EMAIL_DAILY_CEILING replaces the result.
+  emailCeilingTimesBudget: 3,
+  // Presses of "Continue" on the sign-in link page, and setup code tries, per IP.
+  linkConfirmsPerIp: { max: 30, window: 60 * 60 },
+  // The link page asking which address its link is for, per IP. Counted apart from the presses, so a busy office on
+  // one address gets 30 sign-ins an hour, not half that.
+  linkLookupsPerIp: { max: 30, window: 60 * 60 },
+  // The largest request body any /api route reads, in bytes. A bigger one is refused (413) before it is read.
+  requestBodyBytes: 64 * 1024,
+  // Every request to /api/auth/*, per IP and path (Better Auth's own limiter, kept in our counter table).
+  authRequestsPerIp: { max: 100, window: 10 },
+  // How long a sign-in link works. It works once.
+  signInLinkSeconds: 5 * 60,
+  // "Delete my data" needs a sign-in at least this recent.
+  freshSignInSeconds: 5 * 60,
+  // How long a setup code printed at start works, if no admin claims it.
+  setupCodeSeconds: 24 * 60 * 60,
+  // The longest organization name, and the longest person's name, in Unicode code points (what [...name].length
+  // counts; an emoji or an accented letter typed as one character is one), after cleaning.
+  orgNameMax: 100,
+  personNameMax: 100,
+} as const;
+
+export type Rule = { max: number; window: number };
