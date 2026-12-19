@@ -5,7 +5,7 @@ A wall can sit inside another page: a wiki, an intranet page, a dashboard or a s
 ## Get your embed link
 
 1. Open your own wall. (While you are looking at someone else's view link, the menu has no embed option.)
-2. Open the ⋯ menu and select **Copy embed code**.
+2. Open the ⋯ menu and select **Copy embed code**. It is greyed out until the page has loaded your wall from this browser, which takes a moment after the page opens.
 3. A message says how many services it holds. Feeds you pasted yourself are not in it.
 
 What you copied is an `<iframe>`:
@@ -14,7 +14,7 @@ What you copied is an `<iframe>`:
 <iframe src="https://app.statuswire.foo/embed#w=<code>" title="statuswire" style="width:100%;aspect-ratio:16/9;border:0" allow="screen-wake-lock" loading="lazy"></iframe>
 ```
 
-On your own copy of statuswire the address starts with your own host instead.
+`<code>` here stands for your wall's code: the real one is in what the app copies, so paste that rather than this example. On your own copy of statuswire the address starts with your own host instead.
 
 Paste that whole `<iframe>` into any web page or intranet page that accepts HTML. It fills the width it is given, 16 by 9.
 
@@ -38,8 +38,8 @@ Notion's help says that pretty much any online content can be embedded, and that
 
 ### Confluence Cloud
 
-1. While editing a page, type `/` or open the toolbar's macro list, and choose the **iFrame** macro.
-2. Give it the embed link as the page to show.
+1. While editing a page, select the macro from the toolbar, or type `/` and keep typing **iFrame** to filter the list, then select the **iFrame** macro.
+2. Configure it with the embed link. Atlassian's help page does not name the field the address goes in.
 3. Set **Height** and **Width** in pixels if the default size is wrong.
 
 ([Insert the iFrame macro](https://support.atlassian.com/confluence-cloud/docs/insert-the-iframe-macro/), read 2026-12-18.)
@@ -49,12 +49,11 @@ Notion's help says that pretty much any online content can be embedded, and that
 1. Edit the page. In the **Toolbox** on the right, select **See all web parts** and choose **Embed**.
 2. Select **Edit properties** and paste the whole `<iframe>` into the **Website address or embed code** box. SharePoint's help says a bare address works only for sites with their own embedding service, so use the embed code.
 
-SharePoint embeds only from sites its site collection admin allows. If you see "Embedding content from this website isn't allowed", ask that admin to add `app.statuswire.foo` (or your own host) under **Site settings** > **HTML Field Security** > **Allow contributors to insert iframes only from the following domains**. SharePoint's help also says embedded pages must use HTTPS. ([Embed web part](https://support.microsoft.com/en-us/office/embed-content-on-your-page-using-the-embed-web-part-721f3b2f-437f-45ef-ac4e-df29dba74de8), [Allow or restrict embedding](https://support.microsoft.com/en-us/office/allow-or-restrict-the-ability-to-embed-content-on-sharepoint-pages-e7baf83f-09d0-4bd1-9058-4aa483ee137b), read 2026-12-18.)
+SharePoint embeds only from sites its site collection admin allows. If you see "Embedding content from this website isn't allowed", ask that admin to browse to the root site of the site collection and add `app.statuswire.foo` (or your own host) under **Site settings** > **HTML Field Security** > **Allow contributors to insert iframes only from the following domains**. SharePoint's help also says embedded pages must use HTTPS. ([Embed web part](https://support.microsoft.com/en-us/office/embed-content-on-your-page-using-the-embed-web-part-721f3b2f-437f-45ef-ac4e-df29dba74de8), [Allow or restrict embedding](https://support.microsoft.com/en-us/office/allow-or-restrict-the-ability-to-embed-content-on-sharepoint-pages-e7baf83f-09d0-4bd1-9058-4aa483ee137b), read 2026-12-18.)
 
 ### Datadog dashboards
 
-1. Edit the dashboard and add an **Iframe** widget.
-2. Enter the embed link as its URL.
+In an **Iframe** widget, enter the embed link as the URL of the page to display.
 
 Through the API, the widget is `{"type": "iframe", "url": "<embed link>"}`. ([Iframe Widget](https://docs.datadoghq.com/dashboards/widgets/iframe/), read 2026-12-18.)
 
@@ -100,7 +99,7 @@ Where Markdown is not shown, use the image address in HTML:
 <a href="https://www.githubstatus.com"><img src="https://feeds.statuswire.foo/v1/badge/github.svg" alt="GitHub status" height="24"></a>
 ```
 
-The picture comes from statuswire's feed service, `https://feeds.statuswire.foo/v1/badge/<id>.svg`, and updates about once a minute. It is a pill 24 pixels tall: the vendor's logo, its name, a coloured dot and one word, **Operational**, **Incident**, **Maintenance** or **Unknown**. Doppler and Instatus have no logo, so their badges start with the name.
+The picture comes from statuswire's feed service, `https://feeds.statuswire.foo/v1/badge/<id>.svg`, where `<id>` stands for the service's catalogue id; **Copy badge** puts the real one in. The badge can be about a minute behind the vendor, and longer where the tool showing it, or a proxy in between, keeps its own copy of images. It is a pill 24 pixels tall: the vendor's logo, its name, a coloured dot and one word, **Operational**, **Incident**, **Maintenance** or **Unknown**. Doppler and Instatus have no logo, so their badges start with the name.
 
 ### Light and dark
 
@@ -119,10 +118,10 @@ Any other option, or `theme` together with `style=flat`, is not part of the badg
 
 **The tool you paste into** holds the whole embed link, including the code after `#`, because you gave it to them. It stores it in the page, dashboard or sign, and anyone who can see that page can copy the link and open the same wall. The code names only the catalogue services on the wall. Some tools pass the link on to services they use; Notion, for one, embeds through Iframely.
 
-**statuswire's servers never receive the code after `#`.** Browsers do not send that part of an address to any server.
+**The code after `#` itself never reaches statuswire's servers.** Browsers do not send that part of an address to any server. The feed service does still learn which catalogue services are on the wall, from the requests described next.
 
-**Each viewer's browser** loads the wall from `app.statuswire.foo`, which sees their IP address and browser details like any web request. The embedded wall then makes the same connections as any wall: it reads each vendor's status page, and asks the feed service for every vendor's state, for the logos of the services it shows, and sometimes for one vendor's history. From the logo and history requests the feed service learns which catalogue services are on that wall. The embedded wall loads no analytics, and it does not read or change any wall saved in the viewer's browser.
+**Each viewer's browser** loads the wall from `app.statuswire.foo`, which sees their IP address and browser details like any web request. The request usually also carries the address of the site showing the embed (the Referer header, often only its domain), so statuswire's hosting can learn which sites embed the wall. The embedded wall then makes the same connections as any wall: it reads each vendor's status page, and asks the feed service for every vendor's state, for the logos of the services it shows, and sometimes for one vendor's history. From the logo and history requests the feed service learns which catalogue services are on that wall. The embedded wall loads no analytics, and it does not read or change any wall saved in the viewer's browser.
 
-**A badge** is loaded from the feed service by whoever views the page it sits in. The feed service sees that request and its IP address, and nothing else. The logo is drawn inside the badge image itself, so showing a badge makes no other request.
+**A badge** is loaded from the feed service by whoever views the page it sits in. The feed service sees that request like any web request: the IP address, browser details and, usually, the address of the site the badge is on. Inside a GitHub README, GitHub's help says images pass through its Camo proxy, which hides the viewer's browser details, so the feed service sees GitHub's proxy rather than the viewer ([About anonymized URLs](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-anonymized-urls), read 2026-12-18). The logo is drawn inside the badge image itself, so showing a badge makes no other request.
 
 [TRUST.md](../TRUST.md) lists every connection in full.
