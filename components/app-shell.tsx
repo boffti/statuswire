@@ -7,7 +7,7 @@
 // Open build has none of their code.
 import { ActivityIcon, BellIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
-import { lazy, Suspense, useState, type ReactElement, type ReactNode } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import {
   Sidebar,
@@ -25,6 +25,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Signal } from "@/components/wall";
+import { onWalls, wallCount } from "@/lib/walls";
 
 const mode = process.env.NEXT_PUBLIC_MODE;
 const accounts = mode === "accounts";
@@ -34,7 +35,8 @@ const Person = mode === "open" ? null : lazy(() => import("@/components/shell-ac
 export type Here = "wall" | "catalog" | "activity" | "alerts" | "members" | "settings";
 
 const main = [
-  // ponytail: one wall for now, so "Walls" leads to it too. The walls list comes with saved walls (HIG-413).
+  // With one wall the entry is that wall; with several it is their list (app/walls). Accounts mode says "Walls" either
+  // way, as it always has. Fixed up from this browser's walls once the page has loaded (Nav).
   { here: "wall", href: "/", label: accounts ? "Walls" : "Wall", icon: LayoutGridIcon },
   { here: "catalog", href: "/catalog", label: "Catalog", icon: LibraryIcon },
   { here: "activity", href: "/activity", label: "Activity", icon: ActivityIcon },
@@ -72,7 +74,7 @@ export function Named({ label, children }: { label: string; children: ReactEleme
   );
 }
 
-function Item({ item, here }: { item: (typeof main)[number] | (typeof bottom)[number]; here: Here }) {
+function Item({ item, here }: { item: { here: Here; href: string; label: string; icon: (typeof main)[number]["icon"] }; here: Here }) {
   const Icon = item.icon;
   const close = useClose();
   return (
@@ -87,19 +89,21 @@ function Item({ item, here }: { item: (typeof main)[number] | (typeof bottom)[nu
   );
 }
 
-// title: a page's name, shown in a header with the sidebar's button. The wall leaves it out and puts that button in its
-// own header instead. off: no sidebar (the wall in TV mode, an embed, a view link, full screen). The frame around the
-// page stays the same either way, so turning the sidebar on or off never rebuilds the wall beneath it.
-export function AppShell({ here, title, off, children }: { here: Here; title?: string; off?: boolean; children: ReactNode }) {
+// title: a page's name, shown in a header with the sidebar's button; a node (a breadcrumb) is shown as it is. actions sit
+// at the header's other end. The wall leaves both out and puts that button in its own header instead. off: no sidebar
+// (the wall in TV mode, an embed, a view link, full screen). The frame around the page stays the same either way, so
+// turning the sidebar on or off never rebuilds the wall beneath it.
+export function AppShell({ here, title, actions, off, children }: { here: Here; title?: ReactNode; actions?: ReactNode; off?: boolean; children: ReactNode }) {
   return (
-    // Collapsed to icons on the wall, so its tiles keep their width; open on every other page.
-    <SidebarProvider defaultOpen={here !== "wall"} className="lg:h-dvh">
+    // Collapsed to icons on the wall, so its tiles keep their width; open on every other page (the walls pages have a title).
+    <SidebarProvider defaultOpen={here !== "wall" || !!title} className="lg:h-dvh">
       {!off && <Nav here={here} />}
       <SidebarInset render={title ? undefined : <div />} className="min-w-0">
         {title && (
           <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-5 py-2 max-sm:pl-4">
             <SidebarTrigger className="-ml-1.5" />
-            <h1 className="text-[15px] font-medium">{title}</h1>
+            {typeof title === "string" ? <h1 className="text-[15px] font-medium">{title}</h1> : title}
+            {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
           </header>
         )}
         {children}
@@ -110,6 +114,9 @@ export function AppShell({ here, title, off, children }: { here: Here; title?: s
 
 function Nav({ here }: { here: Here }) {
   const close = useClose();
+  // How many walls this browser has. The page's first HTML is the same for everyone, so it says one until it has loaded.
+  const walls = useSyncExternalStore(onWalls, wallCount, () => 1);
+  const items = main.map((item) => (item.here === "wall" && walls > 1 ? { ...item, href: "/walls", label: "Walls" } : item));
   return (
       <Sidebar collapsible="icon">
         <SidebarHeader>
@@ -136,7 +143,7 @@ function Nav({ here }: { here: Here }) {
         <SidebarContent>
           <SidebarGroup>
             <SidebarMenu>
-              {main.map((item) => (
+              {items.map((item) => (
                 <Item key={item.here} item={item} here={here} />
               ))}
             </SidebarMenu>

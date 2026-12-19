@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import Link from "next/link";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -9,7 +10,7 @@ import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup,
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
-import { DEFAULT_IDS, POPULAR, type Source } from "@/lib/feeds";
+import { POPULAR, type Source } from "@/lib/feeds";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Health, loadHealth, offPin, pinHealth, pinKey } from "@/lib/health";
@@ -24,10 +25,12 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { desktopFits, incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
 import { Kbd } from "@/components/ui/kbd";
 import NUMBERS from "@/lib/numbers.json";
-import { decodeWall, encodeWall } from "@/lib/wall-link";
+import { decodeWall, encodeWall, shareLinks } from "@/lib/wall-link";
+import { change, contents, currentWall, find, loadWalls, onWalls, type Saved, update } from "@/lib/walls";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
 import { AppShell } from "@/components/app-shell";
+import { copyBadge, hasBadge } from "@/components/walls";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 // Only on an install with accounts. NEXT_PUBLIC_MODE is fixed at build time, so an Open build drops the import and
@@ -35,7 +38,6 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 const AccountChip =
   process.env.NEXT_PUBLIC_MODE === "open" ? null : lazy(() => import("@/components/account-chip").then((m) => ({ default: m.AccountChip })));
 
-const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
 const WAVE_MS = 900; // how long the theme wave takes to cross the page
 const THEME_KEY = "statuswire:theme"; // "light" or "dark"; absent means follow the system. Read before first paint in layout.tsx
@@ -44,16 +46,11 @@ const SEEN_KEY = "statuswire:seen"; // when this browser last had the wall in vi
 const AWAY_MS = 30 * 60_000; // gone for longer than this and the rail says what changed meanwhile
 const REFRESH_MS = 2 * 60 * 1000;
 
-// `pins`: per service, the parts this person depends on. The wall ignores the rest of that service.
-// `order`: the person's own arrangement of the wall, as service ids. Absent until they move something.
-type Saved = { ids: string[]; custom: Source[]; pins?: Record<string, string[]>; order?: string[] };
-
-const ownWall = (): Saved => {
-  try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) ?? "") as Saved;
-  } catch {
-    return { ids: DEFAULT_IDS, custom: [] };
-  }
+// This browser's walls (lib/walls.ts): the page shows the current one, and its edits go to that wall only.
+const ownWall = (id?: string) => {
+  const all = loadWalls();
+  const w = id ? find(all, id) : currentWall(all);
+  return w && { id: w.id, name: w.name.trim() || "Untitled wall", several: all.walls.length > 1, saved: contents(w) };
 };
 
 // A view link: `#w=<code>` holds a set of catalogue services by their permanent numbers (lib/numbers.json,
@@ -270,35 +267,56 @@ export default function Home() {
     const load = () => {
       const e = isEmbed();
       const read = readLink(location.hash);
-      // An embed shows a view link and nothing else: never this browser's own wall, so it never touches STORE_KEY.
+      // An embed shows a view link and nothing else: never this browser's own walls, so it never touches their storage.
       const v: View | null = e && !(read && "ids" in read) ? (read ?? { error: "This embed has no wall in its link" }) : read;
       setEmbed(e);
       setWall(e || new URLSearchParams(location.search).has("wall"));
       setView(v);
-      setSaved(v ? { ids: "ids" in v ? v.ids : [], custom: [] } : ownWall());
+      if (v) setMine(null);
+      setSaved(v ? { ids: "ids" in v ? v.ids : [], custom: [] } : showOwn());
     };
     load();
     window.addEventListener("hashchange", load);
     return () => window.removeEventListener("hashchange", load);
   }, []);
+  // Which of this browser's walls is on screen: edits are saved to it, even if another tab makes a different wall current.
+  const [mine, setMine] = useState<{ id: string; name: string; several: boolean } | null>(null);
+  const showOwn = () => {
+    const { saved, ...w } = ownWall()!;
+    setMine(w);
+    return saved;
+  };
+  // Every edit is made twice: to what is on screen, and to this wall as stored now, so it lands on top of whatever
+  // another tab or the settings page changed meanwhile. Nothing is ever saved from what this page read earlier.
+  // ponytail: a wall deleted in another tab is not brought back by an edit here; that edit is dropped.
+  const edit = (f: (x: Saved) => Saved) => {
+    setSaved((x) => x && f(x));
+    if (mine && !view) change((s) => (find(s, mine.id) ? update(s, mine.id, f(contents(find(s, mine.id)!))) : s));
+  };
+  // And when this wall changes elsewhere (another tab, the walls pages), the page shows it.
   useEffect(() => {
-    if (saved && !view) localStorage.setItem(STORE_KEY, JSON.stringify(saved));
-  }, [saved, view]);
+    if (!mine || view) return;
+    return onWalls(() => {
+      const now = ownWall(mine.id);
+      if (!now) return;
+      const { saved: next, ...w } = now;
+      setSaved((x) => (JSON.stringify(x) === JSON.stringify(next) ? x : next));
+      if (w.name !== mine.name || w.several !== mine.several) setMine(w);
+    });
+  }, [mine, view]);
   const viewing = !!view && "ids" in view;
   const leaveView = () => {
     history.pushState(null, "", location.pathname + location.search);
     setView(null);
-    setSaved(ownWall());
+    setSaved(showOwn());
   };
   // The link for the wall as it is: its catalogue services only. Or the same wall as an <iframe> for another site,
   // pointing at /embed, the one address that may be framed (public/_headers).
   const copyLink = async (asEmbed?: boolean) => {
     if (!saved) return;
     const ids = sources.filter((s) => !saved.custom.includes(s)).map((s) => NUMBER[s.id]);
-    const code = encodeWall(ids);
-    const link = asEmbed
-      ? `<iframe src="${location.origin}${location.pathname.replace(/[^/]*$/, "")}embed#w=${code}" title="statuswire" style="width:100%;aspect-ratio:16/9;border:0" allow="screen-wake-lock" loading="lazy"></iframe>`
-      : `${location.origin}${location.pathname}#w=${code}`;
+    const links = shareLinks(encodeWall(ids), location.origin, location.pathname);
+    const link = asEmbed ? links.embed : links.view;
     const left = saved.custom.length;
     try {
       await navigator.clipboard.writeText(link);
@@ -524,15 +542,15 @@ export default function Home() {
     return { count: inc.length, longest: longest && longest.ms > 60_000 ? longest : undefined, most: most && { name: most[0], n: most[1]!.length } };
   }, [all, now]);
 
-  const toggle = (id: string, on: boolean) => setSaved((s) => s && { ...s, ids: on ? [...s.ids, id] : s.ids.filter((x) => x !== id) });
+  const toggle = (id: string, on: boolean) => edit((s) => ({ ...s, ids: on ? [...s.ids.filter((x) => x !== id), id] : s.ids.filter((x) => x !== id) }));
   const remove = (s: Source) => {
-    setSaved((x) => x && { ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) });
+    edit((x) => ({ ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) }));
     setSelected(null);
   };
   // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
   // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
-  const place = (id: string, onto: string) => setSaved((x) => x && { ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) });
-  const addCustom = (s: Source) => setSaved((x) => x && { ...x, custom: [...x.custom, s] });
+  const place = (id: string, onto: string) => edit((x) => ({ ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) }));
+  const addCustom = (s: Source) => edit((x) => ({ ...x, custom: [...x.custom.filter((c) => c.id !== s.id), s] }));
 
   const away = useMemo(() => (since ? missed(all, since) : []), [all, since]);
   // One line per service with something open: its incident if it has one, else its maintenance. Incidents first, oldest first.
@@ -673,6 +691,8 @@ export default function Home() {
           </>
         )}
         <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full max-sm:order-none max-sm:w-auto max-sm:flex-1">
+          {/* With several walls, which one this is. Not on a view link, which is someone else's wall. */}
+          {mine?.several && !viewing && <span className="shrink-0 text-[15px] text-muted-foreground max-sm:hidden">{mine.name}</span>}
           {ready && (unread && summaryState === "ok" ? <span className="size-2 shrink-0 rounded-full bg-muted-foreground/50" /> : <Signal state={summaryState} live />)}
           <h1 className="truncate text-[15px] font-medium">{phone && ready ? phoneSummary({ total: sources.length, down: down.size, maint: new Set(open.filter((o) => o.item.state === "maintenance" && !down.has(o.source.id)).map((o) => o.source.id)).size, unread }) : summary}</h1>
         </div>
@@ -690,6 +710,8 @@ export default function Home() {
                 <>
                   <MenuItem onClick={() => copyLink()} disabled={!saved}>Get view link</MenuItem>
                   <MenuItem onClick={() => copyLink(true)} disabled={!saved}>Copy embed code</MenuItem>
+                  {mine && <MenuItem render={<Link href={`/walls/settings?id=${encodeURIComponent(mine.id)}`} />}>Wall settings</MenuItem>}
+                  <MenuItem render={<Link href="/walls" />}>Your walls</MenuItem>
                   <MenuSeparator />
                   <MenuCheckboxItem variant="switch" checked={notify} onCheckedChange={toggleNotify}>
                     Notify me about incidents
@@ -953,7 +975,7 @@ export default function Home() {
         source={selected}
         result={selected ? raw[selected.id] : undefined}
         pins={(selected && saved?.pins?.[selected.id]) || []}
-        onPins={viewing || wall ? undefined : (next) => selected && setSaved((x) => x && { ...x, pins: { ...x.pins, [selected.id]: next } })}
+        onPins={viewing || wall ? undefined : (next) => selected && edit((x) => ({ ...x, pins: { ...x.pins, [selected.id]: next } }))}
         now={now}
         onClose={() => setSelected(null)}
         onRemove={viewing || wall ? undefined : remove}
@@ -1263,8 +1285,7 @@ function DetailDialog({
                   </Button>
                 </>
               )}
-              {/* A badge for a README, drawn by the feed service, which has catalogue services only. */}
-              {LIVE && POPULAR.some((p) => p.id === source.id) && (
+              {hasBadge(source) && (
                 <Button variant="ghost" size="sm" onClick={() => copyBadge(source)}>
                   Copy badge
                 </Button>
@@ -1278,17 +1299,6 @@ function DetailDialog({
       </DialogPopup>
     </Dialog>
   );
-}
-
-// Markdown for a README: the feed service's badge for this service, linking to its status page.
-async function copyBadge(source: Source) {
-  const md = `[![${source.name} status](${LIVE}/v1/badge/${source.id}.svg)](${source.page || source.url})`;
-  try {
-    await navigator.clipboard.writeText(md);
-    toastManager.add({ title: "Badge copied as Markdown", description: "It shows this service’s state from the feed service, and updates about once a minute.", type: "success" });
-  } catch {
-    toastManager.add({ title: "The badge could not be copied", description: md, type: "error" });
-  }
 }
 
 const Count = ({ n }: { n: number }) => <span className="ml-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">{n}</span>;

@@ -84,3 +84,14 @@ export function decodeWall(code: string): Decoded {
   // A code is only ever written one way, so anything else was damaged, even if its check code happened to match.
   return encodeWall(numbers) === code ? { numbers } : fail("not written by statuswire");
 }
+
+// The three ways to show a wall elsewhere, for a code and the wall's own address (`path`, as on the wall: "/"). The wall's
+// menu and the wall settings page both copy these, so they always agree. The TV link is the view link in wall mode
+// (docs/wall-on-a-tv.md). The embed points at /embed beside the wall, the one address other sites may frame.
+export function shareLinks(code: string, origin: string, path: string) {
+  return {
+    view: `${origin}${path}#w=${code}`,
+    tv: `${origin}${path}?wall#w=${code}`,
+    embed: `<iframe src="${origin}${path.replace(/[^/]*$/, "")}embed#w=${code}" title="statuswire" style="width:100%;aspect-ratio:16/9;border:0" allow="screen-wake-lock" loading="lazy"></iframe>`,
+  };
+}
