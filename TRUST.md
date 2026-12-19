@@ -122,7 +122,7 @@ Walls stay in your browser in every mode.
 
 ## Page views on the hosted sites
 
-The hosted wall (app.statuswire.foo) and the landing page (statuswire.foo) count page views with [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) and [GoatCounter](https://www.goatcounter.com/). Each is switched on at build time by its own variable, and both pages use the same code for it, `components/analytics.ts`. A build without the variables has no analytics script in its pages and sends nothing to either service. A copy you build yourself counts nothing unless you set them. The embedded wall, `/embed`, loads neither script even when they are set: it sits on someone else's site, and their visitors are not counted.
+The hosted wall (app.statuswire.foo) and the landing page (statuswire.foo) count page views with [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) and [GoatCounter](https://www.goatcounter.com/). Each is switched on at build time by its own variable, and both pages use the same code for it, `components/analytics.ts`. A build without the variables has no analytics script in its pages and sends nothing to either service. A copy you build yourself counts nothing unless you set them. The embedded wall, `/embed`, loads neither script even when they are set: it sits on someone else's site, and their visitors are not counted. A build in Owner or Accounts mode loads neither script on any page, even when they are set: its sign-in link page holds the link's token in its address.
 
 Neither one is told which services are on your wall. Both see your IP address and browser details, as any web request does.
 

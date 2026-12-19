@@ -17,6 +17,7 @@
     "accounts:worker": "WRANGLER_SEND_METRICS=false wrangler dev -c server/wrangler.jsonc --local-upstream localhost:8787",
     "test:accounts": "MODE=accounts pnpm build:static && for r in node worker; do RUNTIME=$r node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts || exit 1; done",
     "test:open-build": "pnpm build:static && node test/accounts/open-build.check.ts",
+    "test:account-analytics": "node test/accounts/account-analytics.check.ts",
     "deploy:site": "NEXT_TELEMETRY_DISABLED=1 pnpm site:build && WRANGLER_SEND_METRICS=false pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.173.1 deploy --config site/wrangler.jsonc"
   },
   "dependencies": {
