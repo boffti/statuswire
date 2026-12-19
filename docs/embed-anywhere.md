@@ -20,7 +20,7 @@ What you copied is an `<iframe>`:
 
 Paste that whole `<iframe>` into any web page or intranet page that accepts HTML. It fills the width it is given, 16 by 9.
 
-<img src="embed-in-a-page.png" alt="A plain white web page titled Team status, with a short paragraph and below it the embedded wall: an open Cloudflare incident across the top and tiles for Claude, GitHub, OpenAI, Slack and Vercel" width="600" />
+<img src="embed-in-a-page.png" alt="A plain dark web page titled Team status, with a short paragraph and below it the embedded wall: an open Cloudflare incident across the top and tiles for Claude, GitHub, OpenAI, Slack and Vercel" width="600" />
 
 An embedded wall inside an ordinary page, 720 pixels wide.
 
