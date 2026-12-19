@@ -22,7 +22,7 @@ export default function Setup() {
     setBusy(true);
     const r = await api("/api/setup", { code: code.trim(), email: email.trim() });
     setBusy(false);
-    const text = r.ok ? T.setup.sent : r.status === 409 ? T.setup.done : r.status === 429 ? T.setup.tooMany : T.setup.wrong;
+    const text = r.ok ? T.setup.sent : r.status === 409 ? (r.data.error === "account_exists" ? T.setup.taken : T.setup.done) : r.status === 429 ? T.setup.tooMany : T.setup.wrong;
     setResult({ ok: r.ok, text });
   }
 

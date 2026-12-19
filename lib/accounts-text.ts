@@ -91,6 +91,7 @@ export const T = {
     sent: "A sign-in link is on its way. Open it to finish.",
     wrong: "That code is wrong or has expired. Restart the server for a new one.",
     done: "This install already has an admin.",
+    taken: "That address already has an account here. Use an address with no account yet.",
     tooMany: "Too many tries. Wait and try again.",
   },
 

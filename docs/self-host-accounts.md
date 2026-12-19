@@ -44,7 +44,7 @@ A new install has no admin, so the server prints a one-time setup code to its lo
 {"level":"warn","event":"setup_code","code":"ABCD-EFGH-JKLM","open":"https://status.example.com/setup",...}
 ```
 
-Open `/setup`, enter the code and your email address, and open the link that arrives. That makes you the instance admin. Each code works for 24 hours, and every code stops working once an admin exists. On Cloudflare the code is printed on the first request after a deploy, not at start-up; read it in Workers Logs.
+Open `/setup`, enter the code and your email address, and open the link that arrives. That makes you the instance admin. Use an address that has no account here yet: one that has is refused, since the admin role is given only when an account is made. Each code works for 24 hours, and every code stops working once an admin exists. On Cloudflare the code is printed on the first request after a deploy, not at start-up; read it in Workers Logs.
 
 ## On Cloudflare (D1)
 

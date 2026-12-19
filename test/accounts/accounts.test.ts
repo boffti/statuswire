@@ -796,6 +796,10 @@ describe(`accounts on ${runtime}`, () => {
       const code = String(events(closed).find((e) => e.event === "setup_code")?.code);
       assert.match(code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
       assert.equal((await call(closed, "/api/setup", { body: { code: "AAAA-BBBB-CCCC", email: "admin@example.com" }, ip: freshIp() })).status, 403);
+      // An address that already has an account would get a link and no admin role: refused, and nothing is sent.
+      closed.db().prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)").run(crypto.randomUUID(), "had-account@example.com");
+      const taken = await call(closed, "/api/setup", { body: { code, email: "Had-Account@example.com" }, ip: freshIp() });
+      assert.deepEqual([taken.status, taken.body.error], [409, "account_exists"]);
       assert.equal((await call(closed, "/api/setup", { body: { code, email: "admin@example.com" }, ip: freshIp() })).status, 200);
       const token = await mailFor(closed, "admin@example.com");
       const used = await call(closed, "/api/sign-in/link", { body: { token }, ip: freshIp() });

@@ -81,7 +81,7 @@ const routes = {
     responses: {
       200: json(z.object({ ok: z.literal(true) }), "A sign-in link was sent"),
       403: json(Problem, "Wrong or expired code"),
-      409: json(Problem, "This install already has an admin"),
+      409: json(Problem, "This install already has an admin (already_set_up), or the address already has an account (account_exists)"),
       429: json(Problem, "Too many tries"),
     },
   }),
@@ -293,6 +293,12 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     if (!found || found.expiresAt < new Date()) {
       log("warn", "setup_code_refused");
       return c.json({ error: "wrong_code" }, 403);
+    }
+    // The admin role is given only when the account is made (auth.ts, user.create.before), so an address that already
+    // has an account would get a link and no role.
+    if (await db.query.user.findFirst({ where: sql`lower(${user.email}) = ${email.toLowerCase()}`, columns: { id: true } })) {
+      log("info", "setup_refused", { reason: "account_exists" });
+      return c.json({ error: "account_exists" }, 409);
     }
     const h = await allowAsk(c, email.toLowerCase());
     if (!h.allowed) return tooMany(c, h.retryAfter);
