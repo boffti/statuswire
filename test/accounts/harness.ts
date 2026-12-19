@@ -1,0 +1,185 @@
+// Test only: starts the accounts server on either runtime, reads its log (where the console mail sender prints sign-in
+// links), reaches into its database to move time, and makes requests as a chosen visitor.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+
+export type Runtime = "node" | "worker";
+export type Server = {
+  base: string;
+  logPath: string;
+  stop: () => Promise<void>;
+  log: () => string;
+  db: () => Database.Database;
+};
+
+const root = new URL("../..", import.meta.url).pathname;
+export const scratch = process.env.TEST_SCRATCH || join(root, ".test-accounts");
+
+export const SECRET = "test-secret-0123456789abcdef0123456789abcdef";
+
+async function waitFor(base: string, child: ChildProcess, ms = 60_000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (child.exitCode !== null) throw new Error(`server exited with ${child.exitCode}`);
+    const ok = await fetch(`${base}/api/health`).then((r) => r.ok, () => false);
+    if (ok) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`server at ${base} did not start`);
+}
+
+function stopper(child: ChildProcess) {
+  return () =>
+    new Promise<void>((resolve) => {
+      if (child.exitCode !== null) return resolve();
+      child.once("exit", () => resolve());
+      child.kill("SIGTERM");
+      setTimeout(() => child.kill("SIGKILL"), 5000);
+    });
+}
+
+export async function start(runtime: Runtime, name: string, port: number, vars: Record<string, string>): Promise<Server> {
+  const dir = join(scratch, `${runtime}-${name}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const logPath = join(dir, "server.log");
+  const out = createWriteStream(logPath);
+  const base = `http://localhost:${port}`;
+  const all = { BASE_URL: base, ...vars };
+  let child: ChildProcess;
+  let dbFile: () => string;
+
+  if (runtime === "node") {
+    const file = join(dir, "statuswire.db");
+    child = spawn(process.execPath, ["--import", "./test/accounts/node-preload.ts", "server/node.ts"], {
+      cwd: root,
+      // x-test-ip unless the test sets CLIENT_IP_HEADER itself.
+      env: { ...process.env, CLIENT_IP_HEADER: "x-test-ip", ...all, PORT: String(port), DB_FILE: file },
+    });
+    dbFile = () => file;
+  } else {
+    const wrangler = join(root, "node_modules/.bin/wrangler");
+    const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" };
+    const config = "test/accounts/wrangler.test.jsonc";
+    const migrate = spawnSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", dir, "-c", config], { cwd: root, env, encoding: "utf8" });
+    if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr || migrate.stdout}`);
+    const flags = Object.entries(all).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
+    child = spawn(
+      wrangler,
+      ["dev", "-c", config, "--port", String(port), "--inspector-port", String(port + 1000), "--ip", "localhost", "--persist-to", dir, "--show-interactive-dev-session=false", ...flags],
+      { cwd: root, env },
+    );
+    dbFile = () => {
+      const d = join(dir, "v3/d1/miniflare-D1DatabaseObject");
+      const f = readdirSync(d).find((n) => n.endsWith(".sqlite"));
+      if (!f) throw new Error("no local D1 file");
+      return join(d, f);
+    };
+  }
+  child.stdout?.pipe(out);
+  child.stderr?.pipe(out);
+  await waitFor(base, child);
+  let handle: Database.Database | undefined;
+  return {
+    base,
+    logPath,
+    stop: async () => {
+      handle?.close();
+      await stopper(child)();
+    },
+    log: () => (existsSync(logPath) ? readFileSync(logPath, "utf8") : ""),
+    db: () => (handle ??= new Database(dbFile())),
+  };
+}
+
+// The JSON lines the server logged, newest last.
+export function events(s: Server): Record<string, unknown>[] {
+  return s
+    .log()
+    .split("\n")
+    // Wrangler colours its lines; strip that and anything before the JSON.
+    .map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""))
+    .map((l) => l.slice(l.indexOf("{")))
+    .flatMap((l) => {
+      try {
+        const o = JSON.parse(l);
+        return o && typeof o === "object" && "event" in o ? [o] : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
+export async function mailFor(s: Server, email: string, after = 0): Promise<string> {
+  for (let i = 0; i < 40; i++) {
+    const mails = events(s).filter((e) => e.event === "mail_console" && e.to === email);
+    if (mails.length > after) {
+      const m = /#token=([^\s]+)/.exec(String(mails[mails.length - 1].text));
+      if (m) return decodeURIComponent(m[1]);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`no sign-in email for ${email}`);
+}
+
+export const mailCount = (s: Server, email: string) => events(s).filter((e) => e.event === "mail_console" && e.to === email).length;
+
+// The log line that ends each asking for a sign-in email, written after the answer: skipped, handed to the mail
+// sender, or failed.
+export const askEnded = (e: Record<string, unknown>) => ["sign_in_email_skipped", "sign_in_email_queued", "sign_in_email_failed"].includes(String(e.event));
+export const askEnds = (s: Server) => events(s).filter(askEnded).length;
+
+// Waits until check() is true, up to ms; returns whether it became true. For work the server does after answering.
+export async function until(check: () => boolean, ms = 6000): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) return false;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return true;
+}
+
+let ipSeq = 0;
+export const freshIp = () => `10.9.${Math.floor(++ipSeq / 250)}.${(ipSeq % 250) + 1}`;
+
+export type Reply = { status: number; body: Record<string, unknown>; cookie: string | null; headers: Headers };
+
+// A request as one visitor: a fixed IP, an optional session cookie, and this site's Origin unless told otherwise.
+export async function call(s: Server, path: string, o: { body?: unknown; cookie?: string | null; ip?: string; origin?: string | null; type?: string; method?: string } = {}): Promise<Reply> {
+  const headers: Record<string, string> = { "x-test-ip": o.ip ?? "10.0.0.1" };
+  const method = o.method ?? (o.body === undefined ? "GET" : "POST");
+  if (method !== "GET") {
+    if (o.origin !== null) headers.origin = o.origin ?? s.base;
+    headers["content-type"] = o.type ?? "application/json";
+  }
+  if (o.cookie) headers.cookie = o.cookie;
+  const res = await fetch(s.base + path, { method, headers, body: o.body === undefined ? undefined : typeof o.body === "string" ? o.body : JSON.stringify(o.body), redirect: "manual" });
+  const text = await res.text();
+  let body: Record<string, unknown> = {};
+  try {
+    body = JSON.parse(text);
+  } catch {}
+  const session = res.headers.getSetCookie().find((c) => c.startsWith("__Host-sw_session="));
+  return { status: res.status, body, cookie: session ? session.split(";")[0] : null, headers: res.headers };
+}
+
+// Ask for a link and use it, as a person would: returns the session cookie and where the server says to go next.
+export async function signInTo(s: Server, email: string, next?: string, ip = freshIp()): Promise<{ cookie: string; next: string }> {
+  const before = mailCount(s, email);
+  const sent = await call(s, "/api/auth/sign-in/magic-link", { body: { email }, ip });
+  if (sent.status !== 200) throw new Error(`sign-in email refused: ${sent.status} ${JSON.stringify(sent.body)}`);
+  const token = await mailFor(s, email, before);
+  const used = await call(s, "/api/sign-in/link", { body: { token, ...(next !== undefined && { next }) }, ip });
+  if (used.status !== 200 || !used.cookie) throw new Error(`link refused: ${used.status} ${JSON.stringify(used.body)}`);
+  return { cookie: used.cookie, next: String(used.body.next) };
+}
+
+export const signIn = async (s: Server, email: string, ip = freshIp()) => (await signInTo(s, email, undefined, ip)).cookie;
+
+// Everything a visitor can see of an answer: status, headers (but the date) and body.
+export const seen = (r: Reply) => ({ status: r.status, headers: [...r.headers].filter(([k]) => k !== "date"), body: r.body });
+
+// The log lines written after `from` characters, for checking what one request wrote.
+export const logSince = (s: Server, from: number) => s.log().slice(from);
