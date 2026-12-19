@@ -65,7 +65,7 @@ To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http:/
 | --- | --- | --- |
 | `MODE` | at build and start | `open`, `owner` or `accounts`. |
 | `BASE_URL` | yes | The address people use, origin only, `https://` (`http://` only for localhost). Sign-in links and cross-site checks use it. |
-| `BETTER_AUTH_SECRET` | yes | At least 32 characters; `openssl rand -base64 32` makes one. The server refuses to run with a missing, short or published example secret. |
+| `BETTER_AUTH_SECRET` | yes | At least 32 characters; `openssl rand -base64 32` makes one. The server refuses to run with a missing, short or published example secret, or one that is not random (fewer than 8 different characters, or one part repeated). Spaces around it are ignored. |
 | `SIGNUP` | no | `closed` (default) or `open`. Closed: only people with an account, and the first admin, can sign in. Not allowed in Owner mode. |
 | `MAIL` | no | `console` (default, localhost only: prints each email, link included, to the log), `smtp` (Node only) or `ses`. |
 | `MAIL_FROM` | with smtp or ses | The sender, for example `statuswire <status@example.com>`. |

@@ -25,8 +25,9 @@ export type Config = {
 
 export class ConfigError extends Error {}
 
-// Better Auth's built-in fallback secret, public in its source. A cookie signed with it can be forged by anyone.
-const KNOWN_SECRETS = ["better-auth-secret-12345678901234567890"];
+// Secrets that are public: Better Auth's built-in fallback (in its source), and the one this repo's tests used to
+// have. A cookie signed with either can be forged by anyone.
+const KNOWN_SECRETS = ["better-auth-secret-12345678901234567890", "test-secret-0123456789abcdef0123456789abcdef"];
 
 export function readMode(env: Env): Mode {
   const mode = env.MODE || "open";
@@ -44,10 +45,14 @@ export function readConfig(env: Env): Config {
     return v ?? "";
   };
 
-  const secret = env.BETTER_AUTH_SECRET ?? "";
+  const secret = env.BETTER_AUTH_SECRET?.trim() ?? "";
   if (!secret) problems.push("BETTER_AUTH_SECRET is not set. Make one with: openssl rand -base64 32");
   else if (secret.length < 32) problems.push("BETTER_AUTH_SECRET is shorter than 32 characters");
   else if (KNOWN_SECRETS.includes(secret)) problems.push("BETTER_AUTH_SECRET is a published default value");
+  // A made-up value rather than a random one. 32 random characters, even hex digits only, have far more than 7
+  // different characters (fewer happens about once in 28 million tries), and are not one short part repeated.
+  else if (new Set(secret).size < 8 || /^(.+?)\1+$/s.test(secret))
+    problems.push("BETTER_AUTH_SECRET is not random: too few different characters, or one part repeated. Make one with: openssl rand -base64 32");
 
   let baseURL = need("BASE_URL").replace(/\/+$/, "");
   let origin = "";

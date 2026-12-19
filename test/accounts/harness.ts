@@ -1,6 +1,7 @@
 // Test only: starts the accounts server on either runtime, reads its log (where the console mail sender prints sign-in
 // links), reaches into its database to move time, and makes requests as a chosen visitor.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -17,7 +18,8 @@ export type Server = {
 const root = new URL("../..", import.meta.url).pathname;
 export const scratch = process.env.TEST_SCRATCH || join(root, ".test-accounts");
 
-export const SECRET = "test-secret-0123456789abcdef0123456789abcdef";
+// A new one each run: a fixed secret in the repo would be public, and the server refuses public secrets.
+export const SECRET = randomBytes(32).toString("base64");
 
 async function waitFor(base: string, child: ChildProcess, ms = 60_000) {
   const until = Date.now() + ms;
