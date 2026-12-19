@@ -466,8 +466,9 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     throw e;
   });
 
-  // A new install with no instance admin prints a one-time setup code to its log. Each start prints a new one; any
-  // printed code works until it expires or an admin exists, and then all of them are removed.
+  // A new install with no instance admin prints a one-time setup code to its log. Each start (on Cloudflare, each new
+  // Worker instance) prints a new one; any printed code works until it expires or an admin exists, and then all of
+  // them are removed.
   async function printSetupCode() {
     if (await adminExists()) return;
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
