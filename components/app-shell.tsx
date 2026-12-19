@@ -1,0 +1,165 @@
+"use client";
+
+// The frame every screen sits in: the sidebar and the page beside it. The wall leaves it out in wall (TV) mode, in an
+// embed, on a view link and in full screen (app/page.tsx), so those look exactly as they did before it existed.
+// What it shows depends on MODE: one wall and no account parts when sign-in is off (the default); in Accounts mode
+// "Walls", Members, the organization and the signed-in person. The account parts load only when MODE is not open, so an
+// Open build has none of their code.
+import { ActivityIcon, BellIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
+import Link from "next/link";
+import { lazy, Suspense, useState, type ReactElement, type ReactNode } from "react";
+import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { Signal } from "@/components/wall";
+
+const mode = process.env.NEXT_PUBLIC_MODE;
+const accounts = mode === "accounts";
+const Org = accounts ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
+const Person = mode === "open" ? null : lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellPerson })));
+
+export type Here = "wall" | "catalog" | "activity" | "alerts" | "members" | "settings";
+
+const main = [
+  // ponytail: one wall for now, so "Walls" leads to it too. The walls list comes with saved walls (HIG-413).
+  { here: "wall", href: "/", label: accounts ? "Walls" : "Wall", icon: LayoutGridIcon },
+  { here: "catalog", href: "/catalog", label: "Catalog", icon: LibraryIcon },
+  { here: "activity", href: "/activity", label: "Activity", icon: ActivityIcon },
+  { here: "alerts", href: "/alerts", label: "Alerts", icon: BellIcon },
+] as const;
+const bottom = [
+  ...(accounts ? [{ here: "members", href: "/members", label: "Members", icon: UsersIcon } as const] : []),
+  { here: "settings", href: "/settings", label: "Settings", icon: SlidersHorizontalIcon } as const,
+];
+
+// On a phone the sidebar is a menu over the page: close it on a choice, even one that stays on this page.
+const useClose = () => {
+  const { setOpenMobile } = useSidebar();
+  return () => setOpenMobile(false);
+};
+
+// Collapsed to icons, an entry's name shows in a small card beside it on hover or keyboard focus. A card, not coss's
+// tooltip: hover detail is always a styled card here.
+// The card is always there and only kept shut while the sidebar is expanded (or a phone menu): swapping the entry in and
+// out of it would rebuild the link and lose keyboard focus on Ctrl/Cmd+B.
+export function Named({ label, children }: { label: string; children: ReactElement }) {
+  const { state, isMobile } = useSidebar();
+  const shown = state === "collapsed" && !isMobile;
+  const [open, setOpen] = useState(false);
+  if (open && !shown) setOpen(false); // a card left open when the sidebar expanded must not come back on the next collapse
+  return (
+    <PreviewCard open={shown && open} onOpenChange={setOpen}>
+      <PreviewCardTrigger delay={150} closeDelay={0} render={children} />
+      {shown && (
+        <PreviewCardPopup side="right" sideOffset={10} className="w-auto px-2.5 py-1.5 text-xs font-medium">
+          {label}
+        </PreviewCardPopup>
+      )}
+    </PreviewCard>
+  );
+}
+
+function Item({ item, here }: { item: (typeof main)[number] | (typeof bottom)[number]; here: Here }) {
+  const Icon = item.icon;
+  const close = useClose();
+  return (
+    <SidebarMenuItem>
+      <Named label={item.label}>
+        <SidebarMenuButton isActive={item.here === here} onClick={close} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
+          <Icon strokeWidth={1.5} />
+          <span>{item.label}</span>
+        </SidebarMenuButton>
+      </Named>
+    </SidebarMenuItem>
+  );
+}
+
+// title: a page's name, shown in a header with the sidebar's button. The wall leaves it out and puts that button in its
+// own header instead. off: no sidebar (the wall in TV mode, an embed, a view link, full screen). The frame around the
+// page stays the same either way, so turning the sidebar on or off never rebuilds the wall beneath it.
+export function AppShell({ here, title, off, children }: { here: Here; title?: string; off?: boolean; children: ReactNode }) {
+  return (
+    // Collapsed to icons on the wall, so its tiles keep their width; open on every other page.
+    <SidebarProvider defaultOpen={here !== "wall"} className="lg:h-dvh">
+      {!off && <Nav here={here} />}
+      <SidebarInset render={title ? undefined : <div />} className="min-w-0">
+        {title && (
+          <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-5 py-2 max-sm:pl-4">
+            <SidebarTrigger className="-ml-1.5" />
+            <h1 className="text-[15px] font-medium">{title}</h1>
+          </header>
+        )}
+        {children}
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
+function Nav({ here }: { here: Here }) {
+  const close = useClose();
+  return (
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              {Org ? (
+                <Suspense fallback={null}>
+                  <Org />
+                </Suspense>
+              ) : (
+                <Named label="statuswire">
+                  <SidebarMenuButton size="lg" onClick={close} data-brand aria-label="statuswire" render={<Link href="/" />}>
+                    <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
+                      <Signal state="ok" className="size-2.5" />
+                    </span>
+                    <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">statuswire</span>
+                  </SidebarMenuButton>
+                </Named>
+              )}
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <nav aria-label="Main" className="contents">
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarMenu>
+              {main.map((item) => (
+                <Item key={item.here} item={item} here={here} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            {bottom.map((item) => (
+              <Item key={item.here} item={item} here={here} />
+            ))}
+          </SidebarMenu>
+          {Person ? (
+            <Suspense fallback={null}>
+              <Person />
+            </Suspense>
+          ) : (
+            <p className="border-t px-2 pt-3 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+              Sign-in is off. Anyone who can open this address sees this wall.
+            </p>
+          )}
+        </SidebarFooter>
+        </nav>
+        <SidebarRail />
+      </Sidebar>
+  );
+}

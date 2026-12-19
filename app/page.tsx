@@ -27,6 +27,8 @@ import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall } from "@/lib/wall-link";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
+import { AppShell } from "@/components/app-shell";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 
 // Only on an install with accounts. NEXT_PUBLIC_MODE is fixed at build time, so an Open build drops the import and
 // everything it pulls in (a static import would leave the avatar code in the bundle).
@@ -631,7 +633,12 @@ export default function Home() {
       </div>
     );
 
-  return (
+  // The app's sidebar (components/app-shell.tsx), except where the wall must look as it always has: wall (TV) mode, an
+  // embed, a view link and full screen. Not before the address has been read (saved is set then), so the page's first
+  // HTML, which every one of those also gets, has no sidebar either. ponytail: so a normal visit gains the 3rem icon rail
+  // just after loading, a small shift; rendering it in that HTML would flash it on TV screens and embeds instead.
+  const shell = !!saved && !wall && !embed && !viewing && !fullscreen;
+  const page = (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Below 640px the phone layout fits one screen itself.
     // In wall mode it is locked at every size, and scaled: its height is divided by the scale so it still fills the screen once scaled.
     <div
@@ -652,14 +659,17 @@ export default function Home() {
       )}
       {!wall && (
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2 max-sm:flex-nowrap max-sm:gap-x-2 max-sm:pr-3 max-sm:pl-4">
+        {shell && <SidebarTrigger className="-ml-1.5 sm:-mr-3" />}
         {/* On a wall the status line leads; the name only matters while setting it up. */}
+        {/* The name once: hidden while an open sidebar shows it at its top (data-brand), kept when the sidebar is collapsed
+            to icons, shows an organization instead, or is not there. */}
         {!fullscreen && (
           <>
-            <div className="flex items-center gap-2 max-sm:hidden">
+            <div className="flex items-center gap-2 max-sm:hidden group-has-[[data-state=expanded]_[data-brand]]/sidebar-wrapper:md:hidden">
               <Signal state="ok" className="size-2.5" />
               <span className="text-[17px] font-medium tracking-tight">statuswire</span>
             </div>
-            <div className="hidden h-5 w-px bg-border md:block" />
+            <div className="hidden h-5 w-px bg-border md:block group-has-[[data-state=expanded]_[data-brand]]/sidebar-wrapper:md:hidden" />
           </>
         )}
         <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full max-sm:order-none max-sm:w-auto max-sm:flex-1">
@@ -717,7 +727,8 @@ export default function Home() {
             </Button>
           )}
           {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
-          {AccountChip && !fullscreen && (
+          {/* With the sidebar, the signed-in person is at its foot instead. */}
+          {AccountChip && saved && !fullscreen && !shell && (
             <Suspense fallback={null}>
               <AccountChip />
             </Suspense>
@@ -955,6 +966,11 @@ export default function Home() {
         place={selected ? [ordered.indexOf(selected), ordered.length] : [0, 0]}
       />
     </div>
+  );
+  return (
+    <AppShell here="wall" off={!shell}>
+      {page}
+    </AppShell>
   );
 }
 
