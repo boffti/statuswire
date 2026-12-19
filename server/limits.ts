@@ -22,6 +22,9 @@ export const LIMITS = {
   signInLinkSeconds: 5 * 60,
   // "Delete my data" needs a sign-in at least this recent.
   freshSignInSeconds: 5 * 60,
+  // Expired rows (sign-in links, setup codes, sessions, old counter windows) are deleted at most this often, by the
+  // first limited request after it.
+  sweepSeconds: 10 * 60,
   // How long a setup code printed at start works, if no admin claims it.
   setupCodeSeconds: 24 * 60 * 60,
   // The longest organization name, and the longest person's name, in Unicode code points (what [...name].length

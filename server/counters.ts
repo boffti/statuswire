@@ -3,8 +3,9 @@
 // ponytail: fixed windows. Up to twice a limit can get through across the edge of two windows; a sliding window would
 // stop that if it ever matters.
 import { and, eq, gt, lt, sql } from "drizzle-orm";
-import type { Rule } from "./limits.ts";
-import { limitCounter } from "./schema.ts";
+import { LIMITS, type Rule } from "./limits.ts";
+import { errorFields, log } from "./log.ts";
+import { limitCounter, session, verification } from "./schema.ts";
 import type { DB } from "./store.ts";
 
 export type Hit = { allowed: boolean; count: number; retryAfter: number };
@@ -17,9 +18,16 @@ export function makeCounters(db: DB, secret: string) {
     return `${kind}:${btoa(String.fromCharCode(...new Uint8Array(mac))).slice(0, 32)}`;
   }
 
+  // When this process (or Worker instance) last swept. Its first hit sweeps, then one hit at most every sweepSeconds.
+  let swept = 0;
+
   // One atomic statement: start a new window, or add one to the current one, and read the result back.
   async function hit(k: string, rule: Rule): Promise<Hit> {
     const now = Math.floor(Date.now() / 1000);
+    if (now - swept >= LIMITS.sweepSeconds) {
+      swept = now;
+      await sweep().catch((e) => log("error", "sweep_failed", errorFields(e)));
+    }
     const start = now - (now % rule.window);
     const rows = await db
       .insert(limitCounter)
@@ -45,12 +53,17 @@ export function makeCounters(db: DB, secret: string) {
       .where(and(eq(limitCounter.key, k), eq(limitCounter.windowStart, now - (now % rule.window)), gt(limitCounter.count, 0)));
   }
 
-  // Old windows are dead weight. Cleared whenever an email is counted, so the table stays about a day deep.
+  // What has run out is dead weight: counter windows older than two days, and expired sign-in links, setup codes,
+  // Google and GitHub sign-in states (Better Auth writes one for every start of a sign-in, signed in or not) and
+  // sessions. Run from hit(), so every limited request can clear them, and nothing has to be scheduled.
   async function sweep() {
-    await db.delete(limitCounter).where(lt(limitCounter.windowStart, Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60));
+    const now = Date.now();
+    await db.delete(limitCounter).where(lt(limitCounter.windowStart, Math.floor(now / 1000) - 2 * 24 * 60 * 60));
+    await db.delete(verification).where(lt(verification.expiresAt, new Date(now)));
+    await db.delete(session).where(lt(session.expiresAt, new Date(now)));
   }
 
-  return { key, hit, unhit, sweep };
+  return { key, hit, unhit };
 }
 
 export type Counters = ReturnType<typeof makeCounters>;

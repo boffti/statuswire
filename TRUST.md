@@ -95,9 +95,11 @@ An install can turn on sign-in by setting `MODE=owner` or `MODE=accounts` ([how]
 | `user` | Email address, which never changes (a new address is a new account), the name you give (empty for an email sign-in until you set one; Google or GitHub's name otherwise; control, direction and other invisible characters taken out, at most 100 code points), whether the email is verified, whether you are the instance admin, and, if the instance admin bans you, why and until when. No picture. |
 | `session` | One row per signed-in browser: a random token, when it was made and when it ends (7 days), and your active organization. No IP address and no browser string. |
 | `account` | How you sign in: email, Google or GitHub, with that provider's id for you. No Google or GitHub tokens. |
-| `verification` | Sign-in links waiting to be used, for 5 minutes, as a hash of the token and your email address. Setup codes, as a hash, for 24 hours. |
+| `verification` | Sign-in links waiting to be used, for 5 minutes, as a hash of the token and your email address. Setup codes, as a hash, for 24 hours. A random state for each Google or GitHub sign-in that is started, for 10 minutes. |
 | `organization`, `member`, `invitation` | Your personal organization, its name, its members and their roles, and whether its Owner has named it or skipped that on the welcome page (`"named": true` in its `metadata`). Better Auth's routes for invitations and other organization changes are switched off, so `invitation` stays empty unless an operator writes to it. |
-| `limit_counter` | Counts for the sign-in limits, keyed by an HMAC of an email address or IP address made with the install's secret, never the address itself. Counts older than two days are cleared whenever sign-in emails are counted. |
+| `limit_counter` | Counts for the sign-in limits, keyed by an HMAC of an email address or IP address made with the install's secret, never the address itself. |
+
+Rows that have run out (sign-in links, setup codes, sign-in states, sessions) and counts older than two days are deleted at most every 10 minutes, by the first request after that which counts toward a limit.
 
 Walls stay in your browser in every mode.
 

@@ -188,7 +188,6 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   const day = { max: cfg.emailsPerDay, window: LIMITS.emailsPerDay.window };
   async function spend(known: boolean): Promise<{ go: true } | { go: false; reason: "budget" | "ceiling"; retryAfter: number }> {
     const h = await counters.hit("day", day);
-    if (h.count % 50 === 1) await counters.sweep();
     if (h.allowed) return { go: true };
     const reason = h.count > cfg.emailCeiling ? "ceiling" : known ? null : "budget";
     log("error", reason === "ceiling" ? "email_ceiling_reached" : "email_budget_reached", { max: reason === "ceiling" ? cfg.emailCeiling : cfg.emailsPerDay });

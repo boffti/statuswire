@@ -804,6 +804,25 @@ describe(`accounts on ${runtime}`, () => {
   });
 
   describe("with Turnstile on", () => {
+    // First on this server: nothing has counted toward a limit there yet, so the next request that does sweeps.
+    test("expired sign-in links, states and sessions are deleted", async () => {
+      const db = guarded.db();
+      const past = Date.now() - 60_000;
+      const later = Date.now() + 3_600_000;
+      const userId = crypto.randomUUID();
+      db.prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)").run(userId, "sweep@example.com");
+      const link = db.prepare("insert into verification (id, identifier, value, expires_at) values (?, ?, '{}', ?)");
+      link.run(crypto.randomUUID(), "sweep-expired", past);
+      link.run(crypto.randomUUID(), "sweep-live", later);
+      const session = db.prepare("insert into session (id, token, user_id, expires_at, created_at, updated_at) values (?, ?, ?, ?, ?, ?)");
+      session.run(crypto.randomUUID(), "sweep-expired", userId, past, past, past);
+      session.run(crypto.randomUUID(), "sweep-live", userId, later, Date.now(), Date.now());
+      // Any request that counts toward a limit: here, asking whose a (wrong) link is.
+      assert.equal((await call(guarded, "/api/sign-in/link/address", { body: { token: "wrong" }, ip: freshIp() })).status, 400);
+      assert.deepEqual(db.prepare("select identifier from verification where identifier like 'sweep-%'").all(), [{ identifier: "sweep-live" }]);
+      assert.deepEqual(db.prepare("select token from session where token like 'sweep-%'").all(), [{ token: "sweep-live" }]);
+    });
+
     test("a malformed address or a failed Turnstile check counts against the IP, and Cloudflare is not called past the limit", async () => {
       const ip = freshIp();
       const asked = await turnstileAsked();
