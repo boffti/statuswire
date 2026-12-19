@@ -51,7 +51,7 @@ export function readConfig(env: Env): Config {
   else if (KNOWN_SECRETS.includes(secret)) problems.push("BETTER_AUTH_SECRET is a published default value");
   // A made-up value rather than a random one. 32 random characters, even hex digits only, have far more than 7
   // different characters (fewer happens about once in 28 million tries), and are not one short part repeated.
-  else if (new Set(secret).size < 8 || /^(.+?)\1+$/s.test(secret))
+  else if (new Set(secret).size < 8 || /^([\s\S]+?)\1+$/.test(secret))
     problems.push("BETTER_AUTH_SECRET is not random: too few different characters, or one part repeated. Make one with: openssl rand -base64 32");
 
   let baseURL = need("BASE_URL").replace(/\/+$/, "");
