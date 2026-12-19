@@ -26,4 +26,4 @@ To leave wall mode, press `W` or `Esc`, or move the pointer to the top right cor
 
 **Copy embed code** in the ⋯ menu copies an `<iframe>` that shows your wall's catalogue services, read-only and in wall mode, inside another page such as an internal dashboard. It points at `/embed#w=<code>`, which holds the same code as a view link. The embedded wall never reads or changes the wall saved in that browser. `/embed` is the only address of the wall that another site may frame; every other address tells the browser to refuse.
 
-The embed lays itself out like wall mode, so it fits any frame from 320 by 240 up without scrolling: the desktop layout where it fits, the phone layout everywhere else.
+The embed lays itself out like wall mode, so it fits any frame from 320 by 240 up without scrolling: the desktop layout where it fits, the phone layout everywhere else. [Putting the wall inside other tools](embed-anywhere.md) has the steps for Notion, Confluence, SharePoint, Datadog and signage players.
