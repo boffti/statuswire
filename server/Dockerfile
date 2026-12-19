@@ -3,10 +3,12 @@
 # Run: see docs/self-host-accounts.md. For Open mode use the Dockerfile at the root.
 FROM node:24.23.0-alpine3.23 AS build
 WORKDIR /app
-# better-sqlite3 is compiled here from its source in the npm package, so nothing else is downloaded for it.
+# better-sqlite3's npm package holds a prebuilt binary for Linux on x64 and arm64 (musl included), and that is what
+# runs; on other processors it is compiled here, hence the compilers. Either way pnpm runs node-gyp for it, which
+# downloads Node's header files from nodejs.org.
 RUN apk add --no-cache python3 make g++ && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN npm_config_build_from_source=true pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 COPY . .
 ARG MODE=accounts
 # Optional, as in the root Dockerfile: inlined into the page at build time.
