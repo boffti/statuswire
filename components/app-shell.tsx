@@ -7,7 +7,7 @@
 // Open build has none of their code.
 import { ActivityIcon, BellIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
-import { lazy, Suspense, type ReactElement, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactElement, type ReactNode } from "react";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import {
   Sidebar,
@@ -53,15 +53,21 @@ const useClose = () => {
 
 // Collapsed to icons, an entry's name shows in a small card beside it on hover or keyboard focus. A card, not coss's
 // tooltip: hover detail is always a styled card here.
+// The card is always there and only kept shut while the sidebar is expanded (or a phone menu): swapping the entry in and
+// out of it would rebuild the link and lose keyboard focus on Ctrl/Cmd+B.
 export function Named({ label, children }: { label: string; children: ReactElement }) {
   const { state, isMobile } = useSidebar();
-  if (state === "expanded" || isMobile) return children;
+  const shown = state === "collapsed" && !isMobile;
+  const [open, setOpen] = useState(false);
+  if (open && !shown) setOpen(false); // a card left open when the sidebar expanded must not come back on the next collapse
   return (
-    <PreviewCard>
+    <PreviewCard open={shown && open} onOpenChange={setOpen}>
       <PreviewCardTrigger delay={150} closeDelay={0} render={children} />
-      <PreviewCardPopup side="right" sideOffset={10} className="w-auto px-2.5 py-1.5 text-xs font-medium">
-        {label}
-      </PreviewCardPopup>
+      {shown && (
+        <PreviewCardPopup side="right" sideOffset={10} className="w-auto px-2.5 py-1.5 text-xs font-medium">
+          {label}
+        </PreviewCardPopup>
+      )}
     </PreviewCard>
   );
 }
@@ -115,7 +121,7 @@ function Nav({ here }: { here: Here }) {
                 </Suspense>
               ) : (
                 <Named label="statuswire">
-                  <SidebarMenuButton size="lg" onClick={close} data-brand render={<Link href="/" />}>
+                  <SidebarMenuButton size="lg" onClick={close} data-brand aria-label="statuswire" render={<Link href="/" />}>
                     <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
                       <Signal state="ok" className="size-2.5" />
                     </span>

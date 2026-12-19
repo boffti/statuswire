@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Named } from "@/components/app-shell";
 import { Signal } from "@/components/wall";
 import { api, type Answer, type Me } from "@/lib/accounts-api";
@@ -31,11 +31,16 @@ function useMe() {
 const initials = (s: string) => s.trim().slice(0, 2).toUpperCase();
 
 export function ShellOrg() {
-  const org = useMe()?.organization;
+  const me = useMe();
+  const org = me?.organization;
+  const { setOpenMobile } = useSidebar();
+  const close = () => setOpenMobile(false);
   if (!org)
     return (
       <Named label={T.appName}>
-        <SidebarMenuButton size="lg" data-brand render={<Link href="/" />}>
+        {/* data-brand only once the name is known to stay here (signed out, or no organization): while /api/me is on its
+            way, the wall's header keeps its own name rather than hiding it and showing it again. */}
+        <SidebarMenuButton size="lg" onClick={close} data-brand={me === undefined ? undefined : ""} aria-label={T.appName} render={<Link href="/" />}>
           <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
             <Signal state="ok" className="size-2.5" />
           </span>
@@ -46,7 +51,7 @@ export function ShellOrg() {
   // ponytail: the name only. Switching organizations comes with HIG-400.
   return (
     <Named label={org.name}>
-    <SidebarMenuButton size="lg" render={<Link href="/" />}>
+    <SidebarMenuButton size="lg" onClick={close} render={<Link href="/" />}>
       <Avatar className="size-8 rounded-md text-xs">
         <AvatarFallback className="rounded-md">{initials(org.name)}</AvatarFallback>
       </Avatar>
@@ -69,10 +74,12 @@ export function ShellPerson() {
     return (
       <SidebarMenu className="border-t pt-2">
         <SidebarMenuItem>
-          <SidebarMenuButton render={<a href={here === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(here)}`} />}>
-            <LogInIcon strokeWidth={1.5} />
-            <span>{T.chip.signIn}</span>
-          </SidebarMenuButton>
+          <Named label={T.chip.signIn}>
+            <SidebarMenuButton render={<a href={here === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(here)}`} />}>
+              <LogInIcon strokeWidth={1.5} />
+              <span>{T.chip.signIn}</span>
+            </SidebarMenuButton>
+          </Named>
         </SidebarMenuItem>
       </SidebarMenu>
     );
@@ -80,6 +87,8 @@ export function ShellPerson() {
   return (
     <SidebarMenu className="border-t pt-2">
       <SidebarMenuItem>
+        {/* ponytail: no hover card here: this button already opens the account menu, and one trigger cannot open both.
+            Collapsed, it shows the person's initials; their name and email are its accessible name. */}
         <Menu>
           <MenuTrigger render={<SidebarMenuButton size="lg" />}>
             <Avatar className="size-8 text-xs">
