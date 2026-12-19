@@ -12,10 +12,10 @@ export default function Members() {
       here="members"
       title="Members"
       icon={<UsersIcon strokeWidth={1.5} />}
-      heading="The people in your organization"
+      heading="Who belongs to your organization"
       action={<Button variant="outline" size="sm" render={<a href="/account" />}>Your account</Button>}
     >
-      Who belongs to your organization and the role each person has. Your own organization and role are on your account page.
+      This page lists no one. Your own organization and role are on your account page.
     </EmptyPage>
   );
 }

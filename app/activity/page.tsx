@@ -12,10 +12,10 @@ export default function Activity() {
       here="activity"
       title="Activity"
       icon={<ActivityIcon strokeWidth={1.5} />}
-      heading="No incident log yet"
+      heading="Incidents across your services"
       action={<Button variant="outline" size="sm" render={<Link href="/" />}>Open the wall</Button>}
     >
-      A log of incidents across the services on your wall. The wall shows what is open now and what was resolved lately.
+      This page has no incident log. The wall shows what is open now, and its side panel what was resolved lately.
     </EmptyPage>
   );
 }

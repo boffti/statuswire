@@ -635,7 +635,8 @@ export default function Home() {
 
   // The app's sidebar (components/app-shell.tsx), except where the wall must look as it always has: wall (TV) mode, an
   // embed, a view link and full screen. Not before the address has been read (saved is set then), so the page's first
-  // HTML, which every one of those also gets, has no sidebar either.
+  // HTML, which every one of those also gets, has no sidebar either. ponytail: so a normal visit gains the 3rem icon rail
+  // just after loading, a small shift; rendering it in that HTML would flash it on TV screens and embeds instead.
   const shell = !!saved && !wall && !embed && !viewing && !fullscreen;
   const page = (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Below 640px the phone layout fits one screen itself.
@@ -725,7 +726,7 @@ export default function Home() {
           )}
           {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
           {/* With the sidebar, the signed-in person is at its foot instead. */}
-          {AccountChip && !fullscreen && !shell && (
+          {AccountChip && saved && !fullscreen && !shell && (
             <Suspense fallback={null}>
               <AccountChip />
             </Suspense>
@@ -964,7 +965,11 @@ export default function Home() {
       />
     </div>
   );
-  return shell ? <AppShell here="wall">{page}</AppShell> : page;
+  return (
+    <AppShell here="wall" off={!shell}>
+      {page}
+    </AppShell>
+  );
 }
 
 // ---------- freshness ----------

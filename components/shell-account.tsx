@@ -12,11 +12,18 @@ import { Signal } from "@/components/wall";
 import { api, type Answer, type Me } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 
-// One /api/me request per page, shared by both parts.
+// One /api/me request for both parts, kept only if it got an answer. null: signed out (401). undefined: not known yet,
+// or the server could not be reached, which shows nothing rather than a wrong "Sign in".
 let asked: Promise<Answer<Me>> | null = null;
 function useMe() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  useEffect(() => void (asked ??= api<Me>("/api/me")).then((r) => setMe(r.ok ? r.data : null)), []);
+  useEffect(() => {
+    const ask = (asked ??= api<Me>("/api/me"));
+    void ask.then((r) => {
+      if (!r.ok && r.status !== 401 && asked === ask) asked = null;
+      setMe(r.ok ? r.data : r.status === 401 ? null : undefined);
+    });
+  }, []);
   return me;
 }
 

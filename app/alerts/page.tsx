@@ -12,10 +12,10 @@ export default function Alerts() {
       here="alerts"
       title="Alerts"
       icon={<BellIcon strokeWidth={1.5} />}
-      heading="No alert rules"
+      heading="Who hears about an incident, and where"
       action={<Button variant="outline" size="sm" render={<Link href="/" />}>Open the wall</Button>}
     >
-      Rules for who hears about an incident, and where. The wall can already notify this browser while it is open: turn it on in the wall&apos;s menu.
+      This page has no alert rules. The wall can notify this browser about new and resolved incidents while it is open: turn it on in the wall&apos;s menu.
     </EmptyPage>
   );
 }

@@ -21,6 +21,7 @@ import {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Signal } from "@/components/wall";
 
@@ -43,13 +44,20 @@ const bottom = [
   { here: "settings", href: "/settings", label: "Settings", icon: SlidersHorizontalIcon } as const,
 ];
 
+// On a phone the sidebar is a menu over the page: close it on a choice, even one that stays on this page.
+const useClose = () => {
+  const { setOpenMobile } = useSidebar();
+  return () => setOpenMobile(false);
+};
+
 function Item({ item, here }: { item: (typeof main)[number] | (typeof bottom)[number]; here: Here }) {
   const Icon = item.icon;
+  const close = useClose();
   return (
     <SidebarMenuItem>
       {/* ponytail: no hover label when collapsed to icons; coss's tooltip is not allowed here (hover detail is a card).
           The name is still read out, and Ctrl/Cmd+B or the edge opens the sidebar. */}
-      <SidebarMenuButton isActive={item.here === here} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
+      <SidebarMenuButton isActive={item.here === here} onClick={close} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
         <Icon strokeWidth={1.5} />
         <span>{item.label}</span>
       </SidebarMenuButton>
@@ -58,11 +66,29 @@ function Item({ item, here }: { item: (typeof main)[number] | (typeof bottom)[nu
 }
 
 // title: a page's name, shown in a header with the sidebar's button. The wall leaves it out and puts that button in its
-// own header instead.
-export function AppShell({ here, title, children }: { here: Here; title?: string; children: ReactNode }) {
+// own header instead. off: no sidebar (the wall in TV mode, an embed, a view link, full screen). The frame around the
+// page stays the same either way, so turning the sidebar on or off never rebuilds the wall beneath it.
+export function AppShell({ here, title, off, children }: { here: Here; title?: string; off?: boolean; children: ReactNode }) {
   return (
     // Collapsed to icons on the wall, so its tiles keep their width; open on every other page.
     <SidebarProvider defaultOpen={here !== "wall"} className="lg:h-dvh">
+      {!off && <Nav here={here} />}
+      <SidebarInset render={title ? undefined : <div />} className="min-w-0">
+        {title && (
+          <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-5 py-2 max-sm:pl-4">
+            <SidebarTrigger className="-ml-1.5" />
+            <h1 className="text-[15px] font-medium">{title}</h1>
+          </header>
+        )}
+        {children}
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
+function Nav({ here }: { here: Here }) {
+  const close = useClose();
+  return (
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>
@@ -72,7 +98,7 @@ export function AppShell({ here, title, children }: { here: Here; title?: string
                   <Org />
                 </Suspense>
               ) : (
-                <SidebarMenuButton size="lg" render={<Link href="/" />}>
+                <SidebarMenuButton size="lg" onClick={close} render={<Link href="/" />}>
                   <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
                     <Signal state="ok" className="size-2.5" />
                   </span>
@@ -82,6 +108,7 @@ export function AppShell({ here, title, children }: { here: Here; title?: string
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
+        <nav aria-label="Main" className="contents">
         <SidebarContent>
           <SidebarGroup>
             <SidebarMenu>
@@ -107,17 +134,8 @@ export function AppShell({ here, title, children }: { here: Here; title?: string
             </p>
           )}
         </SidebarFooter>
+        </nav>
         <SidebarRail />
       </Sidebar>
-      <SidebarInset render={title ? undefined : <div />} className="min-w-0">
-        {title && (
-          <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-5 py-2 max-sm:pl-4">
-            <SidebarTrigger className="-ml-1.5" />
-            <h1 className="text-[15px] font-medium">{title}</h1>
-          </header>
-        )}
-        {children}
-      </SidebarInset>
-    </SidebarProvider>
   );
 }
