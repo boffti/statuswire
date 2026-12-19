@@ -16,7 +16,7 @@ These hold for both repos.
 4. **Never read secret values.** Where a secret lives, statuswire records the name of the setting that holds it, never the value.
 5. **Every setup ends with a test event**, so you know it works before you rely on it.
 6. **No hidden traffic.** Every connection is listed on this page. A self-hosted install sends nothing to the project unless you chose the hosted feed.
-7. **The hosted wall has no accounts.** A wall lives in your browser.
+7. **The hosted wall has no accounts.** A wall lives in your browser. Accounts exist only on an install that turns them on ([Owner and Accounts modes](#accounts-owner-and-accounts-modes)).
 8. **Everything is in the public repos under MIT**, including what runs the hosted version.
 
 ## What it reads
@@ -24,7 +24,7 @@ These hold for both repos.
 - **Vendor status pages.** For each vendor on your wall, your browser asks the vendor's own status page for its public feed or data file, and reads it again about every two minutes while the page is open.
 - **Your wall settings**, from your browser's own storage.
 
-The dashboard has no login and takes no credentials.
+In Open mode, the default, the dashboard has no login and takes no credentials.
 
 ## How vendor pages are read
 
@@ -42,7 +42,7 @@ These rules hold for both repos.
 
 ## What it stores
 
-Everything is in your browser's `localStorage`, on your device. The code sets no cookies, and the server stores nothing about you.
+Everything is in your browser's `localStorage`, on your device. In Open mode the code sets no cookies, and the server stores nothing about you.
 
 | Key | What it holds |
 | --- | --- |
@@ -51,8 +51,9 @@ Everything is in your browser's `localStorage`, on your device. The code sets no
 | `statuswire:rail` | Whether the side rail is open |
 | `statuswire:notify` | Whether you turned on browser notifications |
 | `statuswire:seen` | The time you last had the wall open |
+| `statuswire:return-to` | Owner and Accounts modes only: the page on this site that sent you to sign in, kept while you open the emailed link |
 
-None of these expire. They go away when you clear the site's data.
+None of these expire, except `statuswire:return-to`: it is removed when the link is used, and ignored after 15 minutes. They go away when you clear the site's data.
 
 **View links.** "Get view link" in the menu copies the wall's address with `#w=` and a short code after it. The code holds the permanent numbers ([`lib/numbers.json`](lib/numbers.json)) of the catalogue services on your wall and nothing else: no pasted feeds, order, hidden parts or settings. Browsers do not send the part of an address after `#` to any server, and the dashboard's code does not send it anywhere. Opening a view link shows that wall read-only, and does not read or change `statuswire:v1`.
 
@@ -83,6 +84,42 @@ Every outside address written in the source is listed in [`outbound.json`](outbo
 
 To see for yourself, open your browser's developer tools, go to the Network tab and reload. The table above should be everything you see.
 
+## Accounts: Owner and Accounts modes
+
+An install can turn on sign-in by setting `MODE=owner` or `MODE=accounts` ([how](docs/self-host-accounts.md)). Then it also runs the accounts server in `server/`, on Cloudflare with a D1 database or on Node with a SQLite file. Open mode, the default and the hosted wall's mode, has none of this: no database, no cookie, and none of the account code in the pages. The attacks this design answers, and what it does not cover, are in [docs/accounts-threats.md](docs/accounts-threats.md).
+
+**What the accounts server stores**, in its own database:
+
+| Table | What it holds |
+| --- | --- |
+| `user` | Email address, which never changes (a new address is a new account), the name you give (empty for an email sign-in until you set one; Google or GitHub's name otherwise; control, direction and other invisible characters taken out, at most 100 code points), whether the email is verified, whether you are the instance admin, and, if the instance admin bans you, why and until when. No picture. |
+| `session` | One row per signed-in browser: a random token, when it was made and when it ends (7 days), and your active organization. No IP address and no browser string. |
+| `account` | How you sign in: email, Google or GitHub, with that provider's id for you. No Google or GitHub tokens. |
+| `verification` | Sign-in links waiting to be used, for 5 minutes, as a hash of the token and your email address. Setup codes, as a hash, for 24 hours. |
+| `organization`, `member`, `invitation` | Your personal organization, its name, its members and their roles, and whether its Owner has named it or skipped that on the welcome page (`"named": true` in its `metadata`). Better Auth's routes for invitations and other organization changes are switched off, so `invitation` stays empty unless an operator writes to it. |
+| `limit_counter` | Counts for the sign-in limits, keyed by an HMAC of an email address or IP address made with the install's secret, never the address itself. Counts older than two days are cleared whenever sign-in emails are counted. |
+
+Walls stay in your browser in every mode.
+
+**Cookies.** One, `__Host-sw_session`, set when you sign in: `HttpOnly`, `Secure`, `SameSite=Lax`, for this host only, for 7 days. While you sign in with Google or GitHub there is also `sw.state`, for 5 minutes, which ties the provider's answer to your browser.
+
+**Deleting.** "Delete my data" on the account page removes your user row, sessions, sign-in methods, memberships, every organization you were the only member of (your personal one), invitations to your address, any sign-in links waiting for it (both matched in any letter case) and your address's limit counter, in one transaction. When the instance admin removes someone, the same rows go. It needs a sign-in from the last 5 minutes. Copies outside the database are not reached: the install's backups, the operator's logs, and the mail provider's records of emails it sent.
+
+**What the accounts server sends, and to where.** Only what the install has set up:
+
+| Connection | Goes to | What it carries |
+| --- | --- | --- |
+| Sign-in email, `MAIL=ses` | Amazon SES, `email.<region>.amazonaws.com` | Your email address, the subject and the email with its link. |
+| Sign-in email, `MAIL=smtp` | The install's own mail server | The same. |
+| Sign-in email, `MAIL=console` | Nowhere: printed to the server log. Allowed only when the install runs on localhost. | |
+| Google sign-in, if set up | Your browser to `accounts.google.com`; the server to `oauth2.googleapis.com` | The server swaps the one-time code for your name, email address and Google id. Sign-in with an ID token sent by the browser is off, so the server never fetches Google's signing keys. |
+| GitHub sign-in, if set up | Your browser to `github.com`; the server to `github.com` and `api.github.com` | The server swaps the one-time code for a token, reads your profile and email addresses once, and keeps your name, email address and GitHub id. |
+| Turnstile, if set up | Your browser loads Cloudflare's check from `challenges.cloudflare.com`; the server sends it the check's answer and the secret key | No IP address or email address from the server. Cloudflare's own script sees your browser, as any page it runs on does. |
+
+**Logs.** The accounts server writes one JSON line per event to standard output (Workers Logs on Cloudflare, where `server/wrangler.jsonc` keeps them and turns off Cloudflare's per-request invocation logs). statuswire's own lines hold event names, user ids and request ids, not email addresses, IP addresses or tokens; the exception is `MAIL=console`, which prints each email in full. A failure is logged with the error's name and code and the request id, never its message, since a failed database query's message holds the query's values and a mail provider's answer can name the address. Warnings from Better Auth are passed through as one line each, with its own message, cut before any query values and with anything shaped like an email address replaced by `[address]`; its unexpected errors are logged by statuswire as above. Workers Logs keeps lines for up to 7 days. ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)) No error-tracking service is used.
+
+**The instance admin** runs the install. Through Better Auth's admin API they can list people, ban and unban them, end their sessions, and remove them. That is all: they cannot sign in as anyone else, change anyone's email address, name, role or password, make accounts, or see session tokens. Those routes answer 404. Someone with the server itself (its database, its secret or its mail) can still do anything, as on any install.
+
 ## Page views on the hosted sites
 
 The hosted wall (app.statuswire.foo) and the landing page (statuswire.foo) count page views with [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) and [GoatCounter](https://www.goatcounter.com/). Each is switched on at build time by its own variable, and both pages use the same code for it, `components/analytics.ts`. A build without the variables has no analytics script in its pages and sends nothing to either service. A copy you build yourself counts nothing unless you set them. The embedded wall, `/embed`, loads neither script even when they are set: it sits on someone else's site, and their visitors are not counted.
@@ -102,11 +139,12 @@ These are done by tools, not by statuswire's code.
 - `pnpm install` downloads packages from the npm registry.
 - `next build` downloads the font files from Google Fonts once and bundles them. Your visitors' browsers do not contact Google. ([Next.js docs](https://nextjs.org/docs/app/api-reference/components/font))
 - `next dev` and `next build` send anonymous usage data to the Next.js project unless you set `NEXT_TELEMETRY_DISABLED=1`. ([Next.js telemetry](https://nextjs.org/telemetry)) The Dockerfile, the release workflow, `pnpm deploy:wall` and `pnpm deploy:site` set it. `pnpm dev`, `pnpm build`, `pnpm build:static` and `pnpm site:build` do not: set it yourself, or run `pnpm exec next telemetry disable` once.
+- `pnpm test:accounts` starts the accounts server on `localhost`, drives Chrome against it, and calls Cloudflare's Turnstile check with Cloudflare's published test keys. Google and GitHub are stood in for by a local stub; no email is sent. The Docker image for accounts (`server/Dockerfile`) compiles its SQLite driver from the npm package, so it downloads nothing else for it.
 - `pnpm deploy:wall` and `pnpm deploy:site` run Wrangler, which sends usage data about each command to Cloudflare unless told not to. Both scripts set `WRANGLER_SEND_METRICS=false`. If you run `wrangler` yourself, set it too. ([Wrangler telemetry](https://github.com/cloudflare/workers-sdk/blob/main/packages/wrangler/telemetry.md)) A deploy would also send Cloudflare the names and versions of this project's npm packages; both `wrangler.jsonc` files turn that off (`dependencies_instrumentation`). ([Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/))
 
 ## Logs
 
-The hosted wall and the landing page are served as Cloudflare Workers static assets, with no Worker script. Cloudflare's docs say requests served by static assets do not run a Worker and do not write Workers Logs. ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)) Cloudflare still handles each request as the host, as any host does.
+The hosted wall and the landing page are served as Cloudflare Workers static assets, with no Worker script. (An install in Owner or Accounts mode on Cloudflare runs a Worker for `/api/*` only; see [Accounts](#accounts-owner-and-accounts-modes).) Cloudflare's docs say requests served by static assets do not run a Worker and do not write Workers Logs. ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)) Cloudflare still handles each request as the host, as any host does.
 
 ## Reporting a problem
 
