@@ -1,3 +1,19 @@
 allowBuilds:
   sharp: false
   unrs-resolver: false
+  # The accounts server: the SQLite driver for Node, and Wrangler's bundler and local runtime.
+  better-sqlite3: true
+  esbuild: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@cloudflare/workerd-darwin-64@1.20261216.1'
+  - '@cloudflare/workerd-darwin-arm64@1.20261216.1'
+  - '@cloudflare/workerd-linux-64@1.20261216.1'
+  - '@cloudflare/workerd-linux-arm64@1.20261216.1'
+  - '@cloudflare/workerd-windows-64@1.20261216.1'
+  - '@cloudflare/workers-types@5.20261216.1'
+  - '@cloudflare/workers-utils@0.67.0'
+  - miniflare@5.20261216.0
+  - workerd@1.20261216.1
+  - wrangler@4.176.0
+  - playwright-core@1.66.1

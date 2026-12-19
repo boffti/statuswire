@@ -37,8 +37,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ToastProvider>{children}</ToastProvider>
-        {/* No page views from /embed: an embedded wall sits on someone else's site, and must not count their visitors. */}
-        <Analytics skipPath={"/embed(/|\\.html)?$"} />
+        {/* No page views from /embed: an embedded wall sits on someone else's site, and must not count their visitors.
+            None at all in an Owner or Accounts build: its sign-in link page holds the link's token in its address. */}
+        {process.env.NEXT_PUBLIC_MODE === "open" && <Analytics skipPath={"/embed(/|\\.html)?$"} />}
       </body>
     </html>
   );

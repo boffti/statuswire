@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,11 @@ import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall } from "@/lib/wall-link";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
+
+// Only on an install with accounts. NEXT_PUBLIC_MODE is fixed at build time, so an Open build drops the import and
+// everything it pulls in (a static import would leave the avatar code in the bundle).
+const AccountChip =
+  process.env.NEXT_PUBLIC_MODE === "open" ? null : lazy(() => import("@/components/account-chip").then((m) => ({ default: m.AccountChip })));
 
 const STORE_KEY = "statuswire:v1";
 const RAIL_KEY = "statuswire:rail";
@@ -712,6 +717,11 @@ export default function Home() {
             </Button>
           )}
           {saved && !fullscreen && !viewing && <AddDialog saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
+          {AccountChip && !fullscreen && (
+            <Suspense fallback={null}>
+              <AccountChip />
+            </Suspense>
+          )}
         </div>
       </header>
       )}

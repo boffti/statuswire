@@ -12,6 +12,12 @@
 
 # testing
 /coverage
+/.test-accounts/
+
+# the accounts server's SQLite file (server/node.ts) and Wrangler's local state
+/data/
+.wrangler/
+.dev.vars
 
 # next.js
 /.next/

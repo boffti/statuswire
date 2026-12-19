@@ -1,0 +1,44 @@
+// An install of the wall with accounts on Cloudflare (MODE owner or accounts): the same static files as the root
+// wrangler.jsonc, plus a Worker that answers /api/* only, and a D1 database. Every other path is a static file and never
+// runs the Worker. The name, address and sender below are placeholders (statuswire.example): put in your own.
+// Local: pnpm accounts:worker. Nothing here is deployed by any script in this repo.
+{
+  "name": "statuswire-accounts",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  // Better Auth needs node:crypto and AsyncLocalStorage.
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../out",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "statuswire",
+      // Replace with the id `wrangler d1 create statuswire` prints. Local development works with this placeholder.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Settings that are not secret. Secrets (BETTER_AUTH_SECRET, SES keys, Google, GitHub and Turnstile secrets) go in
+  // with `wrangler secret put`, or .dev.vars locally. All of them are described in docs/self-host-accounts.md.
+  "vars": {
+    "MODE": "accounts",
+    "BASE_URL": "https://statuswire.example",
+    // closed: only people who already have an account get sign-in links. "open" lets anyone make one.
+    "SIGNUP": "closed",
+    "MAIL": "ses",
+    "MAIL_FROM": "statuswire <sign-in@statuswire.example>",
+    "SES_REGION": "us-east-1"
+  },
+  // Workers Logs keeps the server's own log lines (server/log.ts: events and ids, no email addresses or tokens) for up to
+  // 7 days. Invocation logs are off: they would keep every request's headers, IP address included.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+  "routes": [{ "pattern": "statuswire.example", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "dependencies_instrumentation": { "enabled": false }
+}
