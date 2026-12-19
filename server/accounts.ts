@@ -113,6 +113,17 @@ const routes = {
       429: json(Problem, "Too many tries from this address"),
     },
   }),
+  freshLink: createRoute({
+    method: "post",
+    path: "/api/account/fresh-link",
+    summary: "Email the signed-in person a new sign-in link, for an action that needs a recent sign-in. Needs no Turnstile answer.",
+    request: body(z.object({}).strict()),
+    responses: {
+      200: json(z.object({ ok: z.literal(true) }), "Asked for; the email goes out after the answer, as for the sign-in page"),
+      401: json(Problem, "Not signed in"),
+      429: json(Problem, "Too many sign-in emails for this address or from this IP"),
+    },
+  }),
   deleteMe: createRoute({
     method: "post",
     path: "/api/account/delete",
@@ -374,26 +385,47 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   // The emailed link opens a page, never this path. Off in the auth config too; this keeps the answer a plain 404.
   app.get("/api/auth/magic-link/verify", (c) => c.json({ error: "not_found" }, 404));
 
-  // Sign-in emails. The answer depends only on what the request itself says: a malformed address is refused (400),
-  // then Turnstile (when on), then the per-IP and per-address limits (429), which count the IP and the address as typed,
-  // known or not. Anything else gets this route's own answer, the same every time (status, headers, body), and goes
+  // Sign-in emails. The answer depends only on what the request itself says: the per-IP limit (429) first, so a
+  // malformed address or a failed Turnstile check costs a try too and no IP makes the install call Cloudflare more
+  // often than the limit; then a malformed address is refused (400), then Turnstile (when on), then the per-address
+  // limit (429). The limits count the IP and the address as typed, known or not. Anything else gets this route's own answer, the same every time (status, headers, body), and goes
   // out before anything about the address is looked up. Then, after the answer: no email for an address with no
   // account when sign-up is closed, or past the budget or ceiling; otherwise the address, and only the address, goes on
   // to Better Auth. So neither the answer nor its timing tells anyone which addresses have accounts, and a name in the
   // request cannot name the account the link makes (the one asking need not be the one who reads the email).
   app.post("/api/auth/sign-in/magic-link", async (c) => {
+    const perIp = await limit("signInEmailsPerIp", await counters.key("ip", ip(c)), LIMITS.signInEmailsPerIp);
+    if (!perIp.allowed) return tooMany(c, perIp.retryAfter);
     const payload = (await c.req.json().catch(() => null)) as { email?: unknown } | null;
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!EMAIL.safeParse(email).success) return c.json({ error: "invalid_email" }, 400);
     if (cfg.turnstile && !(await turnstilePassed(cfg.turnstile.secretKey, c.req.header("x-captcha-response")))) return c.json({ error: "turnstile_failed" }, 403);
+    const h = await limit("signInEmailsPerAddress", await counters.key("email", email), LIMITS.signInEmailsPerAddress);
+    if (!h.allowed) return tooMany(c, h.retryAfter);
+    queueLink(c, email);
+    return c.json({ status: true }, 200);
+  });
+
+  // A new sign-in link for the signed-in person, for "Delete my data" once the sign-in is older than the limit. No
+  // Turnstile: the session already shows a person signed in. Counted like asking on the sign-in page, and the rest is
+  // the same too.
+  app.openapi(routes.freshLink, async (c) => {
+    const s = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!s) return c.json({ error: "signed_out" }, 401);
+    const email = s.user.email.toLowerCase();
     const h = await allowAsk(c, email);
     if (!h.allowed) return tooMany(c, h.retryAfter);
+    queueLink(c, email);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  // Hands the address to sendSignInLink, after the answer, as a request to Better Auth's own sign-in email path.
+  function queueLink(c: Context, email: string) {
     const headers = new Headers(c.req.raw.headers);
     headers.delete("content-length");
     headers.set("content-type", "application/json");
-    bg(afterAnswer(() => sendSignInLink(c.req.raw.url, headers, email)));
-    return c.json({ status: true }, 200);
-  });
+    bg(afterAnswer(() => sendSignInLink(new URL("/api/auth/sign-in/magic-link", c.req.url).href, headers, email)));
+  }
 
   // The part of asking for a sign-in email that happens after the answer. It ends with one log line: the email was
   // skipped (and why), handed to the mail sender (mail_sent or mail_failed follows), or failed.

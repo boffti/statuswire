@@ -17,22 +17,24 @@ const shots = process.env.SCREENSHOTS; // a folder: when set, the sign-in and ac
 let stub: HttpServer;
 let open: Server; // sign-up open, Google and GitHub on, Turnstile off
 let closed: Server; // sign-up closed, a small daily email budget
+let guarded: Server; // Turnstile on, checked by the stub (the answer "pass" passes)
 let browser: Browser;
 
 const common = { MODE: "accounts", BETTER_AUTH_SECRET: SECRET, MAIL: "console", STUB_URL: stubUrl };
 
 before(async () => {
   stub = await startStub(STUB);
-  [open, closed] = await Promise.all([
+  [open, closed, guarded] = await Promise.all([
     start(runtime, "open", portBase, { ...common, SIGNUP: "open", GOOGLE_CLIENT_ID: "test-google", GOOGLE_CLIENT_SECRET: "test-google-secret", GITHUB_CLIENT_ID: "test-github", GITHUB_CLIENT_SECRET: "test-github-secret" }),
     start(runtime, "closed", portBase + 2, { ...common, SIGNUP: "closed", EMAIL_DAILY_BUDGET: "6" }),
+    start(runtime, "guarded", portBase + 4, { ...common, SIGNUP: "open", TURNSTILE_SITE_KEY: "test-site-key", TURNSTILE_SECRET_KEY: "test-secret-key" }),
   ]);
   browser = await chromium.launch({ channel: "chrome", headless: true });
 });
 
 after(async () => {
   await browser?.close();
-  await Promise.all([open?.stop(), closed?.stop()]);
+  await Promise.all([open?.stop(), closed?.stop(), guarded?.stop()]);
   stub?.close();
 });
 
@@ -47,6 +49,7 @@ const idOf = (s: Server, email: string) => (s.db().prepare("select id from user 
 const count = (s: Server, query: string, ...args: unknown[]) => (s.db().prepare(query).get(...args) as { n: number }).n;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MAGIC = "/api/auth/sign-in/magic-link";
+const turnstileAsked = async () => ((await (await fetch(`${stubUrl}/turnstile/count`)).json()) as { turnstileAsked: number }).turnstileAsked;
 
 // Someone signed in and then made instance admin by hand, as the setup code would.
 async function makeAdmin(s: Server, email: string) {
@@ -797,6 +800,47 @@ describe(`accounts on ${runtime}`, () => {
       assert.equal(r.status, 200);
       const paths = Object.keys(r.body.paths as object);
       for (const p of ["/api/sign-in/link", "/api/sign-in/next", "/api/organization/name", "/api/me", "/api/account/delete", "/api/auth/sign-in/magic-link"]) assert.ok(paths.includes(p), p);
+    });
+  });
+
+  describe("with Turnstile on", () => {
+    test("a malformed address or a failed Turnstile check counts against the IP, and Cloudflare is not called past the limit", async () => {
+      const ip = freshIp();
+      const asked = await turnstileAsked();
+      const codes = [];
+      for (let i = 0; i < 10; i++) codes.push((await call(guarded, MAGIC, { body: { email: `not-an-address-${i}` }, ip })).status);
+      for (let i = 0; i < 10; i++) codes.push((await call(guarded, MAGIC, { body: { email: `robot${i}@example.com` }, ip, captcha: "junk" })).status);
+      for (let i = 0; i < 5; i++) codes.push((await call(guarded, MAGIC, { body: { email: `robot-late${i}@example.com` }, ip, captcha: "junk" })).status);
+      assert.deepEqual(codes, [...Array(10).fill(400), ...Array(10).fill(403), ...Array(5).fill(429)]);
+      assert.equal((await turnstileAsked()) - asked, 10, "Cloudflare asked once per check below the limit, and not after");
+      // A passing answer from another IP still gets its email.
+      assert.equal((await call(guarded, MAGIC, { body: { email: "human@example.com" }, ip: freshIp(), captcha: "pass" })).status, 200);
+      await mailFor(guarded, "human@example.com");
+    });
+
+    test("a fresh link for delete my data needs no Turnstile answer", async () => {
+      const email = "fresh-link@example.com";
+      const ctx = await newContext(guarded);
+      // Cloudflare's widget, stood in for by one that answers "pass" at once.
+      await ctx.route("https://challenges.cloudflare.com/**", (route) =>
+        route.fulfill({ contentType: "text/javascript", body: `window.turnstile={render(el,o){setTimeout(()=>o.callback("pass"));return "w"},reset(){}}` }),
+      );
+      const page = await ctx.newPage();
+      await browserSignIn(guarded, page, email);
+      // The sign-in is now older than 5 minutes.
+      guarded.db().prepare("update session set created_at = ? where user_id = (select id from user where email = ?)").run(Date.now() - 6 * 60_000, email);
+      await page.getByRole("button", { name: "Delete my data" }).click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await page.getByText("For this step, sign in again").waitFor();
+      const asked = await turnstileAsked();
+      const before = mailCount(guarded, email);
+      await page.getByRole("button", { name: "Email me a link" }).click();
+      await page.getByText("A new link is on its way").waitFor();
+      await mailFor(guarded, email, before);
+      assert.equal(await turnstileAsked(), asked, "no Turnstile check for a signed-in person's own address");
+      // Signed out, the route sends nothing.
+      assert.equal((await call(guarded, "/api/account/fresh-link", { body: {}, ip: freshIp() })).status, 401);
+      await ctx.close();
     });
   });
 

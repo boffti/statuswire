@@ -1,11 +1,12 @@
-// Test only. Sends the server's calls to Google and GitHub to the local stub provider (stub-oauth.ts) instead, and
-// leaves every other call alone. Used by node-preload.ts (Node) and worker-test.ts (the Worker).
+// Test only. Sends the server's calls to Google, GitHub and Cloudflare's Turnstile check to the local stub
+// (stub-oauth.ts) instead, and leaves every other call alone. Used by node-preload.ts (Node) and worker-test.ts (the Worker).
 const ROUTES: [string, string][] = [
   ["https://oauth2.googleapis.com/token", "/google/token"],
   ["https://www.googleapis.com/oauth2/v3/certs", "/google/certs"],
   ["https://github.com/login/oauth/access_token", "/github/token"],
   ["https://api.github.com/user/emails", "/github/emails"],
   ["https://api.github.com/user", "/github/user"],
+  ["https://challenges.cloudflare.com/turnstile/v0/siteverify", "/turnstile/siteverify"],
 ];
 
 export function patchFetch(stub: string) {

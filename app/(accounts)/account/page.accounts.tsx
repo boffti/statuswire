@@ -83,7 +83,8 @@ export default function Account() {
   async function relink() {
     if (!me) return;
     setBusy("relink");
-    const r = await api("/api/auth/sign-in/magic-link", { email: me.user.email });
+    // The server's own route for this, which needs no Turnstile answer: the session shows a person is signed in.
+    const r = await api("/api/account/fresh-link", {});
     setBusy(null);
     setNote(r.ok ? { kind: "success", text: A.deleteSent } : { kind: "error", text: r.status === 429 ? T.signIn.tooMany : A.failed });
   }

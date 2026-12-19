@@ -1,7 +1,8 @@
 // Test only: a stand-in for Google and GitHub sign-in on localhost. The browser is sent to /google/authorize or
 // /github/authorize (see the routes in accounts.test.ts); the server's token and profile calls arrive here through
 // patch-fetch.ts. POST /control sets who the next sign-in is; GET /control says how often Google's signing keys were
-// asked for.
+// asked for. The Turnstile check passes the answer "pass" and nothing else; GET /turnstile/count says how often it was
+// asked.
 import { createServer, type Server } from "node:http";
 
 export type Person = { id: string; email: string; verified: boolean; name: string };
@@ -11,6 +12,7 @@ const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url")
 export function startStub(port: number): Promise<Server> {
   let next: Person = { id: "1", email: "stub@example.com", verified: true, name: "Stub Person" };
   let certsAsked = 0;
+  let turnstileAsked = 0;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
     const json = (body: unknown) => {
@@ -24,6 +26,13 @@ export function startStub(port: number): Promise<Server> {
       return json({ ok: true });
     }
     if (url.pathname === "/control") return json({ certsAsked });
+    if (url.pathname === "/turnstile/count") return json({ turnstileAsked });
+    if (url.pathname === "/turnstile/siteverify") {
+      turnstileAsked++;
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      return json({ success: JSON.parse(raw).response === "pass" });
+    }
     if (url.pathname === "/google/certs") {
       certsAsked++;
       return json({ keys: [] });

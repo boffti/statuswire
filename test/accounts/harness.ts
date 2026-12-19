@@ -149,8 +149,13 @@ export const freshIp = () => `10.9.${Math.floor(++ipSeq / 250)}.${(ipSeq % 250) 
 export type Reply = { status: number; body: Record<string, unknown>; cookie: string | null; headers: Headers };
 
 // A request as one visitor: a fixed IP, an optional session cookie, and this site's Origin unless told otherwise.
-export async function call(s: Server, path: string, o: { body?: unknown; cookie?: string | null; ip?: string; origin?: string | null; type?: string; method?: string } = {}): Promise<Reply> {
+export async function call(
+  s: Server,
+  path: string,
+  o: { body?: unknown; cookie?: string | null; ip?: string; origin?: string | null; type?: string; method?: string; captcha?: string } = {},
+): Promise<Reply> {
   const headers: Record<string, string> = { "x-test-ip": o.ip ?? "10.0.0.1" };
+  if (o.captcha) headers["x-captcha-response"] = o.captcha;
   const method = o.method ?? (o.body === undefined ? "GET" : "POST");
   if (method !== "GET") {
     if (o.origin !== null) headers.origin = o.origin ?? s.base;
