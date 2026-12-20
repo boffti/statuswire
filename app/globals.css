@@ -176,7 +176,7 @@
   --code: var(--color-white);
   --code-foreground: var(--foreground);
   --code-highlight: --alpha(var(--color-black) / 4%);
-  --radius: 0.625rem;
+  --radius: 0px; /* square, like the wall's tiles: every coss control rounds from this one value */
   --sidebar: var(--color-neutral-50);
   --sidebar-accent: --alpha(var(--color-black) / 4%);
   --sidebar-accent-foreground: var(--color-neutral-800);

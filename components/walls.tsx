@@ -60,9 +60,9 @@ function useOpen() {
 
 // ---------- an empty wall ----------
 
-// A wall with nothing on it. own: this browser's wall, with the two ways to fill it. tv: the same wall in wall mode,
+// A wall with nothing on it. own: this browser's wall, with the way to the catalog to fill it. tv: the same wall in wall mode,
 // where there is nothing to click, so it says how to leave. link: a view link holding no service this copy knows.
-export function WallEmpty({ mode, onAdd }: { mode: "own" | "tv" | "link"; onAdd: () => void }) {
+export function WallEmpty({ mode }: { mode: "own" | "tv" | "link" }) {
   return (
     <Empty className="h-full min-h-80">
       <EmptyHeader>
@@ -80,10 +80,7 @@ export function WallEmpty({ mode, onAdd }: { mode: "own" | "tv" | "link"; onAdd:
       </EmptyHeader>
       {mode === "own" && (
         <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-          <Button variant="outline" size="sm" render={<Link href="/catalog" />}>
-            Browse the catalog
-          </Button>
-          <Button size="sm" onClick={onAdd}>
+          <Button size="sm" render={<Link href="/catalog" />}>
             <PlusIcon strokeWidth={1.5} /> Add services
           </Button>
         </EmptyContent>
@@ -191,7 +188,7 @@ export function WallsList() {
 
   return (
     <AppShell
-      here="wall"
+      here="walls"
       title={
         <div className="flex min-w-0 items-baseline gap-3">
           <h1 className="text-[15px] font-medium">Walls</h1>
@@ -429,7 +426,7 @@ export function WallSettings() {
 
   if (!state || id === null)
     return (
-      <AppShell here="wall" title={crumbs}>
+      <AppShell here="walls" title={crumbs}>
         <div className="space-y-4 p-8">
           <Skeleton className="h-10 w-80" />
           <Skeleton className="h-40 w-full max-w-3xl" />
@@ -438,7 +435,7 @@ export function WallSettings() {
     );
   if (!wall)
     return (
-      <AppShell here="wall" title={crumbs}>
+      <AppShell here="walls" title={crumbs}>
         <Empty>
           <EmptyHeader>
             <EmptyTitle className="text-base font-medium">This wall is not in this browser</EmptyTitle>
@@ -464,7 +461,7 @@ export function WallSettings() {
   const left = wall.custom.length;
 
   return (
-    <AppShell here="wall" title={crumbs}>
+    <AppShell here="walls" title={crumbs}>
       {/* On a desktop the frame is one screen tall (AppShell), so the settings scroll inside it. */}
       <div className="flex min-h-0 flex-1 gap-10 px-5 py-6 sm:px-8 lg:overflow-y-auto">
         <nav aria-label="Sections" className="sticky top-6 hidden w-40 shrink-0 flex-col gap-0.5 self-start md:flex">

@@ -5,7 +5,7 @@
 // What it shows depends on MODE: one wall and no account parts when sign-in is off (the default); in Accounts mode
 // "Walls", Members, the organization and the signed-in person. The account parts load only when MODE is not open, so an
 // Open build has none of their code.
-import { ActivityIcon, BellIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BellIcon, ChevronDownIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
@@ -17,6 +17,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -25,14 +26,36 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Signal } from "@/components/wall";
-import { onWalls, wallCount } from "@/lib/walls";
+import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { wallName } from "@/lib/wall-store";
+import { cn } from "@/lib/utils";
+import { change, currentWall, load, onWalls, open as openWall, wallCount, wallsSnapshot } from "@/lib/walls";
+
+// Pages that work on one wall: with several walls their header leads with its name, as the wall page's does.
+const ON_WALL: Here[] = ["catalog", "activity", "alerts"];
+
+// Whether the sidebar is open or collapsed, as last chosen, so it stays that way from page to page. Each page mounts its
+// own frame, so without this every page would start from its own default. Stored in this browser only (TRUST.md).
+const SIDEBAR_KEY = "statuswire:sidebar";
+const onSidebar = (f: () => void) => {
+  addEventListener("storage", f);
+  addEventListener(SIDEBAR_KEY, f);
+  return () => {
+    removeEventListener("storage", f);
+    removeEventListener(SIDEBAR_KEY, f);
+  };
+};
+const keepSidebar = (open: boolean) => {
+  localStorage.setItem(SIDEBAR_KEY, open ? "open" : "collapsed");
+  dispatchEvent(new Event(SIDEBAR_KEY));
+};
 
 const mode = process.env.NEXT_PUBLIC_MODE;
 const accounts = mode === "accounts";
 const Org = accounts ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
 const Person = mode === "open" ? null : lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellPerson })));
 
-export type Here = "wall" | "catalog" | "activity" | "alerts" | "members" | "settings";
+export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "members" | "settings";
 
 const main = [
   // With one wall the entry is that wall; with several it is their list (app/walls). Accounts mode says "Walls" either
@@ -74,17 +97,25 @@ export function Named({ label, children }: { label: string; children: ReactEleme
   );
 }
 
-function Item({ item, here }: { item: { here: Here; href: string; label: string; icon: (typeof main)[number]["icon"] }; here: Here }) {
+// count: a number beside the entry's name (a badge), or on its icon when the sidebar is collapsed to icons.
+type Entry = { here: Here; href: string; label: string; icon: (typeof main)[number]["icon"]; count?: number };
+function Item({ item, here }: { item: Entry; here: Here }) {
   const Icon = item.icon;
   const close = useClose();
   return (
     <SidebarMenuItem>
       <Named label={item.label}>
-        <SidebarMenuButton isActive={item.here === here} onClick={close} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
+        <SidebarMenuButton isActive={item.here === here} onClick={close} className={item.count !== undefined ? "relative" : undefined} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
           <Icon strokeWidth={1.5} />
           <span>{item.label}</span>
+          {item.count !== undefined && (
+            <span aria-hidden className="absolute top-0 right-0 hidden min-w-3.5 rounded-full bg-sidebar-foreground px-0.5 text-center font-mono text-[9px] leading-3.5 font-medium tabular-nums text-sidebar group-data-[collapsible=icon]:block">
+              {item.count}
+            </span>
+          )}
         </SidebarMenuButton>
       </Named>
+      {item.count !== undefined && <SidebarMenuBadge className="font-mono">{item.count}</SidebarMenuBadge>}
     </SidebarMenuItem>
   );
 }
@@ -94,15 +125,20 @@ function Item({ item, here }: { item: { here: Here; href: string; label: string;
 // (the wall in TV mode, an embed, a view link, full screen). The frame around the page stays the same either way, so
 // turning the sidebar on or off never rebuilds the wall beneath it.
 export function AppShell({ here, title, actions, off, children }: { here: Here; title?: ReactNode; actions?: ReactNode; off?: boolean; children: ReactNode }) {
+  // Until a choice is made: collapsed to icons on the wall, so its tiles keep their width; open on every other page (the
+  // walls pages have a title). The page's first HTML can't know the choice, so it starts from that default.
+  const kept = useSyncExternalStore(onSidebar, () => localStorage.getItem(SIDEBAR_KEY), () => null);
+  const open = kept ? kept === "open" : here !== "wall" || !!title;
+  const wall = useSyncExternalStore(onWalls, wallName, () => null);
   return (
-    // Collapsed to icons on the wall, so its tiles keep their width; open on every other page (the walls pages have a title).
-    <SidebarProvider defaultOpen={here !== "wall" || !!title} className="lg:h-dvh">
+    <SidebarProvider open={open} onOpenChange={keepSidebar} className="lg:h-dvh">
       {!off && <Nav here={here} />}
       <SidebarInset render={title ? undefined : <div />} className="min-w-0">
         {title && (
           <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-5 py-2 max-sm:pl-4">
-            <SidebarTrigger className="-ml-1.5" />
-            {typeof title === "string" ? <h1 className="text-[15px] font-medium">{title}</h1> : title}
+            <SidebarTrigger className="-ml-1.5 md:hidden" />
+            {wall && ON_WALL.includes(here) && <WallSwitch />}
+            {typeof title === "string" ? <h1 className={cn("text-[15px] font-medium", wall && ON_WALL.includes(here) && "text-muted-foreground")}>{title}</h1> : title}
             {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
           </header>
         )}
@@ -112,16 +148,66 @@ export function AppShell({ here, title, actions, off, children }: { here: Here; 
   );
 }
 
+// The current wall's name in a page's header, with several walls: a menu to make another one current. The page reads
+// the walls again on the change (each listens with onWalls); the wall page passes onSwitch to show the new one.
+export function WallSwitch({ onSwitch }: { onSwitch?: () => void }) {
+  const raw = useSyncExternalStore(onWalls, wallsSnapshot, () => "");
+  if (!raw) return null;
+  const all = load(null, raw, () => "").state;
+  if (all.walls.length < 2) return null;
+  const cur = currentWall(all);
+  const named = (n: string) => n.trim() || "Untitled wall";
+  return (
+    <>
+      <Menu>
+        <MenuTrigger
+          render={<button type="button" />}
+          aria-label={`Wall: ${named(cur.name)}. Switch wall`}
+          className="-mx-1.5 flex max-w-[40%] shrink-0 items-center gap-1 px-1.5 py-1 text-[15px] font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+        >
+          <span className="truncate">{named(cur.name)}</span>
+          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+        </MenuTrigger>
+        <MenuPopup align="start" className="min-w-52">
+          <MenuRadioGroup
+            value={cur.id}
+            onValueChange={(id: string) => {
+              change((s) => openWall(s, id));
+              onSwitch?.();
+            }}
+          >
+            {all.walls.map((w) => (
+              <MenuRadioItem key={w.id} value={w.id} closeOnClick>
+                <span className="truncate">{named(w.name)}</span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+          <MenuSeparator />
+          <MenuItem render={<Link href="/walls" />}>Manage walls</MenuItem>
+        </MenuPopup>
+      </Menu>
+      <span aria-hidden className="text-muted-foreground/60">/</span>
+    </>
+  );
+}
+
 function Nav({ here }: { here: Here }) {
   const close = useClose();
   // How many walls this browser has. The page's first HTML is the same for everyone, so it says one until it has loaded.
   const walls = useSyncExternalStore(onWalls, wallCount, () => 1);
-  const items = main.map((item) => (item.here === "wall" && walls > 1 ? { ...item, href: "/walls", label: "Walls" } : item));
+  // With several walls: "Wall" stays one click from anywhere and opens the current one; "Walls" below it lists them all,
+  // with how many. Accounts mode already says "Walls" for the first entry and keeps it as it is.
+  const items = main.flatMap<Entry>((item) => (item.here === "wall" && walls > 1 && !accounts ? [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls }] : [item]));
+  // The walls pages light "Walls"; with one wall there is no such entry, so they light "Wall", as before.
+  const at: Here = here === "walls" && !items.some((i) => i.here === "walls") ? "wall" : here;
   return (
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>
-            <SidebarMenuItem>
+            {/* Open: the brand (dot and name) with the toggle at the far end. Collapsed to icons: the brand hides and the
+                toggle takes the dot's place. Phones keep the header's toggle, where the sidebar is a drawer. */}
+            <SidebarMenuItem className="flex items-center gap-1">
+              <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
               {Org ? (
                 <Suspense fallback={null}>
                   <Org />
@@ -129,13 +215,15 @@ function Nav({ here }: { here: Here }) {
               ) : (
                 <Named label="statuswire">
                   <SidebarMenuButton size="lg" onClick={close} data-brand aria-label="statuswire" render={<Link href="/" />}>
-                    <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
+                    <span className="grid size-4 shrink-0 place-items-center">
                       <Signal state="ok" className="size-2.5" />
                     </span>
-                    <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">statuswire</span>
+                    <span className="text-[17px] font-medium tracking-tight">statuswire</span>
                   </SidebarMenuButton>
                 </Named>
               )}
+              </div>
+              <SidebarTrigger className="size-8 shrink-0 max-md:hidden" />
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
@@ -144,7 +232,7 @@ function Nav({ here }: { here: Here }) {
           <SidebarGroup>
             <SidebarMenu>
               {items.map((item) => (
-                <Item key={item.here} item={item} here={here} />
+                <Item key={item.here} item={item} here={at} />
               ))}
             </SidebarMenu>
           </SidebarGroup>
