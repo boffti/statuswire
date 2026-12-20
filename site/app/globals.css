@@ -4,3 +4,6 @@
 @source "../";
 
 html { scroll-behavior: smooth; }
+
+/* The top bar is pinned, so anchored sections land below it. */
+html { scroll-padding-top: 4rem; }

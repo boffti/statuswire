@@ -2,6 +2,8 @@
 
 // The wall as the dashboard draws it, in a window: the same header line, incident cards, tiles and shared timeline,
 // from components/wall.tsx. Read-only: a click opens the vendor's own status page instead of the detail view.
+// `address` puts it in a quiet browser frame. `tv` draws it as wall mode does on a TV: no header and no timeline, laid out
+// at 1280 by 720 with the desktop sizes at any page width, for the caller to scale (app/page.tsx, WALL_BASE).
 import { DragDropProvider } from "@dnd-kit/react";
 import { useLayoutEffect, useState } from "react";
 import { AllLane, dur, IncidentCard, type Result, Signal, Tile, utcTime } from "@/components/wall";
@@ -25,15 +27,23 @@ function useSize() {
 
 const visit = (s: Source) => window.open(s.page, "_blank", "noopener");
 
-export function WallWindow({ sources, results, tick, checked }: { sources: Source[]; results: Record<string, Result>; tick: number; checked: number }) {
+// The desktop sizes of a tile (components/wall.tsx IN_GRID) without the `lg:` that ties them to the page's width.
+const TV_TILES =
+  "flex h-full flex-wrap *:min-h-0! *:shrink-0! *:h-[calc((100%-(var(--rows)-1)*1px)/var(--rows))]! *:basis-[calc((100%-(var(--cols)-1)*1px)/var(--cols)-1px)]!";
+
+type Props = { sources: Source[]; results: Record<string, Result>; tick: number; checked: number; address?: string; tv?: boolean };
+
+export function WallWindow({ sources, results, tick, checked, address, tv }: Props) {
   const state = (s: Source) => (results[s.id]?.feed ? currentState(results[s.id].feed!) : undefined);
   const hot = sources.filter((s) => state(s) === "incident");
   const calm = sources.filter((s) => state(s) !== "incident");
   const [gridRef, size] = useSize();
   const wide = size.w >= 640;
-  const cols = size.w >= 900 ? 3 : wide ? 2 : 1;
+  // On a TV, the column count wall mode picks (app/page.tsx useFitGrid): tiles closest to 16:10 and as large as possible.
+  const fit = (c: number) => Math.min(size.w / c / 1.6, size.h / Math.ceil(calm.length / c));
+  const cols = tv ? Array.from({ length: Math.max(1, calm.length) }, (_, i) => i + 1).reduce((a, c) => (fit(c) > fit(a) ? c : a), 1) : size.w >= 900 ? 3 : wide ? 2 : 1;
   const rows = Math.max(1, Math.ceil(calm.length / cols));
-  const desk = typeof window !== "undefined" && window.innerWidth >= 1024;
+  const desk = tv || (typeof window !== "undefined" && window.innerWidth >= 1024);
   const box = desk ? { w: size.w / cols, h: size.h / rows } : { w: wide ? size.w / 2 : size.w, h: 250 };
   const ready = tick > 0 && sources.some((s) => results[s.id]);
 
@@ -45,7 +55,13 @@ export function WallWindow({ sources, results, tick, checked }: { sources: Sourc
   const unread = sources.filter((s) => results[s.id]?.error).length;
 
   return (
-    <div className="overflow-hidden rounded-2xl border bg-background shadow-[0_24px_64px_-24px_rgb(0_0_0/0.35)]">
+    <div className={cn("overflow-hidden bg-background", tv ? "size-full" : "rounded-2xl border shadow-[0_24px_64px_-24px_rgb(0_0_0/0.35)]")}>
+      {address && (
+        <div className="flex h-9 items-center border-b bg-card px-4">
+          <span className="mx-auto truncate rounded-md bg-background px-3 py-0.5 font-mono text-xs text-muted-foreground">{address}</span>
+        </div>
+      )}
+      {!tv && (
       <header className="flex h-12 items-center gap-4 border-b px-5 text-sm">
         <span className="flex items-center gap-2 font-medium">
           <Signal state="ok" />
@@ -61,19 +77,20 @@ export function WallWindow({ sources, results, tick, checked }: { sources: Sourc
           {ready && checked > 0 && <span className="ml-4 max-md:hidden">checked {Math.max(0, Math.round((tick - checked) / 60_000))}m ago</span>}
         </span>
       </header>
+      )}
 
-      <div className="flex flex-col lg:h-[min(640px,72vh)]">
+      <div className={cn("flex flex-col", tv ? "h-full" : "lg:h-[min(640px,72vh)]")}>
         {hot.length > 0 && (
-          <div className="flex min-h-0 gap-px border-b bg-border max-lg:flex-col lg:flex-[50_1_0%]">
+          <div className={cn("flex min-h-0 gap-px border-b bg-border", tv ? "flex-[42_1_0%] *:min-h-0! *:flex-1!" : "max-lg:flex-col lg:flex-[50_1_0%]")}>
             {hot.map((s) => (
               <IncidentCard key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => visit(s)} />
             ))}
           </div>
         )}
-        <div ref={gridRef} className={cn("min-h-0", hot.length ? "lg:flex-[50_1_0%]" : "lg:flex-1")}>
+        <div ref={gridRef} className={cn("min-h-0", tv ? (hot.length ? "flex-[58_1_0%]" : "flex-1") : hot.length ? "lg:flex-[50_1_0%]" : "lg:flex-1")}>
           {ready ? (
             <DragDropProvider>
-              <div className="gap-px bg-border max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap" style={{ "--cols": cols, "--rows": rows } as React.CSSProperties}>
+              <div className={cn("gap-px bg-border", tv ? TV_TILES : "max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap")} style={{ "--cols": cols, "--rows": rows } as React.CSSProperties}>
                 {calm.map((s, i) => (
                   <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={box} index={i} movable={false} onOpen={() => visit(s)} />
                 ))}
@@ -92,7 +109,7 @@ export function WallWindow({ sources, results, tick, checked }: { sources: Sourc
         </div>
       </div>
 
-      {ready && (
+      {ready && !tv && (
         <section className="border-t lg:h-[84px] max-sm:hidden">
           <AllLane sources={sources} results={results} now={tick} onOpen={visit} />
         </section>
