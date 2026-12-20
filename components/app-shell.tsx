@@ -24,7 +24,6 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Signal } from "@/components/wall";
 import { onWalls, wallCount } from "@/lib/walls";
 
 const mode = process.env.NEXT_PUBLIC_MODE;
@@ -101,7 +100,7 @@ export function AppShell({ here, title, actions, off, children }: { here: Here; 
       <SidebarInset render={title ? undefined : <div />} className="min-w-0">
         {title && (
           <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-5 py-2 max-sm:pl-4">
-            <SidebarTrigger className="-ml-1.5" />
+            <SidebarTrigger className="-ml-1.5 md:hidden" />
             {typeof title === "string" ? <h1 className="text-[15px] font-medium">{title}</h1> : title}
             {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
           </header>
@@ -121,7 +120,10 @@ function Nav({ here }: { here: Here }) {
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>
-            <SidebarMenuItem>
+            {/* The toggle sits where the brand dot was, so the wall's header carries one dot fewer. */}
+            <SidebarMenuItem className="flex items-center gap-1">
+              <SidebarTrigger className="size-8 shrink-0 max-md:hidden" />
+              <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
               {Org ? (
                 <Suspense fallback={null}>
                   <Org />
@@ -129,13 +131,11 @@ function Nav({ here }: { here: Here }) {
               ) : (
                 <Named label="statuswire">
                   <SidebarMenuButton size="lg" onClick={close} data-brand aria-label="statuswire" render={<Link href="/" />}>
-                    <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
-                      <Signal state="ok" className="size-2.5" />
-                    </span>
                     <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">statuswire</span>
                   </SidebarMenuButton>
                 </Named>
               )}
+              </div>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
