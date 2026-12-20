@@ -138,7 +138,7 @@ import { JUST_RESOLVED_MS, justResolved, quietFor } from "./wall.ts";
   console.log("just resolved: all checks passed");
 }
 
-import { offPin, pinHealth } from "./health.ts";
+import { offPin, pinFeed, pinHealth } from "./health.ts";
 // Pinning Paris only: the Ashburn outage no longer counts, the Paris maintenance does.
 const paris = pinHealth(h, ["Regions / Paris"]);
 assert.deepEqual([paris.total, paris.affected, paris.maint], [1, 0, 1]);
@@ -151,6 +151,20 @@ assert.equal(offPin(h, ["Regions"], "https://x.test/incidents/inc1"), false); //
 assert.equal(offPin(h, ["API"], "https://x.test/incidents/mnt2"), false); // vendor listed no parts: can't judge, keep
 assert.equal(offPin(h, ["API"], "https://x.test/incidents/unknown"), false);
 assert.equal(offPin(h, ["Renamed part"], "https://x.test/incidents/inc1"), false); // stale pins hide nothing
+// The feed as the wall and the walls page's cards show it: pinning Paris drops the Ashburn incident, keeps the rest.
+{
+  const items = [
+    { state: "incident", link: "https://x.test/incidents/inc1" },
+    { state: "maintenance", upcoming: true, link: "https://x.test/incidents/mnt1" },
+    { state: "ok", link: "https://x.test/incidents/old" },
+  ];
+  const feed = { title: "X", items };
+  assert.deepEqual(pinFeed(feed, h, ["Regions / Paris"]).items.map((i) => i.link.split("/").pop()), ["mnt1", "old"]);
+  assert.equal(pinFeed(feed, h, []), feed); // no pins: untouched
+  assert.equal(pinFeed(feed, null, ["Regions / Paris"]), feed); // no health: can't judge, show everything
+  assert.equal(pinFeed(feed, h, ["Renamed part"]), feed); // stale pins hide nothing
+  assert.equal(pinFeed(feed, h, ["Regions"]).items.length, 3); // whole group pinned: the Ashburn incident is relevant
+}
 console.log("pins: all checks passed");
 
 import { resolveTimes } from "./health.ts";

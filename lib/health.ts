@@ -98,6 +98,13 @@ export function offPin(h: Health | null | undefined, pinList: string[] = [], lin
   return !ev.parts.some((k) => pins.has(k) || pins.has(k.split(" / ")[0]) || pinList.some((p) => p.startsWith(`${k} / `)));
 }
 
+// A feed as the wall shows it when someone chose parts: open or planned events the vendor ties only to other parts are
+// left out. The wall's tiles and the walls page's cards both use this, so a card never shows what the wall hides.
+export function pinFeed<F extends { items: { state: string; upcoming?: boolean; link: string }[] }>(feed: F, h: Health | null | undefined, pinList: string[] = []): F {
+  if (!h || !pinList.length || pinHealth(h, pinList) === h) return feed;
+  return { ...feed, items: feed.items.filter((i) => !((i.state !== "ok" || i.upcoming) && offPin(h, pinList, i.link))) };
+}
+
 // Statuspage feeds live at /history.rss or /history.atom; the summary sits beside them.
 export function healthUrl(feedUrl: string): string | null {
   try {
