@@ -105,6 +105,8 @@ To host the wall on a server with no Node process, run `pnpm build:static`. It w
 
 To put the static wall on Cloudflare, run `pnpm deploy:wall`. It builds with the hosted feed service and uploads `out/` as Workers static assets, with no Worker script. Wrangler needs Node.js 22.19 or newer, and asks you to sign in the first time. The Worker name and domain in `wrangler.jsonc` are this project's own. To run your own copy, change them to yours. `public/_headers` sets the security and cache headers Cloudflare sends with each file. Every page is sent with `X-Frame-Options: DENY`, except `/embed`, which is sent with `Content-Security-Policy: frame-ancestors *` so other sites can frame it. Any static host works with the `out/` folder. The landing page deploys the same way with `pnpm deploy:site`, from `site/wrangler.jsonc` and `site/public/_headers`, to statuswire.foo.
 
+This repo's own hosted wall is deployed by `.github/workflows/ci.yml`: after the checks pass on a push to `main`, it runs `pnpm deploy:wall`, writes the deployed version id and the rollback command to the run's summary, and checks that app.statuswire.foo answers. It deploys only when the repo's `production` environment holds `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them, as on a fork, the deploy job does nothing. The landing page is still deployed by hand.
+
 ### Settings
 
 `WALL_URL` is the address the wall is served from, used in the link preview that chat apps show for a shared link (`og:url` and the preview picture, `public/og.png`). It defaults to `https://app.statuswire.foo` and is read at build time. Every link gets the same preview: the wall in a view link sits after the `#`, which is never sent to a server.
