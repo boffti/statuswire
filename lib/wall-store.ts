@@ -2,11 +2,9 @@
 // taking off a service. Only that wall changes; the others in this browser are left alone.
 import { DEFAULT_IDS, type Source } from "./feeds.ts";
 import { loadFeed } from "./parse.ts";
-import { change, contents, currentWall, loadWalls, type Saved, update, V1_KEY } from "./walls.ts";
+import { change, contents, currentWall, loadWalls, type Saved, update } from "./walls.ts";
 
 export type { Saved };
-// Every save also rewrites v1 with the current wall, so another tab's change to it shows up as a storage event on this key.
-export const STORE_KEY = V1_KEY;
 
 // Storage the browser refuses reads as the starter wall, as the wall page shows it.
 export function readWall(): Saved {
@@ -14,6 +12,15 @@ export function readWall(): Saved {
     return contents(currentWall(loadWalls()));
   } catch {
     return { ids: DEFAULT_IDS, custom: [] };
+  }
+}
+// The current wall's name, for pages that act on it; null with only one wall, where "your wall" says enough.
+export function wallName(): string | null {
+  try {
+    const all = loadWalls();
+    return all.walls.length > 1 ? currentWall(all).name.trim() || "Untitled wall" : null;
+  } catch {
+    return null;
   }
 }
 export const writeWall = (s: Saved) => void change((w) => update(w, w.current, s));

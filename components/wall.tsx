@@ -108,7 +108,7 @@ export function Strip({ items, now, className }: { items: Item[]; now: number; c
                 {d.items.slice(0, 4).map((i) => {
                   const span = i.end ? i.end.getTime() - i.start.getTime() : 0;
                   return (
-                    <li key={i.link + i.date.getTime()} className="flex items-baseline gap-2">
+                    <li key={itemKey(i)} className="flex items-baseline gap-2">
                       <span className={cn("size-1.5 shrink-0 translate-y-[-1px] rounded-full", i.kind === "maintenance" ? "bg-sig-maint" : i.kind === "notice" ? "bg-muted-foreground/50" : "bg-sig-down")} />
                       <span className="line-clamp-2 text-[13px] leading-snug">{i.title}</span>
                       {span > 60_000 && <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">{dur(span)}</span>}
@@ -174,7 +174,7 @@ export function Lane({ source, items, now, className }: { source: Source; items:
     <div className={cn("relative h-[clamp(8px,4cqh,14px)] w-full", className)} role="img" aria-label="Last 7 days">
       <span className="absolute inset-x-0 top-1/2 h-px bg-tick" />
       {byLong(barsFor(items, now), now).map((b) => (
-        <BarCard key={b.i.link + b.i.date.getTime()} bar={b} source={source} now={now} className={isLongRunning(b.i, now) ? THIN : cn("inset-y-0", barTone(b.i))} />
+        <BarCard key={itemKey(b.i)} bar={b} source={source} now={now} className={isLongRunning(b.i, now) ? THIN : cn("inset-y-0", barTone(b.i))} />
       ))}
       <span className="absolute -inset-y-0.5 w-px bg-foreground/50" style={{ left: `${tlPct(now, now)}%` }} />
     </div>
@@ -309,7 +309,7 @@ export function AllLane({ sources, results, now, onOpen }: { sources: Source[]; 
           ))}
           {bars.map((b) => (
             <BarCard
-              key={b.s.id + b.i.link + b.i.date.getTime()}
+              key={b.s.id + itemKey(b.i)}
               bar={b}
               source={b.s}
               now={now}
@@ -319,7 +319,7 @@ export function AllLane({ sources, results, now, onOpen }: { sources: Source[]; 
           ))}
           {maint.map((b) => (
             <BarCard
-              key={b.s.id + b.i.link + b.i.date.getTime()}
+              key={b.s.id + itemKey(b.i)}
               bar={b}
               source={b.s}
               now={now}
@@ -352,6 +352,10 @@ const durSecs = (ms: number) => {
   if (h >= 48) return { main: dur(ms) };
   return { main: h ? `${h}h ${Math.floor(s / 60) % 60}m` : `${Math.floor(s / 60)}m`, secs: `${String(s % 60).padStart(2, "0")}s` };
 };
+
+// A React key for a feed item. Link and time alone repeat: Apple's feeds give every item the same link (its status
+// page), so the title tells them apart.
+export const itemKey = (i: { link: string; title: string; date: Date }) => `${i.link}|${i.title}|${i.date.getTime()}`;
 
 export function dur(ms: number) {
   const m = Math.max(0, Math.round(ms / 60_000));
@@ -426,7 +430,7 @@ export function Earlier({ items }: { items: Item[] }) {
   return (
     <ol className="text-xs leading-5">
       {items.map((i) => (
-        <li key={i.link + i.date.getTime()} className="flex min-w-0 gap-3">
+        <li key={itemKey(i)} className="flex min-w-0 gap-3">
           <span className="w-12 shrink-0 font-mono text-muted-foreground tabular-nums">{utcDay(i.date)}</span>
           <span className="truncate text-muted-foreground">{i.title}</span>
         </li>
@@ -703,7 +707,7 @@ export function IncidentCard({ source, result, tick, onOpen }: { source: Source;
               {openNow.length > 1 && (
                 <ul className="mt-3 shrink-0 space-y-1 text-[13px]">
                   {openNow.slice(1).map((o) => (
-                    <li key={o.link + o.date.getTime()} className="flex min-w-0 items-baseline gap-2">
+                    <li key={itemKey(o)} className="flex min-w-0 items-baseline gap-2">
                       <span className="shrink-0 text-sig-down">Also open</span>
                       <span className="truncate">{o.title}</span>
                       <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{dur(tick - o.start.getTime())}</span>

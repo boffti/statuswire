@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogDescription, DialogFooter, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
@@ -19,7 +19,7 @@ import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
 import { freshness, LIVE, loadHistory, loadSeeds } from "@/lib/live";
 import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
-import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo } from "@/components/wall";
+import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo, itemKey } from "@/components/wall";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { desktopFits, incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
@@ -29,7 +29,7 @@ import { decodeWall, encodeWall, shareLinks } from "@/lib/wall-link";
 import { change, contents, currentWall, find, loadWalls, onWalls, type Saved, update } from "@/lib/walls";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
-import { AppShell } from "@/components/app-shell";
+import { AppShell, WallSwitch } from "@/components/app-shell";
 import { copyBadge, hasBadge, WallEmpty } from "@/components/walls";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
@@ -388,6 +388,16 @@ export default function Home() {
     () => (saved ? inOrder([...POPULAR.filter((p) => saved.ids.includes(p.id)), ...saved.custom], saved.order) : []),
     [saved],
   );
+  // `?service=<id>` (the Activity page's rows) opens that service's details once the wall is on screen, then leaves the address.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const id = q.get("service");
+    if (id === null || !sources.length) return;
+    const s = sources.find((x) => x.id === id);
+    if (s) setSelected(s);
+    q.delete("service");
+    history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+  }, [sources]);
 
   // Each service's last good read of the feed's 30 days, with the snapshot entry it was read against. Kept for the page load.
   const histories = useRef(new Map<string, { key: string; feed: NonNullable<Awaited<ReturnType<typeof loadHistory>>> }>());
@@ -542,17 +552,13 @@ export default function Home() {
     return { count: inc.length, longest: longest && longest.ms > 60_000 ? longest : undefined, most: most && { name: most[0], n: most[1]!.length } };
   }, [all, now]);
 
-  const toggle = (id: string, on: boolean) => edit((s) => ({ ...s, ids: on ? [...s.ids.filter((x) => x !== id), id] : s.ids.filter((x) => x !== id) }));
   const remove = (s: Source) => {
     edit((x) => ({ ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) }));
     setSelected(null);
   };
-  // The Add services picker, opened from the header or from an empty wall.
-  const [adding, setAdding] = useState(false);
   // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
   // Before anything is arranged a crowded wall is shown newest-incident-first, so the move starts from what is on screen.
   const place = (id: string, onto: string) => edit((x) => ({ ...x, order: moved(inSlots(sources.map((s) => s.id), ordered.map((s) => s.id)), id, onto) }));
-  const addCustom = (s: Source) => edit((x) => ({ ...x, custom: [...x.custom.filter((c) => c.id !== s.id), s] }));
 
   const away = useMemo(() => (since ? missed(all, since) : []), [all, since]);
   // One line per service with something open: its incident if it has one, else its maintenance. Incidents first, oldest first.
@@ -700,8 +706,8 @@ export default function Home() {
           </>
         )}
         <div className="flex min-w-0 items-center gap-2.5 max-md:order-last max-md:w-full max-sm:order-none max-sm:w-auto max-sm:flex-1">
-          {/* With several walls, which one this is. Not on a view link, which is someone else's wall. */}
-          {mine?.several && !viewing && <span className="shrink-0 text-[15px] text-muted-foreground max-sm:hidden">{mine.name}</span>}
+          {/* With several walls, which one this is, phones included. Not on a view link, which is someone else's wall. */}
+          {mine?.several && !viewing && <WallSwitch onSwitch={() => setSaved(showOwn())} />}
           {ready && (unread && summaryState === "ok" ? <span className="size-2 shrink-0 rounded-full bg-muted-foreground/50" /> : <Signal state={summaryState} live />)}
           <h1 className="truncate text-[15px] font-medium">{phone && ready ? phoneSummary({ total: sources.length, down: down.size, maint: new Set(open.filter((o) => o.item.state === "maintenance" && !down.has(o.source.id)).map((o) => o.source.id)).size, unread }) : summary}</h1>
         </div>
@@ -759,8 +765,18 @@ export default function Home() {
               Your wall
             </Button>
           )}
-          {/* Kept mounted in full screen, without its button, so an empty wall's Add services still opens it there. */}
-          {saved && !viewing && <AddDialog open={adding} onOpenChange={setAdding} button={!fullscreen} saved={saved} onToggle={toggle} onAddCustom={addCustom} onRemove={remove} />}
+          {/* Services are added on the catalog page, the one place to browse, add and remove them. */}
+          {saved && !viewing && !fullscreen && (
+            <Hint
+              render={
+                <Button variant="ghost" size="icon" aria-label="Add services" render={<Link href="/catalog" />}>
+                  <PlusIcon className="size-4" strokeWidth={1.5} />
+                </Button>
+              }
+            >
+              Add services
+            </Hint>
+          )}
           {/* With the sidebar, the signed-in person is at its foot instead. */}
           {AccountChip && saved && !fullscreen && !shell && (
             <Suspense fallback={null}>
@@ -784,7 +800,7 @@ export default function Home() {
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
           <main className="flex min-h-0 flex-1 flex-col">
             {empty ? (
-              <WallEmpty mode={viewing ? "link" : wall ? "tv" : "own"} onAdd={() => setAdding(true)} />
+              <WallEmpty mode={viewing ? "link" : wall ? "tv" : "own"} />
             ) : (
               <>
                 {hot.length > 0 && (
@@ -899,7 +915,7 @@ export default function Home() {
                     <RailHead n={long.length}>Long-running</RailHead>
                     <ul>
                       {long.map(({ source, item }) => (
-                        <li key={source.id + item.link + item.date.getTime()}>
+                        <li key={source.id + itemKey(item)}>
                           <button type="button" onClick={() => setSelected(source)} className={cn(RAIL_ROW, "flex w-full items-center gap-2.5 text-left text-[13px] text-muted-foreground")}>
                             <Signal state="incident" className="size-1.5" />
                             <span className="shrink-0 text-secondary-foreground">{source.name}</span>
@@ -917,7 +933,7 @@ export default function Home() {
                     <RailHead n={planned.reduce((n, p) => n + p.n, 0)}>Next 24 hours</RailHead>
                     <ol>
                       {planned.map(({ source, item, n }) => (
-                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} meta={`in ${dur(item.date.getTime() - tick)}`} more={n > 1 ? `+${n - 1} more` : undefined} />
+                        <RailRow key={source.id + itemKey(item)} source={source} item={item} meta={`in ${dur(item.date.getTime() - tick)}`} more={n > 1 ? `+${n - 1} more` : undefined} />
                       ))}
                     </ol>
                   </RailSection>
@@ -933,7 +949,7 @@ export default function Home() {
                     </RailHead>
                     <ol>
                       {away.map(({ source, item, what, at }) => (
-                        <RailRow key={source.id + item.link + item.date.getTime()} source={source} item={item} dot={what === "opened" ? "incident" : "ok"} meta={`${what} ${ago(at, tick)}`} />
+                        <RailRow key={source.id + itemKey(item)} source={source} item={item} dot={what === "opened" ? "incident" : "ok"} meta={`${what} ${ago(at, tick)}`} />
                       ))}
                     </ol>
                   </RailSection>
@@ -956,7 +972,7 @@ export default function Home() {
                         const took = item.end ? item.end.getTime() - item.start.getTime() : 0;
                         return (
                           <RailRow
-                            key={source.id + item.link + item.date.getTime()}
+                            key={source.id + itemKey(item)}
                             source={source}
                             item={item}
                             meta={`${took > 60_000 ? `${dur(took)} · ` : ""}${utcDay(item.date)}`}
@@ -1228,7 +1244,7 @@ function DetailDialog({
 
             <TabsPanel value="now" className={panel}>
               {active.map((i) => (
-                <div key={i.link + i.date.getTime()} className="rounded-xl border border-sig-down/25 bg-sig-down/[0.05] p-4">
+                <div key={itemKey(i)} className="rounded-xl border border-sig-down/25 bg-sig-down/[0.05] p-4">
                   <p className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-sig-down">{i.phase || LABEL[i.state]}</span>
                     <span className="font-mono text-muted-foreground tabular-nums">since {utcTime(i.date)}</span>
@@ -1391,7 +1407,7 @@ function EventList({ items, source }: { items: Item[]; source: Source }) {
   return (
     <ol className="space-y-1.5">
       {items.map((i) => (
-        <li key={i.link + i.date.getTime()} className="grid grid-cols-[56px_8px_1fr_auto] items-baseline gap-3 text-sm">
+        <li key={itemKey(i)} className="grid grid-cols-[56px_8px_1fr_auto] items-baseline gap-3 text-sm">
           <span className="font-mono text-xs text-muted-foreground tabular-nums">{utcDay(i.date)}</span>
           <Signal
             state={i.kind === "maintenance" ? "maintenance" : i.kind === "notice" ? "ok" : "incident"}
@@ -1407,191 +1423,3 @@ function EventList({ items, source }: { items: Item[]; source: Source }) {
   );
 }
 
-// ---------- add services: a searchable picker over the whole catalogue ----------
-
-const CATEGORIES = [...new Set(POPULAR.map((p) => p.category))].sort((a, b) => a.localeCompare(b));
-
-function AddDialog({
-  open,
-  onOpenChange,
-  button,
-  saved,
-  onToggle,
-  onAddCustom,
-  onRemove,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  button: boolean;
-  saved: Saved;
-  onToggle: (id: string, on: boolean) => void;
-  onAddCustom: (s: Source) => void;
-  onRemove: (s: Source) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [view, setView] = useState("All"); // "All" | "On your wall" | "Your own feed" | a category
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [checking, setChecking] = useState(false);
-
-  const onWall = saved.ids.length + saved.custom.length;
-  const needle = q.trim().toLowerCase();
-  // Typing searches everything, whatever section is open.
-  const list = [...saved.custom, ...POPULAR].filter((p) =>
-    needle
-      ? `${p.name} ${p.category} ${p.domain ?? ""}`.toLowerCase().includes(needle)
-      : view === "All"
-        ? p.category !== "Custom"
-        : view === "On your wall"
-          ? p.category === "Custom" || saved.ids.includes(p.id)
-          : p.category === view,
-  );
-  const count = (c: string) => POPULAR.filter((p) => p.category === c).length;
-
-  async function submitCustom(e: React.FormEvent) {
-    e.preventDefault();
-    setChecking(true);
-    try {
-      const u = new URL(url.trim());
-      const feed = await loadFeed(u.href); // make sure it's a real feed before saving
-      const label = name.trim() || feed.title.replace(/\s*[-–|].*$/, "") || u.hostname;
-      onAddCustom({ id: `custom:${u.href}`, name: label, url: u.href, page: u.origin, category: "Custom" });
-      toastManager.add({ title: `${label} added`, type: "success" });
-      setName("");
-      setUrl("");
-      setView("On your wall");
-    } catch (err) {
-      toastManager.add({ title: "Couldn’t add that feed", description: err instanceof Error ? err.message : String(err), type: "error" });
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  const navItem = (label: string, n?: number) => (
-    <button
-      key={label}
-      type="button"
-      onClick={() => {
-        setView(label);
-        setQ("");
-      }}
-      className={cn(
-        // On a phone the row is 32px tall; an invisible margin brings the tap area to 40px, as Button does for touch.
-        "relative flex h-8 shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] whitespace-nowrap transition-colors duration-150 hover:bg-foreground/[0.05] max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-1",
-        view === label && !needle ? "bg-foreground/[0.07] text-foreground" : "text-secondary-foreground",
-      )}
-    >
-      {label}
-      {n !== undefined && <span className="font-mono text-xs text-muted-foreground tabular-nums">{n}</span>}
-    </button>
-  );
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* A quiet icon beside the menu. On an empty wall the empty state carries the loud one. */}
-      {button && (
-        <Hint
-          render={
-            <DialogTrigger render={<Button variant="ghost" size="icon" aria-label="Add services" />}>
-              <PlusIcon className="size-4" strokeWidth={1.5} />
-            </DialogTrigger>
-          }
-        >
-          Add services
-        </Hint>
-      )}
-      <DialogPopup className="h-[min(760px,calc(100dvh-2rem))] sm:max-w-5xl">
-        <div className="border-b px-5 pt-5 pb-4">
-          <DialogTitle>Add services</DialogTitle>
-          <DialogDescription className="mt-1">{POPULAR.length} status pages, each checked for a working feed. Your choices stay in this browser</DialogDescription>
-          <div className="relative mt-4">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-muted-foreground" strokeWidth={1.5} />
-            <Input autoFocus size="lg" placeholder="Search vendors" value={q} onChange={(e) => setQ(e.target.value)} className="[&_input]:pl-10" />
-          </div>
-        </div>
-
-        <div className="flex min-h-0 flex-1 max-sm:flex-col">
-          <nav className="rail flex shrink-0 gap-0.5 overflow-auto border-b p-3 sm:w-52 sm:flex-col sm:border-r sm:border-b-0">
-            {navItem("All", POPULAR.length)}
-            {navItem("On your wall", onWall)}
-            <span className="my-2 hidden h-px shrink-0 bg-border sm:block" />
-            {CATEGORIES.map((c) => navItem(c, count(c)))}
-            <span className="my-2 hidden h-px shrink-0 bg-border sm:block" />
-            {navItem("Your own feed")}
-          </nav>
-
-          <div className="rail min-h-0 flex-1 overflow-y-auto p-4">
-            {view === "Your own feed" && !needle ? (
-              <form onSubmit={submitCustom} className="max-w-md space-y-3">
-                <p className="text-sm text-secondary-foreground">Paste the RSS or Atom feed of any status page</p>
-                <Input placeholder="Feed URL" value={url} onChange={(e) => setUrl(e.target.value)} required type="url" />
-                <Input placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Most status pages publish one at <code className="font-mono text-foreground">/history.rss</code>,{" "}
-                  <code className="font-mono text-foreground">/feed.rss</code> or <code className="font-mono text-foreground">/history.atom</code>
-                </p>
-                <Button type="submit" disabled={checking}>
-                  {checking ? "Checking feed…" : "Add feed"}
-                </Button>
-              </form>
-            ) : list.length === 0 ? (
-              <div className="grid h-full place-items-center text-center">
-                <div>
-                  <p className="font-medium">{needle ? `No vendor matches “${q.trim()}”` : "Nothing here yet"}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">If it has a status page with a feed, you can still add it</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => {
-                      setView("Your own feed");
-                      setQ("");
-                    }}
-                  >
-                    Add your own feed
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2">
-                {list.map((p) => {
-                  const custom = p.category === "Custom";
-                  const on = custom || saved.ids.includes(p.id);
-                  return (
-                    <li key={p.id}>
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => (custom ? onRemove(p) : onToggle(p.id, !on))}
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-colors duration-150 hover:bg-foreground/[0.04] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
-                          on ? "border-foreground/25 bg-foreground/[0.05]" : "border-border",
-                        )}
-                      >
-                        <Logo source={p} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{p.name}</span>
-                          <span className="block truncate text-xs text-muted-foreground">{p.category}</span>
-                        </span>
-                        <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-sig-ok bg-sig-ok text-background" : "border-border text-transparent")}>
-                          <CheckIcon className="size-3" strokeWidth={2.5} />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 border-t px-5 py-3">
-          <p className="text-sm text-muted-foreground">
-            <span className="font-mono text-foreground tabular-nums">{onWall}</span> on your wall
-          </p>
-          <DialogClose render={<Button size="sm" />}>Done</DialogClose>
-        </div>
-      </DialogPopup>
-    </Dialog>
-  );
-}
