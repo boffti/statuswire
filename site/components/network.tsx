@@ -34,7 +34,7 @@ const OPTIONAL = {
   turnstile: { name: "Bot check", what: "Shows Cloudflare's check on the sign-in page, then confirms the answer with Cloudflare without your email or IP address." },
   views: {
     name: "Page-view counting",
-    what: "Counts one page view with Cloudflare and GoatCounter, without cookies and without the services on your wall. This page and the hosted wall have it on.",
+    what: "Counts one page view with GoatCounter or Cloudflare, without cookies and without the services on your wall. This page and the hosted wall have GoatCounter on.",
   },
 } satisfies Record<string, Feature>;
 
@@ -127,7 +127,7 @@ const SUMMARY = [
     [
       "A copy you run sends nothing about you, and nothing to us, unless you turn something on.",
       "Sign-in, sign-in emails and the bot check happen only where they're turned on. The hosted wall has none of them.",
-      "This site and the hosted wall count page views with Cloudflare and GoatCounter, without cookies.",
+      "This site and the hosted wall count page views with GoatCounter, without cookies.",
     ],
   ],
 ] as const;
