@@ -3,7 +3,7 @@
 // The wall's own pieces: tiles, the incident card, the timelines and the hover cards.
 // Shared by the dashboard (app/page.tsx) and the landing page (site/), so both draw a service the same way.
 import { ClockIcon, GripHorizontalIcon } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useState } from "react";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { Badge } from "@/components/ui/badge";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
@@ -341,6 +341,17 @@ export function AllLane({ sources, results, now, onOpen }: { sources: Source[]; 
 
 export const STAGES = ["Investigating", "Identified", "Monitoring", "Resolved"];
 export const stageOf = (phase: string) => (/identif/i.test(phase) ? 1 : /monitor|verif/i.test(phase) ? 2 : /resolv/i.test(phase) ? 3 : 0);
+
+// With seconds, how long an incident has run: `dur`'s units counted down to whole minutes, then the seconds on their
+// own. The landing page's live wall ticks every second and turns this on (site/components/wall-window.tsx); the app's
+// own wall keeps minutes.
+export const Seconds = createContext(false);
+const durSecs = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  if (h >= 48) return { main: dur(ms) };
+  return { main: h ? `${h}h ${Math.floor(s / 60) % 60}m` : `${Math.floor(s / 60)}m`, secs: `${String(s % 60).padStart(2, "0")}s` };
+};
 
 export function dur(ms: number) {
   const m = Math.max(0, Math.round(ms / 60_000));
@@ -727,10 +738,12 @@ export function IncidentCard({ source, result, tick, onOpen }: { source: Source;
 export function Clock({ item, tick, usual }: { item: Item; tick: number; usual?: number }) {
   const maint = item.kind === "maintenance";
   const exact = item.steps.length > 0; // single-stamp feeds only know the latest update time
+  const ran = useContext(Seconds) ? durSecs(tick - item.start.getTime()) : { main: dur(tick - item.start.getTime()), secs: undefined };
   return (
     <div className="flex shrink-0 items-end gap-3">
       <span className={cn("font-mono text-[clamp(22px,11cqmin,56px)] leading-none font-medium tabular-nums", maint ? "text-sig-maint" : "text-sig-down")}>
-        {dur(tick - item.start.getTime())}
+        {ran.main}
+        {ran.secs && <span className="ml-[0.3em] text-[0.5em] opacity-70">{ran.secs}</span>}
         {!exact && "+"}
       </span>
       <span className="tile-since pb-[0.2em] text-[clamp(11px,2.6cqw,13px)] leading-tight text-muted-foreground">

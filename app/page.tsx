@@ -686,7 +686,7 @@ export default function Home() {
       )}
       {!wall && (
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-5 py-2 max-sm:flex-nowrap max-sm:gap-x-2 max-sm:pr-3 max-sm:pl-4">
-        {shell && <SidebarTrigger className="-ml-1.5 sm:-mr-3" />}
+        {shell && <SidebarTrigger className="-ml-1.5 md:hidden" />}
         {/* On a wall the status line leads; the name only matters while setting it up. */}
         {/* The name once: hidden while an open sidebar shows it at its top (data-brand), kept when the sidebar is collapsed
             to icons, shows an organization instead, or is not there. */}
