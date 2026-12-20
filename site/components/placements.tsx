@@ -1,8 +1,8 @@
 /// <reference types="next/image-types/global" />
 "use client";
 
-// "Put it where your team already looks": the hero's wall, as each of the app's other ways of showing it draws it.
-// Every one is the app's own code fed by the same reads as the hero, not a picture: wall mode on a TV (WallWindow `tv`,
+// "Put it where your team already looks": a wall in each of the app's other ways of showing one, each with its own services (live.tsx SETS).
+// Every one is the app's own code fed by the feed, not a picture: wall mode on a TV (WallWindow `tv`,
 // scaled from 1280 by 720 as app/page.tsx does), the phone wall (components/phone-wall.tsx), live badges and an embed
 // in a page, and a view link (lib/wall-link.ts) in a chat message with the link preview app/layout.tsx gives it.
 // The page and chat around them are generic on purpose: no real product's look. Vendor text is rendered as text only.
@@ -16,6 +16,7 @@ import { phoneSummary } from "@/lib/phone";
 import { encodeWall } from "@/lib/wall-link";
 import { currentState } from "@/lib/parse";
 import og from "@/public/og.png";
+import type { Sets } from "~/components/live";
 import { WallWindow } from "~/components/wall-window";
 
 const APP = "https://app.statuswire.foo";
@@ -34,7 +35,7 @@ function useWidth() {
   return [ref, w] as const;
 }
 
-type Props = { sources: Source[]; results: Record<string, Result>; tick: number; checked: number };
+type Props = { sources: Source[]; results: Record<string, Result>; tick: number; checked: number; seconds?: boolean };
 
 const hotOf = (sources: Source[], results: Record<string, Result>) => sources.filter((s) => results[s.id]?.feed && currentState(results[s.id].feed!) === "incident");
 
@@ -50,7 +51,8 @@ function Caption({ title, children }: { title: string; children: React.ReactNode
 const Code = ({ children }: { children: React.ReactNode }) => <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[13px] [overflow-wrap:anywhere] text-foreground">{children}</code>;
 
 // Wall mode on a TV: laid out at 1280 by 720 and scaled to the screen, as app/page.tsx does with WALL_BASE.
-function Tv(p: Props) {
+// The hero draws it too, when W puts its wall in wall mode.
+export function Tv(p: Props) {
   const [ref, w] = useWidth();
   return (
     <div>
@@ -93,14 +95,14 @@ function Doc({ sources, results, tick }: Props) {
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border bg-background">
       <div className="flex h-9 items-center gap-2 border-b bg-card px-4 text-xs text-muted-foreground">
-        <span className="truncate">Engineering / Runbooks / Vendor status</span>
+        <span className="truncate">Payments / Runbooks / Checkout vendors</span>
       </div>
       <div className="p-[clamp(16px,3vw,28px)]">
-        <p className="text-xl font-medium tracking-[-0.015em]">Vendor status</p>
+        <p className="text-xl font-medium tracking-[-0.015em]">Checkout vendors</p>
         <p className="mt-1.5 text-sm text-secondary-foreground">Check these before you open an incident of our own.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           {LIVE &&
-            sources.slice(0, 4).map((s) => (
+            sources.map((s) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img key={s.id} src={`${LIVE}/v1/badge/${encodeURIComponent(s.id)}.svg`} alt={`${s.name} status`} height={24} className="h-6 w-auto" />
             ))}
@@ -127,7 +129,7 @@ function Chat({ sources }: Props) {
           <p>
             <span className="font-medium">You</span> <span className="text-xs text-muted-foreground">now</span>
           </p>
-          <p className="mt-1">Is it us or them? This is every vendor the checkout depends on:</p>
+          <p className="mt-1">Is it us or them? This is every vendor the build depends on:</p>
           <a href={link} target="_blank" rel="noopener" className="mt-1 block font-mono text-[13px] [overflow-wrap:anywhere] text-secondary-foreground underline decoration-border underline-offset-4 hover:text-foreground">
             {link}
           </a>
@@ -144,31 +146,33 @@ function Chat({ sources }: Props) {
   );
 }
 
-export function Placements(p: Props) {
+// Each place draws its own set of services (site/components/live.tsx SETS), so no two show the same wall.
+export function Placements({ sets, ...rest }: Omit<Props, "sources"> & { sets: Sets }) {
+  const p = (k: keyof Sets): Props => ({ ...rest, sources: sets[k] });
   return (
     <div className="grid gap-x-12 gap-y-16">
       <div className="grid items-start gap-x-12 gap-y-16 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
-          <Tv {...p} />
+          <Tv {...p("tv")} />
           <Caption title="A TV in wall mode">
             Turn on Wall mode in the menu, or add <Code>?wall</Code> to a view link: <Code>app.statuswire.foo/?wall#w=…</Code>. Only the tiles, scaled up with the
             screen, which it asks to keep awake.
           </Caption>
         </div>
         <div className="min-w-0">
-          <Phone {...p} />
+          <Phone {...p("phone")} />
           <Caption title="Your phone">Under 640 pixels wide the wall fits one screen: open incidents on top, the rest as tiles, icons or chips, as room allows.</Caption>
         </div>
       </div>
       <div className="grid items-start gap-x-12 gap-y-16 lg:grid-cols-2">
         <div className="min-w-0">
-          <Doc {...p} />
+          <Doc {...p("doc")} />
           <Caption title="A README, wiki or dashboard">
             Copy badge on a service gives a live badge. Copy embed code in the menu gives the whole wall, at <Code>/embed#w=…</Code>
           </Caption>
         </div>
         <div className="min-w-0">
-          <Chat {...p} />
+          <Chat {...p("chat")} />
           <Caption title="A chat message">Get view link in the menu puts the wall in the link itself. Whoever opens it sees it read-only, and their own wall is unchanged.</Caption>
         </div>
       </div>

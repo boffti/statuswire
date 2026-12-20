@@ -4,9 +4,11 @@
 // from components/wall.tsx. Read-only: a click opens the vendor's own status page instead of the detail view.
 // `address` puts it in a quiet browser frame. `tv` draws it as wall mode does on a TV: no header and no timeline, laid out
 // at 1280 by 720 with the desktop sizes at any page width, for the caller to scale (app/page.tsx, WALL_BASE).
+// `seconds`: the caller ticks every second, so clocks show seconds. When a re-read changes a service's state or brings a
+// new open event, its tile or card fades the change in once.
 import { DragDropProvider } from "@dnd-kit/react";
-import { useLayoutEffect, useState } from "react";
-import { AllLane, dur, IncidentCard, type Result, Signal, Tile, utcTime } from "@/components/wall";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AllLane, dur, IncidentCard, type Result, Seconds, Signal, Tile } from "@/components/wall";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
 import { currentState } from "@/lib/parse";
@@ -31,9 +33,31 @@ const visit = (s: Source) => window.open(s.page, "_blank", "noopener");
 const TV_TILES =
   "flex h-full flex-wrap *:min-h-0! *:shrink-0! *:h-[calc((100%-(var(--rows)-1)*1px)/var(--rows))]! *:basis-[calc((100%-(var(--cols)-1)*1px)/var(--cols)-1px)]!";
 
-type Props = { sources: Source[]; results: Record<string, Result>; tick: number; checked: number; address?: string; tv?: boolean };
+type Props = { sources: Source[]; results: Record<string, Result>; tick: number; checked: number; address?: string; tv?: boolean; seconds?: boolean };
 
-export function WallWindow({ sources, results, tick, checked, address, tv }: Props) {
+// What counts as a change worth showing: the state, and which events are open.
+const sig = (r?: Result) => (r?.feed ? `${currentState(r.feed)} ${r.feed.items.filter((i) => !i.upcoming && i.state !== "ok").map((i) => i.link).join(" ")}` : undefined);
+
+// Fades in a tile or card whose service changed since the last read. Not on first paint, and not with reduced motion.
+function useChanged(sources: Source[], results: Record<string, Result>, hotRef: React.RefObject<HTMLDivElement | null>, calmRef: React.RefObject<HTMLDivElement | null>) {
+  const seen = useRef(new Map<string, string>());
+  useEffect(() => {
+    const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const hot = sources.filter((s) => results[s.id]?.feed && currentState(results[s.id].feed!) === "incident");
+    const calm = sources.filter((s) => !hot.includes(s));
+    for (const s of sources) {
+      const now = sig(results[s.id]);
+      if (now === undefined) continue;
+      const was = seen.current.get(s.id);
+      seen.current.set(s.id, now);
+      if (was === undefined || was === now || quiet) continue;
+      const el = hot.includes(s) ? hotRef.current?.children[hot.indexOf(s)] : calmRef.current?.children[calm.indexOf(s)];
+      el?.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 900, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    }
+  }, [sources, results, hotRef, calmRef]);
+}
+
+export function WallWindow({ sources, results, tick, checked, address, tv, seconds }: Props) {
   const state = (s: Source) => (results[s.id]?.feed ? currentState(results[s.id].feed!) : undefined);
   const hot = sources.filter((s) => state(s) === "incident");
   const calm = sources.filter((s) => state(s) !== "incident");
@@ -53,8 +77,13 @@ export function WallWindow({ sources, results, tick, checked, address, tv }: Pro
   });
   const maint = calm.filter((s) => state(s) === "maintenance").map((s) => s.name);
   const unread = sources.filter((s) => results[s.id]?.error).length;
+  const hotRef = useRef<HTMLDivElement>(null);
+  const calmRef = useRef<HTMLDivElement>(null);
+  useChanged(sources, results, hotRef, calmRef);
+  const age = Math.max(0, Math.round((tick - checked) / 1000));
 
   return (
+    <Seconds.Provider value={!!seconds}>
     <div className={cn("overflow-hidden bg-background", tv ? "size-full" : "rounded-2xl border shadow-[0_24px_64px_-24px_rgb(0_0_0/0.35)]")}>
       {address && (
         <div className="flex h-9 items-center border-b bg-card px-4">
@@ -73,15 +102,15 @@ export function WallWindow({ sources, results, tick, checked, address, tv }: Pro
           <span className="truncate">{ready ? verdict({ total: sources.length, down, maint, unread }) : "Reading the feed"}</span>
         </span>
         <span className="ml-auto shrink-0 font-mono text-[13px] text-muted-foreground tabular-nums">
-          {ready && `${utcTime(new Date(tick))}`}
-          {ready && checked > 0 && <span className="ml-4 max-md:hidden">checked {Math.max(0, Math.round((tick - checked) / 60_000))}m ago</span>}
+          {ready && `${new Date(tick).toISOString().slice(11, seconds ? 19 : 16)} UTC`}
+          {ready && checked > 0 && <span className="ml-4 max-md:hidden">checked {seconds && age < 90 ? `${age}s` : `${Math.round(age / 60)}m`} ago</span>}
         </span>
       </header>
       )}
 
       <div className={cn("flex flex-col", tv ? "h-full" : "lg:h-[min(640px,72vh)]")}>
         {hot.length > 0 && (
-          <div className={cn("flex min-h-0 gap-px border-b bg-border", tv ? "flex-[42_1_0%] *:min-h-0! *:flex-1!" : "max-lg:flex-col lg:flex-[50_1_0%]")}>
+          <div ref={hotRef} className={cn("flex min-h-0 gap-px border-b bg-border", tv ? "flex-[42_1_0%] *:min-h-0! *:flex-1!" : "max-lg:flex-col lg:flex-[50_1_0%]")}>
             {hot.map((s) => (
               <IncidentCard key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => visit(s)} />
             ))}
@@ -90,7 +119,7 @@ export function WallWindow({ sources, results, tick, checked, address, tv }: Pro
         <div ref={gridRef} className={cn("min-h-0", tv ? (hot.length ? "flex-[58_1_0%]" : "flex-1") : hot.length ? "lg:flex-[50_1_0%]" : "lg:flex-1")}>
           {ready ? (
             <DragDropProvider>
-              <div className={cn("gap-px bg-border", tv ? TV_TILES : "max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap")} style={{ "--cols": cols, "--rows": rows } as React.CSSProperties}>
+              <div ref={calmRef} className={cn("gap-px bg-border", tv ? TV_TILES : "max-lg:grid sm:max-lg:grid-cols-2 lg:flex lg:h-full lg:flex-wrap")} style={{ "--cols": cols, "--rows": rows } as React.CSSProperties}>
                 {calm.map((s, i) => (
                   <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={box} index={i} movable={false} onOpen={() => visit(s)} />
                 ))}
@@ -115,5 +144,6 @@ export function WallWindow({ sources, results, tick, checked, address, tv }: Pro
         </section>
       )}
     </div>
+    </Seconds.Provider>
   );
 }
