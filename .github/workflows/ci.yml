@@ -1,0 +1,203 @@
+# CI and deploy: checks every pull request and every push to main. After the checks pass on a push to main, it deploys
+# the hosted wall exactly as `pnpm deploy:wall` does, then smoke-checks app.statuswire.foo.
+#
+# The deploy job does nothing unless the `production` environment holds CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# A fork or a self-hosted copy without them gets a green run with a one-line "skipped" summary. Self-hosters keep
+# deploying by hand with `pnpm deploy:wall`.
+#
+# Sources, read on 2026-12-19:
+#   Action versions and hashes: each repo's latest release tag, resolved through the GitHub API (same as release.yml).
+#   setup-node caching (pnpm is not cached by setup-node unless pre-installed, so actions/cache is used directly):
+#     https://github.com/actions/setup-node/blob/v7.2.0/README.md
+#   Wrangler CI login (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID) and WRANGLER_OUTPUT_FILE_PATH (ND-JSON with a
+#     `deploy` entry holding `version_id`): https://developers.cloudflare.com/workers/wrangler/system-environment-variables/
+#   `wrangler rollback` with no id goes back to the version before the latest; `--message` skips the prompts:
+#     https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback
+#
+# Lint: a full `pnpm lint` fails on 7 errors that predate this file (React compiler rules in components/ui/sidebar.tsx,
+# hooks/use-composer-editor.ts and lib/composer-editor.ts). So pull requests lint only the files they change.
+# ponytail: changed-files lint; switch to a plain `pnpm lint` once those 7 are fixed.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# No permissions by default. Each job asks for what it needs.
+permissions: {}
+
+# A new push to a pull request cancels its older run. Pushes to main each get their own run (run_id is unique).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the changed-files lint compares against the base commit
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false # pnpm's store is cached below
+
+      # Same version as `packageManager` in package.json.
+      - name: Install pnpm
+        run: npm install --global pnpm@12.4.2
+
+      - name: Find the pnpm store
+        id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      # Pull requests read and write their own cache scope; they cannot write main's. The deploy job reads no cache.
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the checks
+        run: pnpm check
+
+      - name: Lint the changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff -z --name-only --diff-filter=ACMR "$BASE_SHA" HEAD -- '*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs' \
+            | xargs -0 --no-run-if-empty pnpm exec eslint --no-warn-ignored --
+
+      # Builds the static wall (`pnpm build:static`), then checks the open build has no accounts code in it.
+      - name: Build the static wall and check it
+        run: pnpm test:open-build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Build in accounts mode
+        run: pnpm build:static
+        env:
+          MODE: accounts
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      # Uses the Google Chrome that ships on GitHub's Ubuntu runners.
+      - name: Run the account tests (Node)
+        run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts
+        env:
+          RUNTIME: node
+
+  deploy:
+    name: Deploy the hosted wall
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Secrets live in this environment. Restrict it to the main branch, so no other branch's workflow can read them.
+    environment:
+      name: production
+      url: https://app.statuswire.foo
+    # Two merges never deploy at once. A queued deploy waits for the running one instead of cancelling it.
+    concurrency:
+      group: deploy-wall
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    # The token is given only to the steps that run Wrangler, never to the install.
+    steps:
+      - name: Decide whether to deploy
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_SECRETS: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_SECRETS" != "true" ]; then
+            echo "::warning::Deploy skipped: no Cloudflare secrets in the production environment."
+            echo "Deploy skipped: the \`production\` environment has no CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID." >> "$GITHUB_STEP_SUMMARY"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Two merges close together: if this commit is no longer the tip of main, the newer run deploys instead,
+          # so an older commit never lands on top of a newer one.
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "Deploy skipped: main has moved on to $tip, whose own run deploys it. If that run fails, nothing deploys until the next merge to main." >> "$GITHUB_STEP_SUMMARY"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the code
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false # a job holding deploy secrets reads no cache
+
+      - name: Install pnpm
+        if: steps.gate.outputs.go == 'true'
+        run: npm install --global pnpm@12.4.2
+
+      - name: Install dependencies
+        if: steps.gate.outputs.go == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy (pnpm deploy:wall)
+        if: steps.gate.outputs.go == 'true'
+        run: pnpm deploy:wall
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+
+      - name: Record the version and the rollback command
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          version=$(jq -r 'select(.type == "deploy") | .version_id' "$RUNNER_TEMP/wrangler-output.ndjson" | tail -n 1)
+          {
+            echo "### Deployed statuswire-wall"
+            echo "Version ID: \`${version:-not found in Wrangler's output}\`"
+            echo ""
+            echo "To go back to the version before this one, from a checkout of this repo:"
+            echo '```'
+            echo 'pnpm dlx wrangler@4.173.1 rollback --message "Roll back a bad deploy"'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke check app.statuswire.foo
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          fail=0
+          check() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --retry-all-errors --max-time 20 "https://app.statuswire.foo$1")
+            if [ "$code" = "$2" ]; then echo "ok   $1 -> $code"
+            else echo "::error::Smoke check failed: $1 answered $code, expected $2"; fail=1; fi
+          }
+          check / 200
+          check /catalog 200
+          check /walls 200
+          check /embed 200
+          check /sign-in 404
+          if [ "$fail" = 1 ]; then
+            echo "**Smoke check FAILED.** See the rollback command above." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Smoke check passed: /, /catalog, /walls, /embed answer 200 and /sign-in answers 404." >> "$GITHUB_STEP_SUMMARY"
