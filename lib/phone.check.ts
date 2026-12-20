@@ -69,11 +69,11 @@ assert.ok(hotRows(844, 390, 24, 6) < 6); // too many for one screen: the rest be
 assert.equal(chipHeight(390, 8), 44);
 assert.equal(chipHeight(390, 9), 88);
 
-assert.equal(phoneSummary({ total: 31, down: 0, maint: 0, unread: 0 }), "All 31 quiet");
-assert.equal(phoneSummary({ total: 31, down: 2, maint: 1, unread: 1 }), "2 of 31 have incidents");
-assert.equal(phoneSummary({ total: 31, down: 1, maint: 0, unread: 0 }), "1 of 31 has an incident");
-assert.equal(phoneSummary({ total: 31, down: 0, maint: 0, unread: 2 }), "29 of 31 quiet, 2 unread");
-assert.equal(phoneSummary({ total: 31, down: 0, maint: 1, unread: 0 }), "All 31 quiet, 1 in maintenance");
+assert.equal(phoneSummary({ total: 31, down: 0, maint: 0, unread: 0 }), "None of 31 reporting incidents");
+assert.equal(phoneSummary({ total: 31, down: 2, maint: 1, unread: 1 }), "2 of 31 reporting incidents");
+assert.equal(phoneSummary({ total: 31, down: 1, maint: 0, unread: 0 }), "1 of 31 reporting an incident");
+assert.equal(phoneSummary({ total: 31, down: 0, maint: 0, unread: 2 }), "29 of 31 normal · 2 unread");
+assert.equal(phoneSummary({ total: 31, down: 0, maint: 1, unread: 0 }), "None of 31 reporting incidents · 1 in maintenance");
 
 const s = (name: string, loud = false) => ({ name, loud });
 assert.deepEqual(quietOrder([s("Zoom"), s("Slack", true), s("Asana"), s("Box", true)], (x) => x.loud).map((x) => x.name), ["Box", "Slack", "Asana", "Zoom"]);

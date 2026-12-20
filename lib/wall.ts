@@ -5,15 +5,16 @@ const list = (names: string[]) =>
 
 export type Verdict = { total: number; down: { name: string; for?: string }[]; maint: string[]; unread: number };
 
-// The answer to "is it us or them?". Never claims all clear while a feed could not be read.
+// What the vendors' own status pages say, in one line. It reports, it does not judge: a vendor can post late or not
+// at all, and an open incident may have nothing to do with the problem in front of you. Never claims a feed is
+// fine while it could not be read.
 export function verdict({ total, down, maint, unread }: Verdict): string {
-  const blind = unread ? `, ${unread} could not be read` : "";
-  if (down.length === 1) return `Likely them: ${down[0].name} has an open incident${down[0].for ? `, ${down[0].for} so far` : ""}${blind}`;
-  if (down.length) return `Likely them: ${list(down.map((d) => d.name))} have open incidents${blind}`;
-  const ok = total - unread;
-  if (maint.length) return `No incidents. ${list(maint)} ${maint.length === 1 ? "has" : "have"} planned maintenance under way${blind}`;
-  if (unread) return `${ok} of ${total} clear${blind}`;
-  return `All ${total} clear. If something is broken, it is probably on your side`;
+  const blind = unread ? ` · ${unread} could not be read` : "";
+  if (down.length === 1) return `${down[0].name} is reporting an incident${down[0].for ? `, open ${down[0].for}` : ""}${blind}`;
+  if (down.length) return `${list(down.map((d) => d.name))} are reporting incidents${blind}`;
+  if (maint.length) return `No reported incidents. ${list(maint)} ${maint.length === 1 ? "reports" : "report"} planned maintenance under way${blind}`;
+  if (unread) return `${total - unread} reporting normal status${blind}`;
+  return `No reported incidents across ${total} ${total === 1 ? "service" : "services"}`;
 }
 
 export const TILE_MIN = { w: 260, h: 170 };

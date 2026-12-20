@@ -879,7 +879,7 @@ export default function Home() {
                 {/* Now: the largest thing here. The wall's cards carry the detail, so this is an index: one line per service with something open. */}
                 <RailSection>
                   {nowRows.length === 0 ? (
-                    <BigLine n={calmFor?.[0]} unit={calmFor ? `${calmFor[1]} ${unread ? "since the last incident we could see" : "all clear"}` : unread ? "Nothing open that we could see" : "All clear"} />
+                    <BigLine n={calmFor?.[0]} unit={calmFor ? `${calmFor[1]} ${unread ? "since the last incident we could see" : "since the last reported incident"}` : unread ? "Nothing open that we could see" : "No reported incidents"} />
                   ) : (
                     <>
                       <BigLine
