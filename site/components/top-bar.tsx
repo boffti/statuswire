@@ -1,0 +1,55 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Signal } from "@/components/wall";
+import { cn } from "@/lib/utils";
+
+const GH = "https://github.com/boffti/statuswire";
+
+// Pinned to the top. Its own "Open the wall" shows only once the hero's buttons (#hero-actions) have scrolled away,
+// so the page never shows two at once.
+export function TopBar({ edge }: { edge: string }) {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = document.getElementById("hero-actions");
+    if (!el) return; // ponytail: the hero is always on this page
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting && e.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <header
+      className={cn(
+        edge,
+        "sticky top-0 z-40 flex h-16 items-center gap-7 border-b bg-background/90 backdrop-blur-md transition-[border-color] duration-200",
+        away ? "border-border" : "border-transparent",
+      )}
+    >
+      <Link href="/" className="flex items-center gap-2.5 font-medium tracking-[-0.01em]">
+        <Signal state="ok" />
+        statuswire
+      </Link>
+      <nav className="ml-auto flex gap-6 text-sm text-secondary-foreground max-md:hidden">
+        {[
+          ["#run", "Run your own"],
+          ["#feed", "The feed"],
+          ["#trust", "Trust"],
+          [GH, "GitHub"],
+        ].map(([href, label]) => (
+          <a key={href} href={href} className="transition-colors duration-150 hover:text-foreground">
+            {label}
+          </a>
+        ))}
+      </nav>
+      <Button
+        inert={!away}
+        className={cn("transition-opacity duration-200 max-md:ml-auto", away ? "opacity-100" : "opacity-0")}
+        render={<a href="https://app.statuswire.foo" />}
+      >
+        Open the wall
+      </Button>
+    </header>
+  );
+}

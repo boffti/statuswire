@@ -19,17 +19,25 @@ const get = async <T,>(path: string): Promise<T> => {
 };
 
 // Every service the feed reads, as the dashboard's Source. The catalogue adds what the feed list leaves out (the feed address).
+// `read` is the snapshot's own answer as curl would get it (status, size, when), for the page's curl example.
 const known = new Map(POPULAR.map((s) => [s.id, s]));
-export async function loadAll(): Promise<{ sources: Source[]; now: Snapshot }> {
-  const [list, now] = await Promise.all([get<{ vendors: Listed[] }>("vendors.json"), get<Snapshot>("current.json")]);
+export type Read = { status: number; bytes: number; at: number };
+export async function loadAll(): Promise<{ sources: Source[]; now: Snapshot; read: Read }> {
+  const current = fetch(`${LIVE}/v1/current.json`).then(async (res) => {
+    if (!res.ok) throw new Error(`current.json: ${res.status}`);
+    const text = await res.text();
+    return { now: JSON.parse(text) as Snapshot, read: { status: res.status, bytes: new Blob([text]).size, at: Date.now() } };
+  });
+  const [list, { now, read }] = await Promise.all([get<{ vendors: Listed[] }>("vendors.json"), current]);
   const sources = list.vendors.map((v) => known.get(v.id) ?? { ...v, url: "" });
-  return { sources, now };
+  return { sources, now, read };
 }
 
 // One read shared by every section that only needs the snapshot. The feed answers are fresh for 30 seconds.
+// `again` reads it now anyway (the R key).
 let shared: { at: number; p: ReturnType<typeof loadAll> } | undefined;
-export function snapshot() {
-  if (!shared || Date.now() - shared.at > 30_000) shared = { at: Date.now(), p: loadAll() };
+export function snapshot(again = false) {
+  if (again || !shared || Date.now() - shared.at > 30_000) shared = { at: Date.now(), p: loadAll() };
   shared.p.catch(() => (shared = undefined));
   return shared.p;
 }
