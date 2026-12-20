@@ -70,12 +70,19 @@ assert.equal(parseHealth({ page: {} }), null);
 console.log("health: all checks passed");
 
 import { tilesThatFit, verdict, inSlots, fullFirst } from "./wall.ts";
-assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
-assert.equal(verdict({ total: 6, down: [{ name: "OpenAI", for: "2h 5m" }], maint: ["Cloudflare"], unread: 0 }), "Likely them: OpenAI has an open incident, 2h 5m so far");
-assert.equal(verdict({ total: 9, down: [{ name: "A" }, { name: "B" }, { name: "C" }], maint: [], unread: 0 }), "Likely them: A, B and 1 more have open incidents");
-assert.equal(verdict({ total: 6, down: [], maint: ["Cloudflare"], unread: 0 }), "No incidents. Cloudflare has planned maintenance under way");
+assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "No reported incidents across 6 services");
+assert.equal(verdict({ total: 6, down: [{ name: "OpenAI", for: "2h 5m" }], maint: ["Cloudflare"], unread: 0 }), "OpenAI is reporting an incident, open 2h 5m");
+assert.equal(verdict({ total: 9, down: [{ name: "A" }, { name: "B" }, { name: "C" }], maint: [], unread: 0 }), "A, B and 1 more are reporting incidents");
+assert.equal(verdict({ total: 6, down: [], maint: ["Cloudflare"], unread: 0 }), "No reported incidents. Cloudflare reports planned maintenance under way");
 // Never green when blind.
-assert.equal(verdict({ total: 6, down: [], maint: [], unread: 2 }), "4 of 6 clear, 2 could not be read");
+assert.equal(verdict({ total: 6, down: [], maint: [], unread: 2 }), "4 reporting normal status · 2 could not be read");
+assert.equal(verdict({ total: 6, down: [{ name: "GitHub" }], maint: [], unread: 1 }), "GitHub is reporting an incident · 1 could not be read");
+assert.equal(verdict({ total: 1, down: [], maint: [], unread: 0 }), "No reported incidents across 1 service");
+// It reports what vendors say; it never says whose fault a problem is, or that things are fine.
+for (const v of [
+  { total: 6, down: [], maint: [], unread: 0 }, { total: 6, down: [{ name: "A", for: "1h" }], maint: ["B"], unread: 1 },
+  { total: 6, down: [{ name: "A" }, { name: "B" }], maint: [], unread: 0 }, { total: 6, down: [], maint: ["B"], unread: 2 }, { total: 6, down: [], maint: [], unread: 6 },
+]) assert.doesNotMatch(verdict(v), /likely|probably|your side|them|clear|fine|working|broken/i);
 assert.equal(tilesThatFit(6, 1100, 760), 6); // a short list keeps every tile
 assert.equal(tilesThatFit(6, 0, 0), 6); // not measured yet
 const t = tilesThatFit(40, 1100, 760);
@@ -606,11 +613,11 @@ import { LONG_RUNNING_MS, isLongRunning, openIncidents, openAcross, wallState } 
   assert.deepEqual(down, ["Cloudflare"]);
   assert.deepEqual(long.map((o) => o.source.name), ["Salesforce"]);
   assert.deepEqual(open.map((o) => o.source.name), ["Cloudflare", "GitHub"]); // old maintenance stays where it was
-  assert.equal(verdict({ total: 6, down: down.map((name) => ({ name })), maint: [], unread: 0 }), "Likely them: Cloudflare has an open incident");
+  assert.equal(verdict({ total: 6, down: down.map((name) => ({ name })), maint: [], unread: 0 }), "Cloudflare is reporting an incident");
   // Only long-running open: the header reads as when nothing is open.
   const onlyLong = openAcross(all.slice(0, 1), now);
   assert.deepEqual([onlyLong.open.length, onlyLong.long.length], [0, 1]);
-  assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "All 6 clear. If something is broken, it is probably on your side");
+  assert.equal(verdict({ total: 6, down: [], maint: [], unread: 0 }), "No reported incidents across 6 services");
 
   // A service with a fresh incident and a long-running one stays an incident, led by the fresh one.
   const mixed = [sf[0], fresh];

@@ -63,9 +63,9 @@ export function hotRows(h: number, w: number, n: number, k: number): number {
 
 // The header's one line on a phone. Like the desktop line, it never says all quiet while a feed could not be read.
 export function phoneSummary({ total, down, maint, unread }: { total: number; down: number; maint: number; unread: number }): string {
-  if (down) return `${down} of ${total} ${down === 1 ? "has an incident" : "have incidents"}`;
-  if (unread) return `${total - unread} of ${total} quiet, ${unread} unread`;
-  return `All ${total} quiet${maint ? `, ${maint} in maintenance` : ""}`;
+  if (down) return `${down} of ${total} reporting ${down === 1 ? "an incident" : "incidents"}`;
+  if (unread) return `${total - unread} of ${total} normal · ${unread} unread`;
+  return `None of ${total} reporting incidents${maint ? ` · ${maint} in maintenance` : ""}`;
 }
 
 // The quiet grid's order: anything that wants a look (maintenance, a long-running incident, a failed read) first, then by name.
