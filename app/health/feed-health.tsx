@@ -176,7 +176,7 @@ export function FeedHealth() {
                         </span>
                       }
                     >
-                      <span className="font-medium">{pct(r.readable)} of the time since {when(r.since!)}</span>
+                      <span className="font-medium">{pct(r.readable)} of the time{r.since && ` since ${when(r.since)}`}</span>
                       <span className="text-muted-foreground">A share of time, not of reads: the reader logs only when a read starts or stops failing.</span>
                     </Hint>
                   )}
