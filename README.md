@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/logo.svg" alt="statuswire" width="300" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/statuswire-horizontal-dark.svg">
+  <img alt="statuswire" src="docs/statuswire-horizontal-light.svg" height="64">
+</picture>
 
 ### Every vendor's status page on one wall
 

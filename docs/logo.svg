@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" role="img" aria-label="statuswire">
-  <style>
-    text { font: 500 56px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; letter-spacing: -1.5px; fill: #171717; }
-    @media (prefers-color-scheme: dark) { text { fill: #f5f5f5; } }
-  </style>
-  <circle cx="26" cy="50" r="11" fill="#34c77b" />
-  <text x="54" y="69">statuswire</text>
-</svg>

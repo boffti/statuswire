@@ -9,7 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Named } from "@/components/app-shell";
-import { Signal } from "@/components/wall";
+import { BrandMark } from "@/components/brand-mark";
 import { api, type Answer, type Me } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 
@@ -41,9 +41,7 @@ export function ShellOrg() {
         {/* data-brand only once the name is known to stay here (signed out, or no organization): while /api/me is on its
             way, the wall's header keeps its own name rather than hiding it and showing it again. */}
         <SidebarMenuButton size="lg" onClick={close} data-brand={me === undefined ? undefined : ""} aria-label={T.appName} render={<Link href="/" />}>
-          <span className="grid size-4 shrink-0 place-items-center group-data-[collapsible=icon]:size-8">
-            <Signal state="ok" className="size-2.5" />
-          </span>
+          <BrandMark />
           <span className="text-[17px] font-medium tracking-tight group-data-[collapsible=icon]:hidden">{T.appName}</span>
         </SidebarMenuButton>
       </Named>
