@@ -156,7 +156,9 @@ export function useComposerEditor({
     !submitDisabled &&
     (allowEmpty || Boolean(getComposerText(value).trim()));
   const onQueryChangeRef = useRef(onQueryChange);
-  onQueryChangeRef.current = onQueryChange;
+  useLayoutEffect(() => {
+    onQueryChangeRef.current = onQueryChange;
+  });
   const queryCharacter = query?.character;
   const queryText = query?.text;
   const queryKey = query?.key;
@@ -183,15 +185,14 @@ export function useComposerEditor({
     );
   }, [queryCharacter, queryText, queryKey]);
 
-  useEffect(() => {
-    if (
-      query &&
-      (disabled ||
-        readOnly ||
-        !triggers.some((item) => item.character === query.character))
-    )
-      setQuery(null);
-  }, [disabled, readOnly, query, triggers]);
+  // Dropped during render, not in an effect, so no frame shows a query that no longer applies.
+  if (
+    query &&
+    (disabled ||
+      readOnly ||
+      !triggers.some((item) => item.character === query.character))
+  )
+    setQuery(null);
 
   useLayoutEffect(() => {
     const input = inputElement;
@@ -304,7 +305,9 @@ export function useComposerEditor({
     );
   };
 
-  queryAction.current = updateQuery;
+  useLayoutEffect(() => {
+    queryAction.current = updateQuery;
+  });
 
   const dismissSuggestions = (): void => {
     dismissedQuery.current = query?.key ?? null;
@@ -418,34 +421,36 @@ export function useComposerEditor({
     lastSelection.current = readSelection(input);
   };
 
-  historyAction.current = (direction) => {
-    const input = inputRef.current;
-    if (
-      !input ||
-      input instanceof HTMLTextAreaElement ||
-      disabled ||
-      readOnly ||
-      composing.current
-    )
-      return;
-    const state = history.current;
-    const source = direction === "undo" ? state.past : state.future;
-    const destination = direction === "undo" ? state.future : state.past;
-    const snapshot = source.pop();
-    if (!snapshot) return;
-    destination.push({
-      value: readValue(input),
-      selection: readSelection(input),
-    });
-    state.current = snapshot;
-    state.inputType = "";
-    writeValue(input, snapshot.value);
-    restoreSelection(input, snapshot.selection);
-    onValueChange(snapshot.value, { reason: "history" });
-    forceReconcile((revision) => revision + 1);
-    syncTokenHosts(input);
-    dismissSuggestions();
-  };
+  useLayoutEffect(() => {
+    historyAction.current = (direction) => {
+      const input = inputRef.current;
+      if (
+        !input ||
+        input instanceof HTMLTextAreaElement ||
+        disabled ||
+        readOnly ||
+        composing.current
+      )
+        return;
+      const state = history.current;
+      const source = direction === "undo" ? state.past : state.future;
+      const destination = direction === "undo" ? state.future : state.past;
+      const snapshot = source.pop();
+      if (!snapshot) return;
+      destination.push({
+        value: readValue(input),
+        selection: readSelection(input),
+      });
+      state.current = snapshot;
+      state.inputType = "";
+      writeValue(input, snapshot.value);
+      restoreSelection(input, snapshot.selection);
+      onValueChange(snapshot.value, { reason: "history" });
+      forceReconcile((revision) => revision + 1);
+      syncTokenHosts(input);
+      dismissSuggestions();
+    };
+  });
 
   const performSubmit = (): void => {
     if (!canSubmit || composing.current) return;

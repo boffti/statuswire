@@ -115,7 +115,9 @@ function ComposerEditorProvider({
   });
   const reset = () => editor.reset(defaultValue);
   const resetRef = useRef(reset);
-  resetRef.current = reset;
+  useLayoutEffect(() => {
+    resetRef.current = reset;
+  });
   useEffect(() => {
     const form = editor.rootRef.current?.closest("form");
     if (!form) return;
@@ -381,7 +383,7 @@ function useComposerInputLayout() {
   useLayoutEffect(() => {
     for (const host of editor?.tokenHosts ?? []) {
       const fallback = host.previousElementSibling;
-      if (fallback instanceof HTMLElement) fallback.hidden = true;
+      if (fallback instanceof HTMLElement) fallback.setAttribute("hidden", "");
     }
   }, [editor?.tokenHosts]);
   useLayoutEffect(() => {
