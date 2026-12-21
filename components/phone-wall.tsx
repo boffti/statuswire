@@ -11,7 +11,7 @@ import { chipHeight, hotRows, MORE_H, phoneGrid, quietOrder, type Level } from "
 import { justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
 import { COOL, dur, DAY_MS, HOT, Hint, type Result, Signal, STAGES, stageOf } from "@/components/wall";
 import { cn } from "@/lib/utils";
-import { logoUrl } from "@/lib/logo";
+import { failedEarly, logoUrl } from "@/lib/logo";
 
 // Below Tailwind's `sm`. Tablets keep the scrolling layout; 1024px and up is the desktop wall.
 export function usePhone() {
@@ -128,6 +128,9 @@ function Chip({ source, size, dim }: { source: Source; size: number; dim?: boole
           src={src}
           alt=""
           style={{ width: Math.round(size * 0.6), height: Math.round(size * 0.6) }}
+          ref={(img) => {
+            if (failedEarly(img)) setBad(true); // see failedEarly: an error before hydration never reaches onError
+          }}
           onError={() => setBad(true)}
         />
       )}
