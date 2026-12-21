@@ -36,6 +36,10 @@ const OPTIONAL = {
     name: "Page-view counting",
     what: "Counts one page view with GoatCounter or Cloudflare, without cookies and without the services on your wall. This page and the hosted wall have GoatCounter on.",
   },
+  alerts: {
+    name: "Alerts to Slack or Discord",
+    what: "Add to Slack or Add to Discord opens that service's own consent page. Your browser sends only the one-time code to the feed, which keeps the channel's webhook address.",
+  },
 } satisfies Record<string, Feature>;
 
 type Where = keyof typeof ALWAYS | keyof typeof OPTIONAL | "never";
@@ -53,6 +57,9 @@ const WHERE: Record<keyof typeof outbound, Where> = {
   "challenges.cloudflare.com": "turnstile",
   "static.cloudflareinsights.com": "views",
   "gc.zgo.at": "views",
+  "slack.com": "alerts",
+  "hooks.slack.com": "never",
+  "discord.com": "alerts",
   "www.w3.org": "never",
   "statuswire.example": "never",
   "0x7f.1": "never",
