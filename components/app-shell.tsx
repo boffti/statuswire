@@ -58,8 +58,8 @@ const Person = mode === "open" ? null : lazy(() => import("@/components/shell-ac
 export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "members" | "settings";
 
 const main = [
-  // With one wall the entry is that wall; with several it is their list (app/walls). Accounts mode says "Walls" either
-  // way, as it always has. Fixed up from this browser's walls once the page has loaded (Nav).
+  // The current wall; "Walls" (app/walls), their list, follows it (Nav). Accounts mode says "Walls" here instead, as it
+  // always has.
   { here: "wall", href: "/", label: accounts ? "Walls" : "Wall", icon: LayoutGridIcon },
   { here: "catalog", href: "/catalog", label: "Catalog", icon: LibraryIcon },
   { here: "activity", href: "/activity", label: "Activity", icon: ActivityIcon },
@@ -196,11 +196,11 @@ function Nav({ here }: { here: Here }) {
   const close = useClose();
   // How many walls this browser has. The page's first HTML is the same for everyone, so it says one until it has loaded.
   const walls = useSyncExternalStore(onWalls, wallCount, () => 1);
-  // With several walls: "Wall" stays one click from anywhere and opens the current one; "Walls" below it lists them all,
-  // with how many. Accounts mode already says "Walls" for the first entry and keeps it as it is.
-  const items = main.flatMap<Entry>((item) => (item.here === "wall" && walls > 1 && !accounts ? [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls }] : [item]));
-  // The walls pages light "Walls"; with one wall there is no such entry, so they light "Wall", as before.
-  const at: Here = here === "walls" && !items.some((i) => i.here === "walls") ? "wall" : here;
+  // "Wall" stays one click from anywhere and opens the current one; "Walls" below it lists them all, and is where another
+  // is made, so it shows even with one. It says how many once there are two. Accounts mode already says "Walls" for the
+  // first entry and keeps it as it is, so its walls pages light that.
+  const items = main.flatMap<Entry>((item) => (item.here === "wall" && !accounts ? [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls > 1 ? walls : undefined }] : [item]));
+  const at: Here = here === "walls" && accounts ? "wall" : here;
   return (
       <Sidebar collapsible="icon">
         <SidebarHeader>
