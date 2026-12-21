@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, BellIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -791,6 +791,18 @@ export default function Home() {
             <Button variant="outline" size="sm" onClick={leaveView}>
               Your wall
             </Button>
+          )}
+          {/* Alerts to Slack, Discord or a webhook, for this wall's services: only with a feed service to send them. */}
+          {LIVE && mine && !viewing && !fullscreen && (
+            <Hint
+              render={
+                <Button variant="ghost" size="icon" aria-label="Alerts for this wall" render={<Link href={`/alerts?wall=${encodeURIComponent(mine.id)}`} />}>
+                  <BellIcon className="size-4" strokeWidth={1.5} />
+                </Button>
+              }
+            >
+              Post this wall&apos;s incidents to Slack, Discord or a webhook
+            </Hint>
           )}
           {/* Services are added on the catalog page, the one place to browse, add and remove them. */}
           {saved && !viewing && !fullscreen && (

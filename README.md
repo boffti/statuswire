@@ -128,6 +128,14 @@ NEXT_PUBLIC_CF_ANALYTICS_TOKEN=<site token> NEXT_PUBLIC_GOATCOUNTER_URL=<site co
 
 [TRUST.md](TRUST.md#page-views-on-the-hosted-sites) says what each one collects.
 
+## Alerts
+
+The Alerts page (`/alerts`, or the bell on the wall) posts one message to Slack, Discord or any HTTPS webhook when a vendor you pick opens, updates or resolves an incident. It needs no account. Pick a wall, untick any services you do not want, then press **Add to Slack** or **Add to Discord** and choose a channel on their own page, or paste a webhook address. The feed service sends a test message first and keeps the alert only if it arrives. A pasted address that is not Slack or Discord gets signed JSON (Standard Webhooks), with a `whsec_` secret shown once.
+
+Each alert's key is kept in this browser. The page lists them with their last message, any pause and why, and offers Send test, Match this wall (when the wall's services have changed) and Delete. Every alert message ends with a stop link that works from any browser.
+
+Alerts are sent by the feed service, so the page needs `NEXT_PUBLIC_FEEDS_URL`. Without it, or when that feed service has alerts off, the page says so and shows no form. Add to Slack and Add to Discord appear only when the feed service has its own Slack or Discord app set up, with the app's redirect address set to this dashboard's `/alerts`. [TRUST.md](TRUST.md) says what the page stores and sends.
+
 ## How it works
 
 statuswire reads the feeds vendors already publish. It does not scrape pages or guess at outages from user reports.
