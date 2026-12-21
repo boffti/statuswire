@@ -15,14 +15,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Health, loadHealth, offPin, pinFeed, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
-import { currentState, type Item, loadFeed, type State } from "@/lib/parse";
+import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { freshness, LIVE, loadHistory, loadSeeds } from "@/lib/live";
 import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
-import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo, itemKey } from "@/components/wall";
+import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo, itemKey, GroupCard, type Named } from "@/components/wall";
+import { namingIt, together, upstreamId, upstreamOf, upstreamOnWall } from "@/lib/correlate";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { desktopFits, incidentChanges, inOrder, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
+import { desktopFits, incidentChanges, inOrder, isLongRunning, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
 import { Kbd } from "@/components/ui/kbd";
 import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall, shareLinks } from "@/lib/wall-link";
@@ -156,7 +157,9 @@ export default function Home() {
   const [raw, setResults] = useState<Record<string, Result>>({});
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [readAt, setReadAt] = useState<Date | null>(null); // the end of the last check that read anything at all
-  const [feedAt, setFeedAt] = useState<number | null>(); // when the feed service wrote its snapshot; null when it could not be read
+  const [feedAt, setFeedAt] = useState<number | null>();
+  // Every catalogue vendor's open incidents from that snapshot, so a provider's card can count who else names it.
+  const [catalogue, setCatalogue] = useState<Record<string, Feed>>({}); // when the feed service wrote its snapshot; null when it could not be read
   const [online, setOnline] = useState(true);
   const [clock, setClock] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Source | null>(null);
@@ -410,6 +413,7 @@ export default function Home() {
     const snap = loadSeeds();
     void snap.then((x) => setFeedAt(x.at ?? null));
     const live = snap.then((x) => x.feeds);
+    void live.then(setCatalogue);
     live.then((m) => setResults((r) => ({ ...r, ...Object.fromEntries(list.filter((s) => m[s.id] && r[s.id]?.loading && !r[s.id].feed).map((s) => [s.id, { feed: m[s.id], partial: true, loading: true }])) })));
     await Promise.all(
       list.map(async (s) => {
@@ -522,6 +526,8 @@ export default function Home() {
   // Incidents left open for days (see LONG_RUNNING_MS) are kept apart: no red card, not in the header line or the count.
   const { open, long } = openAcross(all, tick);
   const down = new Set(open.filter((o) => o.item.state === "incident").map((o) => o.source.id));
+  // Services reporting incidents close together that name the same provider (lib/correlate.ts).
+  const joint = together(open.filter((o) => o.item.state === "incident"));
 
   const recent = useMemo(
     () =>
@@ -572,6 +578,27 @@ export default function Home() {
   const rail = useAutoTop(RAIL_RETURN_MS, `${recent.length} ${planned.length} ${away.length} ${allRecent}`);
   // Open incidents get the big cards on top; everything else shares the grid below.
   const hot = sources.filter((s) => down.has(s.id));
+  // Services that reported incidents together naming one provider (lib/correlate.ts). When the provider has its own
+  // incident card, that card shows who names it. Otherwise they share one card under the provider's name, and the
+  // services in it lose their own cards.
+  const host = joint && upstreamOnWall(joint.upstream, sources);
+  const grouped = joint && !(host && down.has(host.id)) ? joint : undefined;
+  // A provider's own incident card counts every other service naming it in an open incident: the wall's own first, then
+  // the rest of the catalogue from the snapshot the wall already has. Nothing more is asked for.
+  const onWall = new Set(sources.map((s) => s.id));
+  const elsewhere = POPULAR.filter((s) => !onWall.has(s.id) && catalogue[s.id]).flatMap((source) =>
+    catalogue[source.id].items.filter((i) => i.state === "incident" && !i.upcoming && !isLongRunning(i, tick)).map((item) => ({ source, item })),
+  );
+  const named: Record<string, Named> = {};
+  for (const s of hot) {
+    const upstream = upstreamOf(s);
+    const services = upstream ? namingIt(upstream, [...open.filter((o) => o.item.state === "incident"), ...elsewhere], s.id) : [];
+    if (upstream && services.length) named[s.id] = { upstream, services, wall: onWall };
+  }
+  const groupHost =
+    grouped && (host || POPULAR.find((s) => s.id === upstreamId(grouped.upstream)) || ({ id: `upstream:${grouped.upstream}`, name: grouped.upstream, url: "", page: "", category: "" } as Source));
+  const inGroup = new Set(grouped?.services.map((s) => s.source.id));
+  const cards = hot.filter((s) => !inGroup.has(s.id));
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
   const fresh = freshness({ online, feed: !!LIVE, at: feedAt, read: readAt?.getTime(), now: tick });
 
@@ -592,7 +619,7 @@ export default function Home() {
   // Scale for wall mode. Never below 1: a small window keeps the normal sizes. Where even then the desktop layout would
   // cut services off, wall mode and embeds use the phone layout, which fits any size, unscaled.
   const scale = Math.max(1, Math.min(screen.w / WALL_BASE.w, screen.h / WALL_BASE.h));
-  const compact = phone || (wall && !desktopFits(screen.w / scale, screen.h / scale, calm.length, hot.length));
+  const compact = phone || (wall && !desktopFits(screen.w / scale, screen.h / scale, calm.length, cards.length + (grouped ? 1 : 0)));
   const zoom = wall && !compact ? scale : 1;
 
   // An empty wall has nothing to check: it is never ready, even if it had services a moment ago, and it says so instead.
@@ -794,7 +821,7 @@ export default function Home() {
       )}
 
       {compact && sources.length > 0 ? (
-        <PhoneWall sources={sources} results={results} hot={hot} tick={tick} onOpen={setSelected} fit={wall} />
+        <PhoneWall sources={sources} results={results} hot={cards} tick={tick} onOpen={setSelected} fit={wall} named={named} lead={grouped && groupHost ? { card: <GroupCard t={grouped} host={groupHost} tick={tick} onOpen={setSelected} />, ids: inGroup } : undefined} />
       ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
@@ -803,15 +830,17 @@ export default function Home() {
               <WallEmpty mode={viewing ? "link" : wall ? "tv" : "own"} />
             ) : (
               <>
-                {hot.length > 0 && (
-                  <div className={cn("flex min-h-0 gap-px border-b bg-border max-lg:flex-col", calm.length ? "lg:flex-[42_1_0%]" : "lg:flex-1")}>
-                    {hot.map((s) => (
-                      <IncidentCard key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => setSelected(s)} />
+                {(cards.length > 0 || grouped) && (
+                  // Cards keep their own compact height and wrap onto more rows; past 60% of the screen the rows scroll.
+                  <div className="flex min-h-0 shrink-0 flex-wrap content-start gap-px border-b bg-border max-lg:flex-col lg:max-h-[60%] lg:overflow-y-auto">
+                    {grouped && groupHost && <GroupCard t={grouped} host={groupHost} tick={tick} onOpen={setSelected} />}
+                    {cards.map((s) => (
+                      <IncidentCard key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => setSelected(s)} named={named[s.id]} />
                     ))}
                   </div>
                 )}
                 {/* Tile wall: edge to edge, hairline seams. Rows of tiles; a short last row stretches so there are no empty cells. */}
-                <div ref={areaRef} className={cn("flex min-h-0 flex-col", hot.length ? "lg:flex-[58_1_0%]" : "lg:flex-1", !calm.length && "hidden")}>
+                <div ref={areaRef} className={cn("flex min-h-0 flex-col lg:flex-1", !calm.length && "hidden")}>
                  <div ref={grid.ref} className={cn("min-h-0 lg:flex-1", !tiles.length && "hidden")}>
                   <DragDropProvider
                     onDragEnd={(e) => {

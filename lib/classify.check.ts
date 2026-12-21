@@ -83,6 +83,10 @@ for (const v of [
   { total: 6, down: [], maint: [], unread: 0 }, { total: 6, down: [{ name: "A", for: "1h" }], maint: ["B"], unread: 1 },
   { total: 6, down: [{ name: "A" }, { name: "B" }], maint: [], unread: 0 }, { total: 6, down: [], maint: ["B"], unread: 2 }, { total: 6, down: [], maint: [], unread: 6 },
 ]) assert.doesNotMatch(verdict(v), /likely|probably|your side|them|clear|fine|working|broken/i);
+// The same holds for the line about services reporting incidents together (lib/correlate.ts): facts, never a cause.
+import { togetherLine } from "./correlate.ts";
+for (const n of [2, 4]) for (const minutes of [1, 12])
+  assert.doesNotMatch(togetherLine({ count: n, minutes, upstream: "AWS us-east-1", services: [] }), /likely|probably|looks like|cause|your side|them|clear|fine|working|broken/i);
 assert.equal(tilesThatFit(6, 1100, 760), 6); // a short list keeps every tile
 assert.equal(tilesThatFit(6, 0, 0), 6); // not measured yet
 const t = tilesThatFit(40, 1100, 760);

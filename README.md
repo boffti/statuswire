@@ -54,6 +54,10 @@ Every entry in the catalogue was verified to return a working feed. Search by na
 
 For most vendors the tile shows which parts are affected: "39 of 479 parts affected", with the names. A quiet vendor shows its record instead: days quiet, last incident, how long it usually takes. For the first hour after an incident closes, the tile says how long ago it was resolved and how long it took. An incident left open for more than three days is marked long-running: it stays on an ordinary tile with a red label, is listed apart in the side panel, draws as a thin red line on the timelines, and is not counted in the header.
 
+When services on a wall open incidents within an hour of each other and at least two of them name the same provider in their own incident text (Cloudflare, an AWS region, Azure, Google Cloud, Fastly, Akamai or Okta), the wall says so. If that provider is on the wall with an open incident, its card shows "Named by", a stack of logos and a count: every other service with an open incident that names it, on the wall or anywhere in the catalogue. Services not on the wall come from the feed service's snapshot the wall already reads, which has incident titles only, so a service that names the provider only in an update is not counted; a wall without a feed service counts its own services only. Otherwise those services share one card under the provider's name and logo, with the line "5 of your services name Cloudflare in incidents that started within 42 minutes of each other" and one row per service. Only services whose own incident text names the provider join it; a service with an incident in the same hour that names nothing keeps its own card. Hovering the logos lists each service and its incident title. It reports what the vendors wrote and when; it does not say what caused what. It reads nothing new: only the incidents already on the wall.
+
+Incident cards keep a compact height and wrap onto more rows when there are many; past 60% of the screen they scroll.
+
 </td>
 <td valign="top">
 
