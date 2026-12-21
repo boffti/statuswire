@@ -7,6 +7,7 @@ import { Agent as HttpAgent, request as httpRequest, type Server as HttpServer }
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { askEnds, call, events, freshIp, logSince, mailCount, mailFor, type Runtime, SECRET, seen, type Server, signIn, signInTo, start, until } from "./harness.ts";
 import { type Person, startStub } from "./stub-oauth.ts";
+import { LIMITS } from "../../server/limits.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
 const portBase = runtime === "node" ? 3620 : 3630;
@@ -362,6 +363,10 @@ describe(`accounts on ${runtime}`, () => {
 
     test("Better Auth's own limit on every auth path is kept in the counter table", async () => {
       const ip = freshIp();
+      // The counter windows are fixed and line up with the clock (counters.ts). Requests that run across a window's edge
+      // are counted in two windows and never reach the limit, so start just after one opens.
+      const windowMs = LIMITS.authRequestsPerIp.window * 1000;
+      await sleep(windowMs - (Date.now() % windowMs) + 50);
       let status = 0;
       for (let i = 0; i < 101 && status !== 429; i++) status = (await call(open, "/api/auth/get-session", { ip })).status;
       assert.equal(status, 429);
