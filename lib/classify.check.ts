@@ -495,7 +495,7 @@ import { freshness } from "./live.ts";
 // Logos: a catalogue vendor's comes from the feed service, by catalogue id, and only when one is set. A pasted custom
 // feed gets none, so its address, which can be internal, is never sent. Nor does a saved entry's own domain or page.
 import { POPULAR } from "./feeds.ts";
-import { logoUrl } from "./logo.ts";
+import { failedEarly, logoUrl } from "./logo.ts";
 {
   const github = POPULAR.find((s) => s.id === "github")!;
   const feeds = "https://feeds.example";
@@ -509,6 +509,11 @@ import { logoUrl } from "./logo.ts";
     assert.equal(logoUrl({ ...custom, domain: u.hostname }, feeds), "", url);
   }
   assert.ok(POPULAR.every((s) => logoUrl(s, feeds) === `${feeds}/v1/logo/${s.id}`));
+  // A logo that failed before hydration (finished, no width) falls back; one still loading or loaded does not.
+  assert.equal(failedEarly({ complete: true, naturalWidth: 0 }), true);
+  assert.equal(failedEarly({ complete: false, naturalWidth: 0 }), false);
+  assert.equal(failedEarly({ complete: true, naturalWidth: 64 }), false);
+  assert.equal(failedEarly(null), false);
   console.log("logos: all checks passed");
 }
 

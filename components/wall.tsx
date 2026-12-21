@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
-import { logoUrl } from "@/lib/logo";
+import { failedEarly, logoUrl } from "@/lib/logo";
 import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
 import { isLongRunning, justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
@@ -838,7 +838,7 @@ export function Logo({ source, small }: { source: Source; small?: boolean }) {
         source.name.slice(0, 1).toUpperCase()
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" width={20} height={20} className={small ? "size-3" : "size-5"} onError={() => setBad(true)} />
+        <img src={src} alt="" loading="lazy" width={20} height={20} className={small ? "size-3" : "size-5"} ref={(img) => { if (failedEarly(img)) setBad(true); }} onError={() => setBad(true)} />
       )}
     </span>
   );
