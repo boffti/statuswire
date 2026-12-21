@@ -14,6 +14,7 @@ import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
 import { isLongRunning, justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
 import { cn } from "@/lib/utils";
+import { togetherLine, type Together } from "@/lib/correlate";
 
 export const DAYS = 30;
 export const DAY_MS = 86_400_000;
@@ -62,6 +63,110 @@ export function Hint({ render, children, className }: { render: React.ReactEleme
         {children}
       </PreviewCardPopup>
     </PreviewCard>
+  );
+}
+
+// ---------- services naming the same provider (lib/correlate.ts) ----------
+
+// Overlapping logos, at most `max`, then "+N".
+export function LogoStack({ services, max = 5 }: { services: { source: Source }[]; max?: number }) {
+  const more = services.length - max;
+  return (
+    <span className="flex shrink-0 -space-x-1">
+      {services.slice(0, max).map((s) => (
+        <span key={s.source.id} className="rounded ring-1 ring-background">
+          <Logo source={s.source} small />
+        </span>
+      ))}
+      {more > 0 && <span className="grid h-[18px] min-w-[18px] place-items-center rounded bg-muted px-1 text-[10px] font-medium text-foreground ring-1 ring-background">+{more}</span>}
+    </span>
+  );
+}
+
+type Member = Together<Source>["services"][number];
+
+// Each service in a hover card: logo, name and its incident's title.
+function MemberList({ services }: { services: Member[] }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {services.map((s) => (
+        <li key={s.source.id} className="flex items-start gap-2">
+          <span className="mt-px">
+            <Logo source={s.source} small />
+          </span>
+          <span className="min-w-0">
+            <span className="font-medium text-foreground">{s.name}</span>
+            <span className="line-clamp-2 text-muted-foreground">{s.title}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const SOURCE_NOTE = "From each service's own status page. statuswire reports what they wrote, not what started it.";
+
+// On the provider's own card: every other service with an open incident naming it, on the wall or anywhere in the
+// catalogue (the feed service's snapshot, titles only). The number is how many; hovering lists them.
+export type Named = { upstream: string; services: Member[]; wall: Set<string> };
+const LIST_MAX = 12;
+export function NamedBy({ named: { upstream, services, wall } }: { named: Named }) {
+  const mine = services.filter((s) => wall.has(s.source.id)).length;
+  return (
+    <Hint
+      render={
+        <span className="inline-flex w-fit cursor-default items-center gap-2 text-xs text-muted-foreground" tabIndex={0} onClick={(e) => e.stopPropagation()}>
+          Named by <LogoStack services={services} /> <span className="font-mono font-medium text-foreground tabular-nums">{services.length}</span>
+        </span>
+      }
+      className="w-80 gap-2 p-3.5"
+    >
+      <p className="text-[13px] font-medium text-foreground">
+        {services.length} {services.length === 1 ? "service names" : "services name"} {upstream} in an open incident
+      </p>
+      <p className="-mt-1 text-[11px] text-muted-foreground">{mine ? `${mine} on your wall, ${services.length - mine} elsewhere in the catalogue` : "None on your wall; all from the catalogue"}</p>
+      <MemberList services={services.slice(0, LIST_MAX)} />
+      {services.length > LIST_MAX && <p className="text-[11px] text-muted-foreground">and {services.length - LIST_MAX} more</p>}
+      <p className="border-t pt-2 text-[11px] text-muted-foreground">
+        From each service&apos;s own status page; for services not on your wall, from their incident titles only. statuswire reports what they wrote, not what started it.
+      </p>
+    </Hint>
+  );
+}
+
+// The provider when it is not an incident card on the wall: the services that reported incidents together, in one
+// card under its name, one row each. Clicking a row opens that service.
+export function GroupCard({ t, host, tick, onOpen }: { t: Together<Source>; host: Source; tick: number; onOpen: (s: Source) => void }) {
+  return (
+    <div className={cn("relative flex min-w-0 flex-col gap-3 bg-background p-4 lg:basis-[480px] lg:grow-[2]", HOT)}>
+      <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />
+      <div className="flex items-center gap-2.5">
+        <Logo source={host} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-lg leading-tight font-medium tracking-tight">{t.upstream}</p>
+          <p className="text-xs text-muted-foreground">{togetherLine(t)}</p>
+        </div>
+        <Hint render={<span className="shrink-0 cursor-default" tabIndex={0}><LogoStack services={t.services} /></span>} className="w-80 gap-2 p-3.5">
+          <MemberList services={t.services} />
+          <p className="border-t pt-2 text-[11px] text-muted-foreground">
+            {SOURCE_NOTE}
+          </p>
+        </Hint>
+      </div>
+      <ul className="flex flex-col border-t">
+        {t.services.map((s) => (
+          <li key={s.source.id} className="border-b">
+            <button type="button" onClick={() => onOpen(s.source)} className="flex w-full min-w-0 items-center gap-2.5 py-2 text-left transition-colors duration-150 hover:bg-card">
+              <Signal state="incident" />
+              <Logo source={s.source} small />
+              <span className="w-24 shrink-0 truncate text-sm font-medium">{s.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-secondary-foreground">{s.title}</span>
+              <span className="w-16 shrink-0 text-right font-mono text-xs text-sig-down tabular-nums">{dur(tick - s.start)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -679,7 +784,7 @@ export function FitLines({ children, className }: { children: string; className?
 }
 
 // An open incident gets the room: what the vendor last said, which parts are hit, how long it has run.
-export function IncidentCard({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
+export function IncidentCard({ source, result, tick, onOpen, named }: { source: Source; result?: Result; tick: number; onOpen: () => void; named?: Named }) {
   const past = result?.feed?.items.filter((i) => !i.upcoming) ?? [];
   // The fresh incident leads; a long-running one beside it is listed under "Also open".
   const { fresh, long } = openIncidents(past, tick);
@@ -689,12 +794,18 @@ export function IncidentCard({ source, result, tick, onOpen }: { source: Source;
   const bad = result?.health?.bad ?? [];
 
   return (
-    <button type="button" onClick={onOpen} className={cn(TILE, HOT, "max-lg:flex-none")}>
+    // At its own compact height, at least 320px wide; a row of cards wraps rather than squeezing or stretching.
+    <button type="button" onClick={onOpen} className={cn(TILE, HOT, "max-lg:flex-none lg:min-h-60 lg:basis-80")}>
       <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />
       <div className="flex w-full flex-1 flex-col gap-[clamp(8px,3cqh,16px)] p-[clamp(14px,4cqmin,28px)] max-lg:shrink-0 lg:min-h-0">
         <div className="flex items-center gap-[clamp(8px,1.5cqw,12px)]">
           <Signal state="incident" live className="size-[clamp(9px,1.6cqw,14px)]" />
           <span className="truncate text-[clamp(18px,4.2cqw,34px)] font-medium leading-tight tracking-tight">{source.name}</span>
+          {named && (
+            <span className="ml-auto shrink-0">
+              <NamedBy named={named} />
+            </span>
+          )}
         </div>
 
         {/* One column in a narrow card; in a wide one the words sit left and the numbers right. */}

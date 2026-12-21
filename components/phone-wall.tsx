@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
 import { chipHeight, hotRows, MORE_H, phoneGrid, quietOrder, type Level } from "@/lib/phone";
 import { justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
-import { COOL, dur, DAY_MS, HOT, Hint, type Result, Signal, STAGES, stageOf } from "@/components/wall";
+import { COOL, dur, DAY_MS, HOT, Hint, NamedBy, type Named, type Result, Signal, STAGES, stageOf } from "@/components/wall";
 import { cn } from "@/lib/utils";
 import { failedEarly, logoUrl } from "@/lib/logo";
 
@@ -217,7 +217,7 @@ const FACE = { tile: Tile, icon: Icon, chip: Bare } satisfies Record<Level, (p: 
 
 // ---------- open incidents: the only rich thing on the screen ----------
 
-function IncidentRow({ source, result, tick, onOpen }: { source: Source; result?: Result; tick: number; onOpen: () => void }) {
+function IncidentRow({ source, result, tick, onOpen, named }: { source: Source; result?: Result; tick: number; onOpen: () => void; named?: Named }) {
   const past = result?.feed?.items.filter((i) => !i.upcoming) ?? [];
   const { fresh, long } = openIncidents(past, tick);
   const item = fresh[0] ?? long[0];
@@ -239,6 +239,7 @@ function IncidentRow({ source, result, tick, onOpen }: { source: Source; result?
         </span>
       </span>
       <span className="line-clamp-2 text-sm leading-5">{item.title}</span>
+      {named && <NamedBy named={named} />}
       <span className="flex items-center gap-3">
         <span className="grid flex-1 grid-cols-4 gap-1" aria-hidden>
           {STAGES.map((name, k) => (
@@ -257,11 +258,14 @@ function IncidentRow({ source, result, tick, onOpen }: { source: Source; result?
 // are not on the phone screen; the detail view still has each service's history. Add a sheet for them if they are missed.
 // ponytail: the quiet grid is ordered by name, not by the person's own arrangement, which is a desktop thing.
 // `fit`: wall mode or an embed, where nothing may scroll, at any size the desktop layout does not fit (app/page.tsx).
-export function PhoneWall({ sources, results, hot, tick, onOpen, fit }: { sources: Source[]; results: Record<string, Result>; hot: Source[]; tick: number; onOpen: (s: Source) => void; fit?: boolean }) {
+// `lead`: a card shown above the incident rows (the shared card for services naming one provider), and the services
+// it holds, which get no tile of their own. ponytail: hotRows does not count it, so in wall mode a tall one can push rows off. `named`: the
+// provider's own row, with who names it.
+export function PhoneWall({ sources, results, hot, tick, onOpen, fit, lead, named }: { sources: Source[]; results: Record<string, Result>; hot: Source[]; tick: number; onOpen: (s: Source) => void; fit?: boolean; lead?: { card: React.ReactNode; ids: Set<string> }; named?: Record<string, Named> }) {
   const [ref, area] = useSize();
   const [outer, page] = useSize();
   const [all, setAll] = useState(false);
-  const hotIds = new Set(hot.map((s) => s.id));
+  const hotIds = new Set([...hot.map((s) => s.id), ...(lead?.ids ?? [])]);
   const looks = new Map(sources.map((s) => [s.id, look(results[s.id], tick)]));
   const loud = (s: Source) => marked(looks.get(s.id)!.kind);
   const calm = quietOrder(sources.filter((s) => !hotIds.has(s.id)), loud);
@@ -273,10 +277,11 @@ export function PhoneWall({ sources, results, hot, tick, onOpen, fit }: { source
   return (
     // ponytail: the inset is 0 until the page opts in with viewport-fit=cover; without it the browser keeps the page clear of the notch and home bar itself.
     <div ref={outer} className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]">
-      {hot.length > 0 && (
+      {(hot.length > 0 || lead) && (
         <div className="flex shrink-0 flex-col gap-px border-b bg-border">
+          {lead?.card}
           {hot.slice(0, rows).map((s) => (
-            <IncidentRow key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => onOpen(s)} />
+            <IncidentRow key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => onOpen(s)} named={named?.[s.id]} />
           ))}
           {rows < hot.length && (
             <button type="button" onClick={() => setAll(true)} style={{ height: MORE_H - 1 }} className={cn("flex w-full shrink-0 items-center gap-2 bg-background px-4 text-left text-sm font-medium transition-colors duration-150 active:bg-card hover:bg-card", HOT)}>
