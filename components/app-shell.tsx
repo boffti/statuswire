@@ -25,7 +25,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Signal } from "@/components/wall";
+import { BrandMark } from "@/components/brand-mark";
 import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { wallName } from "@/lib/wall-store";
 import { cn } from "@/lib/utils";
@@ -205,7 +205,7 @@ function Nav({ here }: { here: Here }) {
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>
-            {/* Open: the brand (dot and name) with the toggle at the far end. Collapsed to icons: the brand hides and the
+            {/* Open: the brand (mark and name) with the toggle at the far end. Collapsed to icons: the brand hides and the
                 toggle takes the dot's place. Phones keep the header's toggle, where the sidebar is a drawer. */}
             <SidebarMenuItem className="flex items-center gap-1">
               <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
@@ -216,9 +216,7 @@ function Nav({ here }: { here: Here }) {
               ) : (
                 <Named label="statuswire">
                   <SidebarMenuButton size="lg" onClick={close} data-brand aria-label="statuswire" render={<Link href="/" />}>
-                    <span className="grid size-4 shrink-0 place-items-center">
-                      <Signal state="ok" className="size-2.5" />
-                    </span>
+                    <BrandMark />
                     <span className="text-[17px] font-medium tracking-tight">statuswire</span>
                   </SidebarMenuButton>
                 </Named>

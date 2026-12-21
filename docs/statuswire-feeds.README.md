@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/boffti/statuswire/main/docs/logo.svg" alt="statuswire" width="260" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/boffti/statuswire/main/docs/statuswire-horizontal-dark.svg">
+  <img alt="statuswire" src="https://raw.githubusercontent.com/boffti/statuswire/main/docs/statuswire-horizontal-light.svg" height="56">
+</picture>
 
 # statuswire-feeds
 

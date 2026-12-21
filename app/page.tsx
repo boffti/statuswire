@@ -19,6 +19,7 @@ import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/
 import { freshness, LIVE, loadHistory, loadSeeds } from "@/lib/live";
 import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
+import { BrandMark } from "@/components/brand-mark";
 import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo, itemKey, GroupCard, type Named } from "@/components/wall";
 import { namingIt, together, upstreamId, upstreamOf, upstreamOnWall } from "@/lib/correlate";
 import { DragDropProvider } from "@dnd-kit/react";
@@ -726,7 +727,7 @@ export default function Home() {
         {!fullscreen && (
           <>
             <div className="flex items-center gap-2 max-sm:hidden group-has-[[data-state=expanded]_[data-brand]]/sidebar-wrapper:md:hidden">
-              <Signal state="ok" className="size-2.5" />
+              <BrandMark />
               <span className="text-[17px] font-medium tracking-tight">statuswire</span>
             </div>
             <div className="hidden h-5 w-px bg-border md:block group-has-[[data-state=expanded]_[data-brand]]/sidebar-wrapper:md:hidden" />
