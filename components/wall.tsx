@@ -5,11 +5,13 @@
 import { ClockIcon, GripHorizontalIcon } from "lucide-react";
 import { createContext, useContext, useLayoutEffect, useState } from "react";
 import { useSortable } from "@dnd-kit/react/sortable";
+import logoSheet from "@/components/logo-sheet.webp";
 import { Badge } from "@/components/ui/badge";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/feeds";
 import { failedEarly, logoUrl } from "@/lib/logo";
+import SHEET from "@/lib/logo-sheet.json";
 import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
 import { isLongRunning, justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
@@ -940,16 +942,27 @@ export function Quiet({ since, tick }: { since?: number; tick: number }) {
 
 // Vendor mark from the feed service, on a light chip so dark marks stay visible (an all-white mark was redrawn dark
 // when it was collected). Falls back to the initial, which is also all a pasted custom feed ever gets (see logoUrl).
-export function Logo({ source, small }: { source: Source; small?: boolean }) {
+// `sheet`: for a list of the whole catalogue. The mark is cut from one picture of them all, so the list makes one
+// request and not hundreds, which Cloudflare refuses (scripts/logo-sheet.mjs). A vendor not in it yet is asked for alone.
+const SHEET_AT = new Map(SHEET.ids.map((id, i) => [id, i]));
+export function Logo({ source, small, large, sheet }: { source: Source; small?: boolean; large?: boolean; sheet?: boolean }) {
   const [bad, setBad] = useState(false);
   const src = logoUrl(source);
+  const at = sheet ? SHEET_AT.get(source.id) : undefined;
+  const px = small ? 12 : large ? 32 : 20;
+  const size = small ? "size-3" : large ? "size-8" : "size-5";
   return (
-    <span className={cn("grid shrink-0 place-items-center overflow-hidden bg-white font-medium text-neutral-700", small ? "size-[18px] rounded text-[10px]" : "size-8 rounded-lg text-sm")}>
+    <span className={cn("grid shrink-0 place-items-center overflow-hidden bg-white font-medium text-neutral-700", small ? "size-[18px] rounded text-[10px]" : large ? "size-14 rounded-xl text-xl" : "size-8 rounded-lg text-sm")}>
       {bad || !src ? (
         source.name.slice(0, 1).toUpperCase()
+      ) : at !== undefined ? (
+        <span className="relative overflow-hidden" style={{ width: px, height: px }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logoSheet.src} alt="" loading="lazy" width={SHEET.cols * px} height={SHEET.rows * px} className="absolute max-w-none" style={{ left: -(at % SHEET.cols) * px, top: -Math.floor(at / SHEET.cols) * px }} ref={(img) => { if (failedEarly(img)) setBad(true); }} onError={() => setBad(true)} />
+        </span>
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" width={20} height={20} className={small ? "size-3" : "size-5"} ref={(img) => { if (failedEarly(img)) setBad(true); }} onError={() => setBad(true)} />
+        <img src={src} alt="" loading="lazy" width={px} height={px} className={size} ref={(img) => { if (failedEarly(img)) setBad(true); }} onError={() => setBad(true)} />
       )}
     </span>
   );
