@@ -49,7 +49,7 @@ const Prompt = ({ children }: { children: React.ReactNode }) => (
   </span>
 );
 
-// current.json is 970 services; the excerpt keeps GitHub and one service with an incident open, and says so.
+// current.json is 969 services; the excerpt keeps GitHub and one service with an incident open, and says so.
 function excerpt(body: Obj): { shown: unknown; note: string } {
   const all = Object.entries(body.vendors as Record<string, Obj>);
   const hot = all.find(([, v]) => v.state === "incident" && !v.unread);
