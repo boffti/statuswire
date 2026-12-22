@@ -5,7 +5,7 @@
 // What it shows depends on MODE: one wall and no account parts when sign-in is off (the default); in Accounts mode
 // "Walls", Members, the organization and the signed-in person. The account parts load only when MODE is not open, so an
 // Open build has none of their code.
-import { ActivityIcon, BellIcon, ChevronDownIcon, HeartPulseIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BellIcon, NetworkIcon, ChevronDownIcon, HeartPulseIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
@@ -55,7 +55,7 @@ const accounts = mode === "accounts";
 const Org = accounts ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
 const Person = mode === "open" ? null : lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellPerson })));
 
-export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "members" | "settings";
+export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "map" | "members" | "settings";
 
 const main = [
   // The current wall; "Walls" (app/walls), their list, follows it (Nav). Accounts mode says "Walls" here instead, as it
@@ -65,6 +65,7 @@ const main = [
   { here: "activity", href: "/activity", label: "Activity", icon: ActivityIcon },
   { here: "alerts", href: "/alerts", label: "Alerts", icon: BellIcon },
   { here: "health", href: "/health", label: "Feed health", icon: HeartPulseIcon },
+  { here: "map", href: "/map", label: "Map", icon: NetworkIcon },
 ] as const;
 const bottom = [
   ...(accounts ? [{ here: "members", href: "/members", label: "Members", icon: UsersIcon } as const] : []),
