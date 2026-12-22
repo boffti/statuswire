@@ -1,8 +1,8 @@
 "use client";
 
-// Three things to copy: the commands that run your own wall (docs/docker.md), the feed's address with the answer it
+// Three things to copy: the commands that run your own wall, alone (docs/docker.md) or with its own feed service (docs/self-host.md), the feed's address with the answer it
 // gives right now, and the badge and embed code the app's Copy badge and Copy embed code give for the wall above.
-// Every snippet is the real one. The docker tab shows no output: a page cannot run it, so it does not pretend to.
+// Every snippet is the real one. The first two tabs show no output: a page cannot run them, so they do not pretend to.
 // Vendor text inside the JSON is rendered as text only.
 import { CheckIcon, CopyIcon, RotateCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import { LIVE } from "@/lib/live";
 import NUMBERS from "@/lib/numbers.json";
 import { cn } from "@/lib/utils";
 import { encodeWall, shareLinks } from "@/lib/wall-link";
+import { Json } from "~/components/json";
 import type { Read, Snapshot } from "~/lib/feed";
 
 const APP = "https://app.statuswire.foo";
@@ -23,8 +24,19 @@ const DOCKER = [
   ["# build the image", "docker build -t statuswire ."],
   ["# run it, then open http://localhost:3000", "docker run -d --name statuswire -p 3000:3000 statuswire"],
 ] as const;
+// docs/self-host.md "Start it", word for word.
+const COMPOSE = [
+  [
+    "# get both, the wall and the feed service",
+    "git clone https://github.com/boffti/statuswire.git",
+    "git clone https://github.com/boffti/statuswire-feeds.git",
+    "cd statuswire",
+    "cp .env.example .env",
+  ],
+  ["# start them, then open http://localhost:3080", "docker compose up -d --build"],
+] as const;
 
-type Tab = "docker" | "curl" | "badge";
+type Tab = "docker" | "compose" | "curl" | "badge";
 type Obj = Record<string, unknown>;
 
 function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -57,36 +69,21 @@ function excerpt(body: Obj): { shown: unknown; note: string } {
   return { shown: { v: body.v, at: body.at, vendors: Object.fromEntries(pick) }, note: `${pick.length} of ${all.length} services shown` };
 }
 
-const STATE: Record<string, string> = { '"ok"': "text-sig-ok", '"incident"': "text-sig-down", '"maintenance"': "text-sig-maint" };
-const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
-
-// JSON, coloured only where a value is a "state", as everywhere else on the page colour means state.
-function Json({ value }: { value: unknown }) {
-  const text = JSON.stringify(value, null, 2)
-    .split("\n")
-    .map((l) => (l.length > 110 ? `${l.slice(0, 108)}…"` : l))
-    .join("\n");
-  const out: React.ReactNode[] = [];
-  let last = 0;
-  let prev = "";
-  for (const m of text.matchAll(TOKEN)) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    const key = !!m[2];
-    out.push(
-      <span key={m.index} className={key ? "text-secondary-foreground" : (prev === '"state"' && STATE[m[0]]) || "text-foreground"}>
-        {key ? m[1] : m[0]}
-      </span>,
-    );
-    if (key) out.push(m[2]);
-    prev = key ? m[1] : "";
-    last = m.index + m[0].length;
-  }
-  out.push(text.slice(last));
-  return <pre className="px-5 py-4 font-mono text-[12.5px] leading-[1.65] text-muted-foreground">{out}</pre>;
-}
-
 const size = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`);
 const PRE = "overflow-x-auto px-5 py-4 font-mono text-[13px] leading-[1.75] whitespace-pre";
+
+const Steps = ({ of }: { of: readonly (readonly string[])[] }) => (
+  <pre className={cn(PRE, "min-h-[300px]")}>
+    {of.map(([note, ...cmds], i) => (
+      <span key={note} className={cn("block", i > 0 && "mt-4")}>
+        <span className="block text-muted-foreground">{note}</span>
+        {cmds.map((c) => (
+          <Prompt key={c}>{c}</Prompt>
+        ))}
+      </span>
+    ))}
+  </pre>
+);
 
 // `snap` is the page's own read of current.json (site/lib/feed.ts), so showing it costs no request; `onReread` reads it again.
 // `now` is the page's one-second clock.
@@ -112,14 +109,15 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
   const embed = shareLinks(encodeWall(sources.flatMap((s) => (s.id in NUMBER ? [NUMBER[s.id]] : []))), APP, "/").embed;
   const ex = snap ? excerpt(snap.now as unknown as Obj) : undefined;
   const doc = snap?.read;
-  const copy = { docker: DOCKER.map(([, c]) => c).join("\n"), curl: `curl ${CURRENT}`, badge: md }[tab];
+  const copy = { docker: DOCKER.map(([, c]) => c).join("\n"), compose: COMPOSE.flatMap(([, ...c]) => c).join("\n"), curl: `curl ${CURRENT}`, badge: md }[tab];
 
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="gap-0">
         <div className="flex items-center gap-3 border-b pr-3 pl-2">
           <TabsList variant="underline" className="h-11 min-w-0 max-sm:overflow-x-auto max-sm:overflow-y-hidden">
-            <TabsTab value="docker">Run it</TabsTab>
+            <TabsTab value="docker">Run the wall</TabsTab>
+            <TabsTab value="compose">Run it all</TabsTab>
             <TabsTab value="curl">Read the feed</TabsTab>
             <TabsTab value="badge">Embed it</TabsTab>
           </TabsList>
@@ -129,17 +127,17 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
         </div>
 
         <TabsPanel value="docker">
-          <pre className={cn(PRE, "min-h-[300px]")}>
-            {DOCKER.map(([note, cmd], i) => (
-              <span key={cmd} className={cn("block", i > 0 && "mt-4")}>
-                <span className="block text-muted-foreground">{note}</span>
-                <Prompt>{cmd}</Prompt>
-              </span>
-            ))}
-          </pre>
+          <Steps of={DOCKER} />
           <p className="border-t px-5 py-3 text-xs text-muted-foreground">
             Built this way the wall reads each status page from your browser. To read a feed service instead, build with{" "}
             <code className="font-mono text-foreground">--build-arg NEXT_PUBLIC_FEEDS_URL=…</code>
+          </p>
+        </TabsPanel>
+
+        <TabsPanel value="compose">
+          <Steps of={COMPOSE} />
+          <p className="border-t px-5 py-3 text-xs text-muted-foreground">
+            Your feed service reads every vendor once a minute, and nothing goes to ours. It also serves badges and logos, and alerts once you set a key.
           </p>
         </TabsPanel>
 
@@ -162,7 +160,7 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
             </span>
           </div>
           <div className={cn("rail h-[360px] overflow-auto", !ex && "grid place-items-center")}>
-            {ex ? <Json value={ex.shown} /> : <p className="text-sm text-muted-foreground">{failed ? "The feed could not be read just now. Try again in a minute." : "Fetching"}</p>}
+            {ex ? <Json value={ex.shown} className="px-5 py-4" /> : <p className="text-sm text-muted-foreground">{failed ? "The feed could not be read just now. Try again in a minute." : "Fetching"}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-5 py-3 text-xs text-muted-foreground">
             <span>{ex ? `${ex.note}. No key, open to any website, script or AI agent.` : "\u00a0"}</span>

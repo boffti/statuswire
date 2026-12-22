@@ -3,23 +3,29 @@
 
 // "Put it where your team already looks": a wall in each of the app's other ways of showing one, each with its own services (live.tsx SETS).
 // Every one is the app's own code fed by the feed, not a picture: wall mode on a TV (WallWindow `tv`,
-// scaled from 1280 by 720 as app/page.tsx does), the phone wall (components/phone-wall.tsx), live badges and an embed
-// in a page, and a view link (lib/wall-link.ts) in a chat message with the link preview app/layout.tsx gives it.
-// The page and chat around them are generic on purpose: no real product's look. Vendor text is rendered as text only.
+// scaled from 1280 by 720 as app/page.tsx does), the phone wall (components/phone-wall.tsx), and three things
+// you paste, each with what it turns into: badges in a README, the embed in a wiki page, and a view link
+// (lib/wall-link.ts) in a chat with the preview app/layout.tsx gives it. Those three are drawings of the kind of app each
+// goes in, with their colours kept inside them. Their buttons and sidebars are only scenery, hidden from assistive tech.
+// Vendor text is rendered as text only.
+import { BookMarkedIcon, BookOpenIcon, CircleDotIcon, CodeIcon, EllipsisIcon, FileTextIcon, GitPullRequestIcon, GlobeIcon, GripVerticalIcon, PencilIcon, PlusIcon, StarIcon, UsersIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { PhoneWall } from "@/components/phone-wall";
 import { type Result, Signal } from "@/components/wall";
 import type { Source } from "@/lib/feeds";
 import { LIVE } from "@/lib/live";
 import NUMBERS from "@/lib/numbers.json";
-import { phoneSummary } from "@/lib/phone";
-import { encodeWall } from "@/lib/wall-link";
+import { phoneGrid, phoneSummary } from "@/lib/phone";
+import { encodeWall, shareLinks } from "@/lib/wall-link";
 import { currentState } from "@/lib/parse";
+import { cn } from "@/lib/utils";
 import og from "@/public/og.png";
 import type { Sets } from "~/components/live";
 import { WallWindow } from "~/components/wall-window";
 
 const APP = "https://app.statuswire.foo";
+const FEED = "https://feeds.statuswire.foo"; // the address in a copied badge; this page may itself read a local feed
+const SYSTEM = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif';
 const NUMBER = NUMBERS as Record<string, number>;
 const visit = (s: Source) => window.open(s.page, "_blank", "noopener");
 
@@ -88,59 +94,223 @@ function Phone({ sources, results, tick }: Props) {
   );
 }
 
-// A plain page with live badges (the feed service's /v1/badge/<id>.svg, as Copy badge gives them) and the embed, which
-// in a frame this narrow draws the phone layout, as /embed does under 1024 pixels.
-function Doc({ sources, results, tick }: Props) {
-  const hot = hotOf(sources, results);
+// ---------- pasted into other tools: what you paste, and what it turns into ----------
+
+const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-current";
+const codeOf = (list: Source[]) => encodeWall(list.flatMap((s) => (s.id in NUMBER ? [NUMBER[s.id]] : [])));
+
+// Code with the parts that `mark` captures in the string colour of json.tsx.
+const Marked = ({ code, mark }: { code: string; mark: RegExp }) =>
+  code.split(mark).map((t, k) =>
+    k % 2 ? (
+      <span key={k} className="text-[#8a5300] dark:text-[#e3b778]">
+        {t}
+      </span>
+    ) : (
+      t
+    ),
+  );
+
+function Title({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border bg-background">
-      <div className="flex h-9 items-center gap-2 border-b bg-card px-4 text-xs text-muted-foreground">
-        <span className="truncate">Payments / Runbooks / Checkout vendors</span>
+    <div className="mb-5 max-w-[60ch] text-[15px]">
+      <h3 className="font-medium">{title}</h3>
+      <p className="mt-1 text-secondary-foreground">{children}</p>
+    </div>
+  );
+}
+
+// A project's README.md in an editor, and the repository page it makes. The badge lines are what Copy badge gives
+// (components/walls.tsx copyBadge), the first one picked out. The badges are the feed's own, in the page's theme.
+const HUB = "[--line:#d1d9e0] [--quiet:#59636e] bg-white text-[#1f2328] dark:[--line:#3d444d] dark:[--quiet:#9198a1] dark:bg-[#0d1117] dark:text-[#f0f6fc]";
+const ABOUT = "The web shop: catalogue, cart and checkout.";
+const INSTALL = ["pnpm install", "pnpm dev"];
+function Readme({ sources }: Props) {
+  const badges = sources.map((s) => `[![${s.name} status](${FEED}/v1/badge/${s.id}.svg)](${s.page || s.url})`);
+  const lines = ["# storefront", "", ABOUT, "", "## Service status", "", ...badges, "", "## Install", "", "```sh", ...INSTALL, "```"];
+  const h2 = "mt-6 border-b border-(--line) pb-1.5 text-xl font-semibold";
+  return (
+    <div className="grid overflow-hidden rounded-xl border lg:grid-cols-2">
+      <div className="min-w-0 bg-card max-lg:border-b lg:border-r">
+        <p className="flex h-11 items-center border-b">
+          <span className="flex h-full items-center gap-2 border-r bg-background px-4 text-[13px]">
+            <FileTextIcon className="size-3.5 text-muted-foreground" strokeWidth={1.75} /> README.md
+          </span>
+        </p>
+        <ol className="py-4 font-mono text-[12.5px] leading-[1.65]">
+          {lines.map((l, k) => (
+            <li key={k} className={cn("flex gap-4 pr-4", k === 6 ? "bg-foreground/[0.07] py-1" : "text-muted-foreground", k > 6 && "max-sm:hidden")}>
+              <span aria-hidden className="w-9 shrink-0 text-right text-muted-foreground/70 select-none">
+                {k + 1}
+              </span>
+              <code className="min-w-0 wrap-anywhere">{k === 6 ? <Marked code={l} mark={/(https:[^)]+)/} /> : l}</code>
+            </li>
+          ))}
+        </ol>
       </div>
-      <div className="p-[clamp(16px,3vw,28px)]">
-        <p className="text-xl font-medium tracking-[-0.015em]">Checkout vendors</p>
-        <p className="mt-1.5 text-sm text-secondary-foreground">Check these before you open an incident of our own.</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {LIVE &&
-            sources.map((s) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={s.id} src={`${LIVE}/v1/badge/${encodeURIComponent(s.id)}.svg`} alt={`${s.name} status`} height={24} className="h-6 w-auto" />
+      <div className={cn("min-w-0", HUB)} style={{ fontFamily: SYSTEM }}>
+        <div aria-hidden className="border-b border-(--line) bg-[#f6f8fa] px-5 pt-3.5 text-sm select-none dark:bg-[#010409]">
+          <p className="flex items-center gap-2">
+            <BookMarkedIcon className="size-4 text-(--quiet)" strokeWidth={1.75} />
+            <span>
+              your-team <span className="text-(--quiet)">/</span> <b className="font-semibold">storefront</b>
+            </span>
+          </p>
+          <p className="mt-2.5 flex gap-5">
+            {([[CodeIcon, "Code"], [CircleDotIcon, "Issues"], [GitPullRequestIcon, "Pull requests"]] as const).map(([Icon, label], k) => (
+              <span key={label} className={cn("flex items-center gap-2 border-b-2 pb-2.5 whitespace-nowrap", k ? "border-transparent" : "border-[#fd8c73] font-semibold dark:border-[#f78166]")}>
+                <Icon className="size-4 text-(--quiet)" strokeWidth={1.75} /> {label}
+              </span>
             ))}
+          </p>
         </div>
-        <div className="mt-5 flex aspect-video flex-col overflow-hidden rounded-lg border">
-          {tick > 0 && <PhoneWall sources={sources} results={results} hot={hot} tick={tick} onOpen={visit} fit />}
+        <div className="m-5 rounded-md border border-(--line) max-sm:m-3">
+          <p aria-hidden className="flex items-center justify-between border-b border-(--line) px-4 text-sm select-none">
+            <span className="flex items-center gap-2 border-b-2 border-[#fd8c73] py-2.5 font-semibold dark:border-[#f78166]">
+              <BookOpenIcon className="size-4 text-(--quiet)" strokeWidth={1.75} /> README
+            </span>
+            <PencilIcon className="size-4 text-(--quiet)" strokeWidth={1.75} />
+          </p>
+          <div className="px-6 pt-5 pb-6 max-sm:px-4">
+            <p className="border-b border-(--line) pb-2 text-[28px] leading-tight font-semibold">storefront</p>
+            <p className="mt-3">{ABOUT}</p>
+            <p className={h2}>Service status</p>
+            <p className="mt-4 flex flex-wrap gap-x-1.5 gap-y-2">
+              {LIVE &&
+                sources.map((s) => {
+                  const src = `${LIVE}/v1/badge/${encodeURIComponent(s.id)}.svg?theme=`;
+                  const badge = (
+                    <picture>
+                      <source srcSet={`${src}dark`} media="(prefers-color-scheme: dark)" />
+                      <img src={`${src}light`} alt={`${s.name} status`} height={24} className="h-6 w-auto" />
+                    </picture>
+                  );
+                  return /^https:/.test(s.page) ? (
+                    <a key={s.id} href={s.page} target="_blank" rel="noopener" className={cn("rounded-full", FOCUS)}>
+                      {badge}
+                    </a>
+                  ) : (
+                    <span key={s.id}>{badge}</span>
+                  );
+                })}
+            </p>
+            <p className={h2}>Install</p>
+            <pre className="mt-4 rounded-md bg-[#f6f8fa] px-4 py-3 font-mono text-[13px] leading-normal dark:bg-[#151b23]">{INSTALL.join("\n")}</pre>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-// A view link pasted in a chat, with the preview a chat app draws from the wall's Open Graph tags (app/layout.tsx).
+// The embed code, and a wiki page with the wall it makes. The frame is narrow, so the wall draws its phone layout, as
+// /embed does there. It holds as many services as fill the frame's grid: an incident row is about 100 pixels tall.
+const PAGES = ["Handbook", "Checkout runbook", "Releases", "Retros"];
+const STEPS = ["Check the vendors below", "If one is down, tell support and wait for it", "If none are, page the payments engineer"];
+function Wiki({ sources, results, tick }: Props) {
+  const [ref, w] = useWidth();
+  const hot = hotOf(sources, results);
+  const calm = sources.filter((s) => !hot.includes(s));
+  let n = Math.min(8, calm.length);
+  while (n > 2 && n % phoneGrid(w, (w * 9) / 16 - hot.length * 100, n).cols) n--;
+  const shown = [...hot, ...calm.slice(0, n)];
+  return (
+    <div className="flex flex-1 flex-col overflow-hidden rounded-xl border">
+      <pre className="border-b bg-card px-5 py-4 font-mono text-[12.5px] leading-[1.65] wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+        <Marked code={shareLinks(codeOf(shown), APP, "/").embed} mark={/(https:[^"]+)/} />
+      </pre>
+      <div className="flex flex-1 bg-white text-[#37352f] [--quiet:#787774] dark:bg-[#191919] dark:text-[#e3e2e0] dark:[--quiet:#9b9b9b]" style={{ fontFamily: SYSTEM }}>
+        <div aria-hidden className="w-44 shrink-0 bg-[#f8f8f7] px-2 py-3 text-sm text-(--quiet) select-none max-md:hidden dark:bg-[#202020]">
+          <p className="flex items-center gap-2 px-2 pb-4 font-medium text-[#37352f] dark:text-[#e3e2e0]">
+            <span className="grid size-5 place-items-center rounded-[4px] bg-black/8 text-xs dark:bg-white/12">Y</span> Your team
+          </p>
+          {PAGES.map((p, k) => (
+            <p key={p} className={cn("flex items-center gap-2 rounded-[6px] px-2 py-1.5 whitespace-nowrap", k === 1 && "bg-black/5 font-medium text-[#37352f] dark:bg-white/8 dark:text-[#e3e2e0]")}>
+              {k === 1 ? <span className="w-4 text-center text-[13px]">🛒</span> : <FileTextIcon className="size-4" strokeWidth={1.5} />} {p}
+            </p>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p aria-hidden className="flex h-11 items-center gap-1.5 px-4 text-sm whitespace-nowrap select-none">
+            <span className="text-(--quiet)">Handbook /</span> <span className="truncate">Checkout runbook</span>
+            <span className="ml-auto pl-3">Share</span>
+            <StarIcon className="ml-2 size-4 shrink-0" strokeWidth={1.5} />
+            <EllipsisIcon className="ml-2 size-4 shrink-0" strokeWidth={1.5} />
+          </p>
+          <div className="px-12 pt-4 pb-8 max-sm:px-4">
+            <p aria-hidden className="text-[40px] leading-none">
+              🛒
+            </p>
+            <p className="mt-3 text-[30px] leading-tight font-bold">Checkout runbook</p>
+            <p className="mt-2.5">What to do when payments or shipping labels fail.</p>
+            <ul className="mt-3 space-y-1.5">
+              {STEPS.map((t) => (
+                <li key={t} className="flex items-start gap-2.5">
+                  <span aria-hidden className="mt-1 size-4 shrink-0 rounded-[3px] border-[1.5px] border-current opacity-70" /> {t}
+                </li>
+              ))}
+            </ul>
+            <div className="relative mt-5">
+              <span aria-hidden className="absolute top-2 -left-10 flex text-(--quiet) max-sm:hidden">
+                <PlusIcon className="size-4" strokeWidth={1.75} />
+                <GripVerticalIcon className="size-4" strokeWidth={1.75} />
+              </span>
+              <div className="overflow-hidden rounded-[6px] border border-black/15 dark:border-white/18">
+                <p className="flex h-8 items-center gap-2 border-b border-black/10 bg-[#f8f8f7] px-3 text-xs text-(--quiet) dark:border-white/12 dark:bg-[#252525]">
+                  <GlobeIcon className="size-3.5" strokeWidth={1.75} /> app.statuswire.foo/embed
+                </p>
+                <div ref={ref} className="flex aspect-video flex-col bg-background font-sans text-foreground">
+                  {tick > 0 && w > 0 && <PhoneWall sources={shown} results={results} hot={hot} tick={tick} onOpen={visit} fit />}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// A view link as the answer in a messages app, with the preview such an app draws from the wall's Open Graph tags.
 // ponytail: the preview's words are copied from app/layout.tsx; importing it would bring the app's styles with it.
 function Chat({ sources }: Props) {
-  const code = encodeWall(sources.flatMap((s) => (s.id in NUMBER ? [NUMBER[s.id]] : [])));
-  const link = `${APP}/#w=${code}`;
+  const link = shareLinks(codeOf(sources), APP, "/").view;
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border bg-background">
-      <div className="flex h-9 items-center border-b bg-card px-4 text-xs text-muted-foreground">#incidents</div>
-      <div className="flex gap-3 p-[clamp(16px,3vw,24px)]">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-card text-xs font-medium text-secondary-foreground">You</span>
-        <div className="min-w-0 flex-1 text-sm">
-          <p>
-            <span className="font-medium">You</span> <span className="text-xs text-muted-foreground">now</span>
-          </p>
-          <p className="mt-1">Is it us or them? This is every vendor the build depends on:</p>
-          <a href={link} target="_blank" rel="noopener" className="mt-1 block font-mono text-[13px] [overflow-wrap:anywhere] text-secondary-foreground underline decoration-border underline-offset-4 hover:text-foreground">
+    <div className="flex flex-1 flex-col overflow-hidden rounded-xl border bg-white text-black dark:bg-[#1c1c1e] dark:text-white" style={{ fontFamily: SYSTEM }}>
+      <div aria-hidden className="flex flex-col items-center gap-1 border-b border-black/10 bg-[#f6f6f6] pt-3 pb-2 text-xs select-none dark:border-white/10 dark:bg-[#2a2a2c]">
+        <span className="grid size-10 place-items-center rounded-full bg-linear-to-b from-[#a5abb8] to-[#858a94] text-white">
+          <UsersIcon className="size-5" strokeWidth={2} />
+        </span>
+        On-call
+      </div>
+      <div className="flex flex-1 flex-col items-end justify-center gap-1 px-4 py-5 text-[15px] leading-[1.35]">
+        <p aria-hidden className="mb-2 self-center text-[11px] text-[#85858a] select-none">
+          Today
+        </p>
+        <p className="mb-3 max-w-[85%] self-start rounded-[18px] bg-[#e9e9eb] px-3.5 py-2 dark:bg-[#3a3a3c]">Deploys are stuck. Is one of our vendors down?</p>
+        <p className="max-w-[85%] rounded-[18px] bg-[#007aff] px-3.5 py-2 text-white dark:bg-[#0a84ff]">
+          They are all on here:{" "}
+          <a href={link} target="_blank" rel="noopener" className={cn("rounded-[2px] wrap-anywhere underline underline-offset-2", FOCUS)}>
             {link}
           </a>
-          <a href={link} target="_blank" rel="noopener" className="mt-3 block max-w-[420px] border-l-2 pl-3 transition-colors duration-150 hover:border-foreground/40">
-            <span className="block text-xs text-muted-foreground">statuswire</span>
-            <span className="mt-0.5 block font-medium">statuswire</span>
-            <span className="mt-0.5 block text-secondary-foreground">Every status page you depend on, in one place. Free, open source, no account.</span>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={og.src} width={og.width} height={og.height} alt="" className="mt-2 h-auto w-full rounded-md border" />
-          </a>
-        </div>
+        </p>
+        {/* The same link again, so it is not a second stop for a keyboard or a screen reader. */}
+        <a href={link} target="_blank" rel="noopener" tabIndex={-1} aria-hidden className="block w-[85%] max-w-[380px] overflow-hidden rounded-[18px] bg-[#e9e9eb] dark:bg-[#3a3a3c]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={og.src} width={og.width} height={og.height} alt="" className="h-auto w-full" />
+          <span className="block px-3.5 pt-2.5 pb-3 text-[13px]">
+            <span className="block font-semibold">statuswire</span>
+            <span className="mt-0.5 block">Every status page you depend on, in one place. Free, open source, no account.</span>
+            <span className="mt-1 block text-xs text-[#6c6c70] dark:text-[#a1a1a6]">app.statuswire.foo</span>
+          </span>
+        </a>
+        <p aria-hidden className="pr-1 text-[11px] text-[#85858a] select-none">
+          Delivered
+        </p>
+      </div>
+      <div aria-hidden className="flex items-center gap-2.5 px-4 pb-4 text-[15px] text-[#85858a] select-none">
+        <PlusIcon className="size-8 shrink-0 rounded-full bg-black/6 p-1.5 dark:bg-white/10" strokeWidth={2} />
+        <span className="flex-1 rounded-full border border-black/15 px-3.5 py-1.5 dark:border-white/18">Message</span>
       </div>
     </div>
   );
@@ -164,16 +334,18 @@ export function Placements({ sets, ...rest }: Omit<Props, "sources"> & { sets: S
           <Caption title="Your phone">Under 640 pixels wide the wall fits one screen: open incidents on top, the rest as tiles, icons or chips, as room allows.</Caption>
         </div>
       </div>
-      <div className="grid items-start gap-x-12 gap-y-16 lg:grid-cols-2">
-        <div className="min-w-0">
-          <Doc {...p("doc")} />
-          <Caption title="A README, wiki or dashboard">
-            Copy badge on a service gives a live badge. Copy embed code in the menu gives the whole wall, at <Code>/embed#w=…</Code>
-          </Caption>
+      <div className="mt-8 min-w-0">
+        <Title title="In a README">Open a service and select Copy badge. The line you paste shows as a live badge.</Title>
+        <Readme {...p("readme")} />
+      </div>
+      <div className="grid gap-x-12 gap-y-16 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col">
+          <Title title="In a wiki page">Copy embed code in the menu. Some tools want just the address in it.</Title>
+          <Wiki {...p("doc")} />
         </div>
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col">
+          <Title title="In a chat">Get view link in the menu. The link opens your wall, read-only.</Title>
           <Chat {...p("chat")} />
-          <Caption title="A chat message">Get view link in the menu puts the wall in the link itself. Whoever opens it sees it read-only, and their own wall is unchanged.</Caption>
         </div>
       </div>
     </div>
