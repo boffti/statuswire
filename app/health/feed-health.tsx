@@ -125,7 +125,7 @@ export function FeedHealth() {
               <TableRow key={r.id}>
                 <TableCell>
                   <span className="flex items-center gap-2">
-                    {source && <Logo source={source} small />}
+                    {source && <Logo source={source} small sheet />}
                     {source ? (
                       <a href={source.page} target="_blank" rel="noreferrer" className="hover:underline">
                         {r.name}

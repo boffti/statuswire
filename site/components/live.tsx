@@ -1,10 +1,10 @@
 "use client";
 
 // Everything on the page that reads the live feed: the wall in the hero, the same wall where a team would see it, every
-// service as a logo, and what is open right now. One component, so clicking a logo puts that service on the wall above.
+// service as a logo. One component, so clicking a logo puts that service on the wall above.
 // Vendor text is only ever rendered as text: it comes from other people's status pages.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Result } from "@/components/wall";
+import { DAY_MS, type Result } from "@/components/wall";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { DEFAULT_IDS, type Source } from "@/lib/feeds";
@@ -13,18 +13,20 @@ import { seeds } from "@/lib/live";
 import { keptReads } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { loadOne, snapshot, type Now, type Snapshot } from "~/lib/feed";
+import { Activity } from "~/components/activity";
+import { Alerts } from "~/components/alerts";
 import { Catalogue } from "~/components/catalogue";
 import { Commands } from "~/components/commands";
-import { OpenNow } from "~/components/open-now";
 import { Placements, Tv } from "~/components/placements";
 import { PaidBill, Receipt } from "~/components/receipt";
+import { VendorMap } from "~/components/vendor-map";
 import { WallWindow } from "~/components/wall-window";
 
 const EDGE = "px-[clamp(20px,4vw,56px)]";
 const GH = "https://github.com/boffti/statuswire";
 
 // Every read of the feed is billed. A service's 30 days are read once, then again only when its snapshot entry changes
-// or the read failed, and the wall and "Open right now" share the read. A kept read still gets a fresh component
+// or the read failed, and every section that shows the service shares the read. A kept read still gets a fresh component
 // summary, which comes from the vendor, as every read did before.
 const kept = keptReads<Result>((r) => !!r.error);
 function readOne(s: Source, now: Now | undefined): Promise<Result> {
@@ -42,9 +44,16 @@ const EXTRA_IDS = ["stripe", "datadog", "twilio", "supabase", "sentry", "atlassi
 const SETS = {
   tv: { n: 8, pool: ["fastly", "akamai", "digitalocean", "hetzner", "linode", "render", "grafanacloud", "honeycomb"] },
   phone: { n: 6, pool: ["discord", "zoom", "notion", "dropbox", "linear", "1password"] },
-  doc: { n: 5, pool: ["stripe", "paypal", "square", "klarna", "mailgun", "shopify"] },
-  chat: { n: 5, pool: ["github", "npm", "docker", "circleci", "gitlab", "buildkite", "netlify"] },
+  readme: { n: 4, pool: ["npm", "circleci", "docker", "codecov", "snyk", "browserstack"] },
+  doc: { n: 9, pool: ["square", "paypal", "klarna", "plaid", "avalara", "easypost", "shipstation", "chargebee", "mailgun", "gocardless"] },
+  chat: { n: 5, pool: ["gitlab", "buildkite", "netlify", "launchdarkly", "auth0"] },
 };
+// The activity lanes' own eight: a mix of short incidents, long ones and maintenance, none of them shown elsewhere on the page.
+// The last lane goes to a service with maintenance planned in the next week, when one of PLANNED has any.
+const ACTIVITY = ["jira", "zapier", "posthog", "hubspot", "bitbucket", "workos", "wasabi"];
+const PLANNED = ["docusign", "zoominfo", "qualtrics", "splashtop"];
+// Where the alerts section finds its incident: vendors that write something at every stage, none of them shown elsewhere.
+const ALERTS = ["clerk", "resend", "pendo", "prisma", "bandwidth"];
 export type Sets = Record<keyof typeof SETS, Source[]>;
 function pick(d: { sources: Source[]; now: Snapshot }, { n, pool }: { n: number; pool: string[] }): Source[] {
   const has = pool.filter((id) => d.sources.some((s) => s.id === id));
@@ -156,15 +165,11 @@ export function Live() {
     for (const s of data?.sources ?? []) g.set(s.category, [...(g.get(s.category) ?? []), s]);
     return [...g].sort((a, b) => b[1].length - a[1].length);
   }, [data]);
-  const loadOpen = useCallback((id: string) => readOne(byId.get(id) ?? { id, name: id, url: "", page: "", category: "" }, now?.vendors[id]), [byId, now]);
-  const open = useMemo(
-    () =>
-      Object.entries(now?.vendors ?? {})
-        .flatMap(([id, v]) => (v.open ?? []).filter((o) => o.kind === "incident").map((o) => ({ ...o, id, name: byId.get(id)?.name ?? id })))
-        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-        .slice(0, 6),
-    [now, byId],
-  );
+  const loadPast30 = useCallback((id: string) => readOne(byId.get(id) ?? { id, name: id, url: "", page: "", category: "" }, now?.vendors[id]), [byId, now]);
+  const lanes = useMemo(() => {
+    const soon = (id: string) => data!.now.vendors[id]?.planned?.some((p) => { const d = Date.parse(p.at) - data!.read.at; return d > 0 && d < 7 * DAY_MS; });
+    return data ? [...ACTIVITY, PLANNED.find(soon) ?? "contentful"].map((id) => byId.get(id)).filter((s): s is Source => !!s) : [];
+  }, [data, byId]);
 
   return (
     <>
@@ -223,24 +228,51 @@ export function Live() {
         </div>
       </section>
 
+      <section id="alerts" className={cn(EDGE, "scroll-mt-4 border-t py-24")} aria-labelledby="alerts-title">
+        <div className="grid items-end gap-x-8 gap-y-8 lg:grid-cols-2">
+          <div>
+            <h2 id="alerts-title" className="max-w-[16ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
+              Hear about it in Slack or Discord
+            </h2>
+            <p className="mt-3 max-w-[48ch] text-secondary-foreground">Pick the services you depend on. When one opens, updates or resolves an incident, your channel gets it in the vendor&rsquo;s own words.</p>
+          </div>
+          <div>
+            <ul className="space-y-2 text-secondary-foreground">
+              <li>No account needed.</li>
+              <li>A test message goes first, so you know it works.</li>
+              <li>Stop any time, from a link in the message.</li>
+            </ul>
+            <Button size="lg" className="mt-6" render={<a href="https://app.statuswire.foo/alerts" />}>
+              Set up alerts
+            </Button>
+          </div>
+        </div>
+        <div className="mt-14">
+          {data && <Alerts pool={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} now={data.now} slack={byId.get("slack")} discord={byId.get("discord")} tick={tick} />}
+        </div>
+      </section>
+
+      <VendorMap now={data?.now} failed={failed} edge={EDGE} />
+
+      <section className={cn(EDGE, "border-t py-24")} aria-labelledby="activity-title">
+        <h2 id="activity-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
+          What happened while you were away
+        </h2>
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+          <p className="max-w-[52ch] text-secondary-foreground">The last 30 days on one timeline, a lane for each service. Each bar is an incident or maintenance, as the vendor reported it.</p>
+          <Button variant="outline" render={<a href="https://app.statuswire.foo/activity" />}>
+            See your own services
+          </Button>
+        </div>
+        <div className="mt-10">
+          {tick > 0 && lanes.length > 0 && <Activity sources={lanes} version={JSON.stringify(lanes.map((s) => now?.vendors[s.id]))} load={(s) => loadPast30(s.id)} tick={tick} />}
+        </div>
+      </section>
+
       <section className={cn(EDGE, "border-t py-24")} aria-labelledby="catalogue">
         <Catalogue sources={groups.flatMap(([, list]) => list)} now={now} onWall={ids} onPick={ask} />
         {failed && !data && <p className="mt-6 text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>}
       </section>
-
-      {open.length > 0 && (
-        <section className={cn(EDGE, "border-t py-24")} aria-labelledby="open-now">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-10 gap-y-3">
-            <h2 id="open-now" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em]">
-              Open right now
-            </h2>
-            <p className="text-secondary-foreground">Across all {data ? data.sources.length : "of them"}. Your wall shows only yours.</p>
-          </div>
-          <div className="mt-10">
-            <OpenNow rows={open} tick={tick} load={loadOpen} />
-          </div>
-        </section>
-      )}
 
       <section className={cn(EDGE, "border-t py-32")} aria-labelledby="price">
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
@@ -251,7 +283,7 @@ export function Live() {
             Open the wall
           </Button>
         </div>
-        <div className="mt-14 grid grid-cols-1 items-start gap-10 md:grid-cols-2 lg:gap-16">
+        <div className="mt-14 grid grid-cols-1 gap-10 md:grid-cols-2 lg:gap-16">
           <PaidBill />
           <Receipt sources={sources} total={data?.sources.length ?? 0} />
         </div>
@@ -263,11 +295,11 @@ export function Live() {
             <h2 id="run-title" className="text-[clamp(26px,2.8vw,38px)] leading-tight font-medium tracking-[-0.03em]">
               Run it, read it, embed it
             </h2>
-            <p className="mt-3 max-w-[48ch] text-secondary-foreground">One container on your own machine, one open file with every service in it, or one line in a README.</p>
+            <p className="mt-3 max-w-[48ch] text-secondary-foreground">The wall alone or with its own feed service, one open file with every service in it, or one line in a README.</p>
           </div>
           <div className="flex flex-wrap gap-2.5">
-            <Button variant="outline" render={<a href={`${GH}/blob/main/docs/docker.md`} />}>
-              Docker guide
+            <Button variant="outline" render={<a href={`${GH}/blob/main/docs/self-host.md`} />}>
+              Self-hosting guide
             </Button>
             <Button variant="outline" render={<a href="https://github.com/boffti/statuswire-feeds" />}>
               Feed source

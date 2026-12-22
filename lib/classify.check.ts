@@ -513,6 +513,9 @@ import { failedEarly, logoUrl } from "./logo.ts";
     assert.equal(logoUrl({ ...custom, domain: u.hostname }, feeds), "", url);
   }
   assert.ok(POPULAR.every((s) => logoUrl(s, feeds) === `${feeds}/v1/logo/${s.id}`));
+  // The one picture of every logo (scripts/logo-sheet.mjs): each vendor is in it once, and it has a cell for each.
+  const sheet = JSON.parse(readFileSync(new URL("./logo-sheet.json", import.meta.url), "utf8")) as { cols: number; rows: number; ids: string[] };
+  assert.ok(sheet.ids.length > 900 && new Set(sheet.ids).size === sheet.ids.length && sheet.rows === Math.ceil(sheet.ids.length / sheet.cols));
   // A logo that failed before hydration (finished, no width) falls back; one still loading or loaded does not.
   assert.equal(failedEarly({ complete: true, naturalWidth: 0 }), true);
   assert.equal(failedEarly({ complete: false, naturalWidth: 0 }), false);

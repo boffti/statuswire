@@ -5,7 +5,7 @@ import type { NextConfig } from "next";
 // Run from the repo root: `pnpm site` (dev, port 3501) or `pnpm site:build` (writes site/out).
 const nextConfig: NextConfig = {
   output: "export",
-  env: { NEXT_PUBLIC_FEEDS_URL: "https://feeds.statuswire.foo" },
+  env: { NEXT_PUBLIC_FEEDS_URL: process.env.NEXT_PUBLIC_FEEDS_URL ?? "https://feeds.statuswire.foo" },
   turbopack: {
     rules: {
       "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" },
