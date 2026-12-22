@@ -50,6 +50,21 @@ export async function loadSeeds(): Promise<{ feeds: Record<string, Feed>; at?: n
   }
 }
 
+// The feed service's dependency map (HIG-423): for each provider, the catalogue vendors that list it, in their own words.
+export type Link = { vendor: string; source: "list" | "prose"; url: string; checked: string; says: string };
+// The whole map in one request, so the address names no vendor. Never throws: null when there is no feed service or it
+// cannot be read, and the wall then leaves out the "your services" line.
+export async function loadDependencies(): Promise<Record<string, Link[]> | null> {
+  if (!LIVE) return null;
+  try {
+    const res = await fetch(`${LIVE}/v1/dependencies.json`, { signal: AbortSignal.timeout(4000) });
+    const body = res.ok ? await res.json() : null;
+    return body?.v === 1 && body.providers ? body.providers : null;
+  } catch {
+    return null;
+  }
+}
+
 // What the wall says about its own freshness. It speaks only when something is off, and never shows a time that
 // does not come from something actually read.
 // `at`: when the snapshot last read was written; null when it could not be read. `read`: when a check last read anything.

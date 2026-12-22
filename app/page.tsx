@@ -16,12 +16,12 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/
 import { type Health, loadHealth, offPin, pinFeed, pinHealth, pinKey } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
-import { freshness, LIVE, loadHistory, loadSeeds } from "@/lib/live";
+import { freshness, LIVE, loadDependencies, loadHistory, loadSeeds, type Link as DepLink } from "@/lib/live";
 import { entryKey, toReread } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand-mark";
-import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo, itemKey, GroupCard, type Named } from "@/components/wall";
-import { namingIt, together, upstreamId, upstreamOf, upstreamOnWall } from "@/lib/correlate";
+import { DAYS, DAY_MS, type Result, ago, utcTime, utcDay, LABEL, Signal, type Box, Hint, Strip, AllLane, dur, record, PART, Tile, Chip, IncidentCard, Logo, itemKey, GroupCard, CrowdCard, type CrowdView, type Named } from "@/components/wall";
+import { crowds, namingIt, ownReport, together, upstreamId, upstreamOf, upstreamOnWall } from "@/lib/correlate";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { desktopFits, incidentChanges, inOrder, isLongRunning, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
@@ -158,9 +158,12 @@ export default function Home() {
   const [raw, setResults] = useState<Record<string, Result>>({});
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [readAt, setReadAt] = useState<Date | null>(null); // the end of the last check that read anything at all
-  const [feedAt, setFeedAt] = useState<number | null>();
+  const [feedAt, setFeedAt] = useState<number | null>(); // when the feed service wrote its snapshot; null when it could not be read
   // Every catalogue vendor's open incidents from that snapshot, so a provider's card can count who else names it.
-  const [catalogue, setCatalogue] = useState<Record<string, Feed>>({}); // when the feed service wrote its snapshot; null when it could not be read
+  const [catalogue, setCatalogue] = useState<Record<string, Feed>>({});
+  // The feed service's dependency map, asked for at most once a page load, and only once a card could use it.
+  const [deps, setDeps] = useState<Record<string, DepLink[]> | null>(null);
+  const depsAsked = useRef(false);
   const [online, setOnline] = useState(true);
   const [clock, setClock] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Source | null>(null);
@@ -442,7 +445,7 @@ export default function Home() {
           setResults((r) => ({ ...r, [s.id]: { feed, health: got, loading: false } }));
         } catch (e) {
           // The connection went in the middle of the check: keep what the card had.
-          if (!navigator.onLine) return setResults((r) => ({ ...r, [s.id]: { ...r[s.id], loading: false } }));
+          if (!navigator.onLine) return setResults((r) => ({ ...r, [s.id]: { ...r[s.id], loading: false, stale: true } }));
           // This browser could not read the page. If the hosted reader just did, show its 30 days, or failing that its
           // reading of right now; otherwise say so.
           // ponytail: the reader may link an incident differently, so a service that drops to this mid-incident can
@@ -590,16 +593,48 @@ export default function Home() {
   const elsewhere = POPULAR.filter((s) => !onWall.has(s.id) && catalogue[s.id]).flatMap((source) =>
     catalogue[source.id].items.filter((i) => i.state === "incident" && !i.upcoming && !isLongRunning(i, tick)).map((item) => ({ source, item })),
   );
+  // The wall's services that list a provider, from the dependency map: empty until it is read, or when it cannot be.
+  const listed = (id: string) =>
+    (deps?.[id] ?? []).flatMap((l) => {
+      const source = sources.find((s) => s.id === l.vendor);
+      return source ? [{ source, says: l.says, url: l.url, checked: l.checked }] : [];
+    });
   const named: Record<string, Named> = {};
   for (const s of hot) {
     const upstream = upstreamOf(s);
     const services = upstream ? namingIt(upstream, [...open.filter((o) => o.item.state === "incident"), ...elsewhere], s.id) : [];
-    if (upstream && services.length) named[s.id] = { upstream, services, wall: onWall };
+    const mine = upstream && upstreamId(upstream) ? listed(upstreamId(upstream)!) : [];
+    if (upstream && (services.length || mine.length)) named[s.id] = { upstream, services, wall: onWall, listed: mine };
   }
   const groupHost =
     grouped && (host || POPULAR.find((s) => s.id === upstreamId(grouped.upstream)) || ({ id: `upstream:${grouped.upstream}`, name: grouped.upstream, url: "", page: "", category: "" } as Source));
   const inGroup = new Set(grouped?.services.map((s) => s.source.id));
   const cards = hot.filter((s) => !inGroup.has(s.id));
+  // Several separate companies anywhere in the catalogue naming one provider in incidents that started close together
+  // (lib/correlate.ts). One card per provider: its own incident card when it has one (that card already shows who names
+  // it), the on-wall group card when that is about the same provider, else a card of its own. Shown only on a wall that
+  // has the provider or a service listing it. Never an incident: no count, badge, alert or tile changes.
+  const crowdAll = crowds([...open.filter((o) => o.item.state === "incident"), ...elsewhere]);
+  const crowdViews = crowdAll.flatMap((crowd): CrowdView[] => {
+    const id = upstreamId(crowd.upstream)!;
+    // The provider's own incident card already says who names it (a pasted feed by the same name counts, as upstreamOf).
+    if (hot.some((s) => upstreamOf(s) === crowd.upstream)) return [];
+    const mine = listed(id);
+    if (!upstreamOnWall(crowd.upstream, sources) && !mine.length) return [];
+    const mineToo = upstreamOnWall(crowd.upstream, sources);
+    const reports = ownReport(mineToo && results[mineToo.id], !!mineToo, catalogue[id]);
+    const source = POPULAR.find((s) => s.id === id) ?? ({ id, name: crowd.upstream, url: "", page: "", category: "" } as Source);
+    return [{ crowd, host: source, reports, listed: mine }];
+  });
+  const merged = grouped && crowdViews.find((c) => upstreamId(c.crowd.upstream) === upstreamId(grouped.upstream));
+  const crowdCards = crowdViews.filter((c) => c !== merged);
+  // The map is asked for once something could use it: a crowd, or a provider's own incident card.
+  const wantDeps = crowdAll.length > 0 || hot.some((s) => upstreamOf(s));
+  useEffect(() => {
+    if (!wantDeps || depsAsked.current || !LIVE) return;
+    depsAsked.current = true;
+    void loadDependencies().then(setDeps);
+  }, [wantDeps]);
   const calm = saved ? sources.filter((s) => !down.has(s.id)) : Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: "" }) as Source);
   const fresh = freshness({ online, feed: !!LIVE, at: feedAt, read: readAt?.getTime(), now: tick });
 
@@ -620,7 +655,7 @@ export default function Home() {
   // Scale for wall mode. Never below 1: a small window keeps the normal sizes. Where even then the desktop layout would
   // cut services off, wall mode and embeds use the phone layout, which fits any size, unscaled.
   const scale = Math.max(1, Math.min(screen.w / WALL_BASE.w, screen.h / WALL_BASE.h));
-  const compact = phone || (wall && !desktopFits(screen.w / scale, screen.h / scale, calm.length, cards.length + (grouped ? 1 : 0)));
+  const compact = phone || (wall && !desktopFits(screen.w / scale, screen.h / scale, calm.length, cards.length + (grouped ? 1 : 0) + crowdCards.length));
   const zoom = wall && !compact ? scale : 1;
 
   // An empty wall has nothing to check: it is never ready, even if it had services a moment ago, and it says so instead.
@@ -834,7 +869,21 @@ export default function Home() {
       )}
 
       {compact && sources.length > 0 ? (
-        <PhoneWall sources={sources} results={results} hot={cards} tick={tick} onOpen={setSelected} fit={wall} named={named} lead={grouped && groupHost ? { card: <GroupCard t={grouped} host={groupHost} tick={tick} onOpen={setSelected} />, ids: inGroup } : undefined} />
+        <PhoneWall sources={sources} results={results} hot={cards} tick={tick} onOpen={setSelected} fit={wall} named={named} lead={
+            (grouped && groupHost) || crowdCards.length
+              ? {
+                  card: (
+                    <>
+                      {grouped && groupHost && <GroupCard t={grouped} host={groupHost} tick={tick} onOpen={setSelected} crowd={merged || undefined} />}
+                      {crowdCards.map((c) => (
+                        <CrowdCard key={c.crowd.upstream} c={c} tick={tick} />
+                      ))}
+                    </>
+                  ),
+                  ids: inGroup,
+                }
+              : undefined
+          } />
       ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col lg:min-w-0">
@@ -843,12 +892,15 @@ export default function Home() {
               <WallEmpty mode={viewing ? "link" : wall ? "tv" : "own"} />
             ) : (
               <>
-                {(cards.length > 0 || grouped) && (
+                {(cards.length > 0 || grouped || crowdCards.length > 0) && (
                   // Cards keep their own compact height and wrap onto more rows; past 60% of the screen the rows scroll.
                   <div className="flex min-h-0 shrink-0 flex-wrap content-start gap-px border-b bg-border max-lg:flex-col lg:max-h-[60%] lg:overflow-y-auto">
-                    {grouped && groupHost && <GroupCard t={grouped} host={groupHost} tick={tick} onOpen={setSelected} />}
+                    {grouped && groupHost && <GroupCard t={grouped} host={groupHost} tick={tick} onOpen={setSelected} crowd={merged || undefined} />}
                     {cards.map((s) => (
                       <IncidentCard key={s.id} source={s} result={results[s.id]} tick={tick} onOpen={() => setSelected(s)} named={named[s.id]} />
+                    ))}
+                    {crowdCards.map((c) => (
+                      <CrowdCard key={c.crowd.upstream} c={c} tick={tick} />
                     ))}
                   </div>
                 )}

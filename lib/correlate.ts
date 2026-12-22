@@ -94,3 +94,87 @@ export function togetherLine(t: Together): string {
   const when = t.minutes === 1 ? "a minute" : `${t.minutes} minutes`;
   return `${t.count} of your services name ${t.upstream} in incidents that started within ${when} of each other`;
 }
+
+// ---------- many companies naming one provider (HIG-423) ----------
+// Several separate companies anywhere in the catalogue have open incidents whose own words name the same provider,
+// started within CROWD_MS of each other. The provider need not report anything itself. It says only who wrote what,
+// and when: never that the provider is down, that it caused anything, or that anyone else is affected.
+
+export const CROWD_MS = 6 * 60 * 60_000; // ponytail: fixed; 6h keeps the 13 Dec 2026 Azure card until its last namer resolves (correlate.check.ts)
+export const CROWD_MIN = 3; // separate companies; two was a coincidence more than once in the 30 days replayed
+
+// Who names a provider for this purpose: by name only. A bare AWS region does not count, since a region names a place,
+// not who runs it (Checkly's "us-west-1" on 1 Dec 2026 was about Cogent). The on-wall group (`together`) still counts it.
+export const namesIn = (text: string): string[] => NAMES.filter(([name, re]) => VENDOR[name] && re.test(text)).map(([name]) => name);
+
+// One company, however many catalogue entries it has: the catalogue domain's name without its suffix, so Datadog
+// (datadoghq.com) and Datadog EU (datadoghq.eu) are one. A service with no domain is its own company.
+// ponytail: the label before the last, or the one before that under a two-letter country code ("bbc.co.uk");
+// no public-suffix list.
+export function company(s: Named & { domain?: string }): string {
+  if (!s.domain) return s.id;
+  const parts = s.domain.toLowerCase().split(".");
+  const under = parts.length >= 3 && parts.at(-1)!.length === 2 && /^(co|com|org|net|ac|gov|edu)$/.test(parts.at(-2)!);
+  return parts.at(under ? -3 : -2) ?? s.domain;
+}
+
+type Said<S> = { source: S; item: Open<S>["item"] & { link?: string } };
+export type Naming<S extends Named = Named> = { source: S; name: string; title: string; words: string; start: number; link?: string };
+export type Crowd<S extends Named = Named> = { upstream: string; companies: number; services: Naming<S>[] };
+
+// The words a service used: its title when the title names the provider, else the first text that does. A long one is
+// cut to about 200 characters around the provider's name, so the quote always contains it.
+export function wordsFor(item: Said<unknown>["item"], upstream: string, max = 200): string {
+  const re = NAMES.find(([n]) => n === upstream)![1];
+  const said = [item.title, item.update, item.summary, ...item.steps.map((s) => s.text ?? "")].find((t) => t && re.test(t)) ?? item.title;
+  if (said.length <= max) return said;
+  const at = said.search(re);
+  const from = Math.max(0, Math.min(at - Math.floor(max / 3), said.length - max));
+  const cut = said.slice(from, from + max).trim();
+  return `${from > 0 ? "…" : ""}${cut}${from + max < said.length ? "…" : ""}`;
+}
+
+// For each provider, the biggest set of companies whose open incidents name it and started within CROWD_MS of each
+// other; at least CROWD_MIN. Most companies first. `open` is every open incident the wall knows: its own services' in
+// full, the rest of the catalogue's titles from the snapshot.
+export function crowds<S extends Named & { domain?: string }>(open: Said<S>[]): Crowd<S>[] {
+  const out: Crowd<S>[] = [];
+  for (const [upstream] of NAMES.filter(([n]) => VENDOR[n])) {
+    const by = new Map<string, Naming<S>>();
+    for (const { source, item } of open) {
+      if (source.id === VENDOR[upstream]) continue;
+      const text = [item.title, item.summary, item.update, ...item.steps.map((s) => s.text ?? "")].join(" ");
+      if (!namesIn(text).includes(upstream)) continue;
+      const was = by.get(source.id);
+      if (!was || item.start.getTime() < was.start)
+        by.set(source.id, { source, name: source.name, title: item.title, words: wordsFor(item, upstream), start: item.start.getTime(), link: item.link });
+    }
+    const all = [...by.values()].sort((a, b) => a.start - b.start);
+    let best: Crowd<S> | undefined;
+    // ponytail: every start against every other, O(n²); one provider is named by tens of services at most
+    for (const first of all) {
+      const window = all.filter((v) => v.start >= first.start && v.start - first.start <= CROWD_MS);
+      const companies = new Set(window.map((v) => company(v.source))).size;
+      if (companies >= CROWD_MIN && (!best || companies > best.companies)) best = { upstream, companies, services: window };
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => b.companies - a.companies);
+}
+
+// The card's lines. Each one reports what was written and where; none says the provider is down or has a problem.
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const crowdLine = (c: Crowd) => `${plural(c.services.length, "service names", "services name")} ${c.upstream} in their incidents`;
+// `reports`: whether the provider's own status page shows an open incident; undefined when the wall cannot tell. Said
+// only when it shows none, and only about that page: a provider can tell its customers elsewhere.
+export const ownLine = (upstream: string, reports: boolean | undefined) => (reports === false ? `${upstream}'s status page shows no open incident.` : undefined);
+
+type Read = { feed?: { items: { state: string; upcoming?: boolean }[] }; error?: string; stale?: boolean };
+// Whether the provider's status page shows an open incident, from a read that is current: the wall's own when the
+// provider is on it and that read succeeded last time, else the feed service's snapshot (which leaves out any vendor
+// its reader could not read just now). Undefined when neither, so nothing is said.
+export function ownReport(wallRead: Read | undefined, onWall: boolean, snapshot: Read["feed"] | undefined): boolean | undefined {
+  const feed = onWall ? (wallRead?.feed && !wallRead.error && !wallRead.stale ? wallRead.feed : undefined) : snapshot;
+  return feed ? feed.items.some((i) => i.state === "incident" && !i.upcoming) : undefined;
+}
+export const listLine = (upstream: string, n: number) => `${plural(n, "of your services lists", "of your services list")} ${upstream} as a provider.`;

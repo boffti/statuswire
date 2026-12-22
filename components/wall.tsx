@@ -14,12 +14,13 @@ import { type Health, type PartStatus } from "@/lib/health";
 import { currentState, type Feed, type Item, type State } from "@/lib/parse";
 import { isLongRunning, justResolved, openIncidents, quietFor, wallState } from "@/lib/wall";
 import { cn } from "@/lib/utils";
-import { togetherLine, type Together } from "@/lib/correlate";
+import { crowdLine, listLine, ownLine, togetherLine, type Crowd, type Together } from "@/lib/correlate";
 
 export const DAYS = 30;
 export const DAY_MS = 86_400_000;
 
-export type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean; partial?: boolean };
+// `stale`: the last read failed (offline) and `feed` is an older one, kept so the card does not go blank.
+export type Result = { feed?: Feed; health?: Health | null; error?: string; loading: boolean; pinned?: boolean; partial?: boolean; stale?: boolean };
 
 // ---------- formatting ----------
 
@@ -108,9 +109,18 @@ const SOURCE_NOTE = "From each service's own status page. statuswire reports wha
 
 // On the provider's own card: every other service with an open incident naming it, on the wall or anywhere in the
 // catalogue (the feed service's snapshot, titles only). The number is how many; hovering lists them.
-export type Named = { upstream: string; services: Member[]; wall: Set<string> };
+// `listed`: the wall's services that list the provider (HIG-423), shown as one more line; empty when none or unknown.
+export type Named = { upstream: string; services: Member[]; wall: Set<string>; listed?: Listed[] };
 const LIST_MAX = 12;
-export function NamedBy({ named: { upstream, services, wall } }: { named: Named }) {
+export function NamedBy({ named }: { named: Named }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      {named.services.length > 0 && <NamedByStack named={named} />}
+      {!!named.listed?.length && <ListingLine upstream={named.upstream} listed={named.listed} />}
+    </span>
+  );
+}
+function NamedByStack({ named: { upstream, services, wall } }: { named: Named }) {
   const mine = services.filter((s) => wall.has(s.source.id)).length;
   return (
     <Hint
@@ -136,7 +146,7 @@ export function NamedBy({ named: { upstream, services, wall } }: { named: Named 
 
 // The provider when it is not an incident card on the wall: the services that reported incidents together, in one
 // card under its name, one row each. Clicking a row opens that service.
-export function GroupCard({ t, host, tick, onOpen }: { t: Together<Source>; host: Source; tick: number; onOpen: (s: Source) => void }) {
+export function GroupCard({ t, host, tick, onOpen, crowd }: { t: Together<Source>; host: Source; tick: number; onOpen: (s: Source) => void; crowd?: CrowdView }) {
   return (
     <div className={cn("relative flex min-w-0 flex-col gap-3 bg-background p-4 lg:basis-[480px] lg:grow-[2]", HOT)}>
       <span className="absolute inset-x-0 top-0 h-[2px] bg-sig-down" />
@@ -153,6 +163,7 @@ export function GroupCard({ t, host, tick, onOpen }: { t: Together<Source>; host
           </p>
         </Hint>
       </div>
+      {crowd && <CrowdLines c={crowd} tick={tick} />}
       <ul className="flex flex-col border-t">
         {t.services.map((s) => (
           <li key={s.source.id} className="border-b">
@@ -166,6 +177,134 @@ export function GroupCard({ t, host, tick, onOpen }: { t: Together<Source>; host
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+// ---------- many companies naming one provider (HIG-423) ----------
+
+// A service on the wall that lists the provider, from the feed service's dependency map: the vendor's own words, the
+// page they are on, and when statuswire read it.
+export type Listed = { source: Source; says: string; url: string; checked: string };
+// One provider named by several companies' incidents: the crowd, the provider's own card source, whether its own page
+// shows an incident (undefined when the wall cannot tell), and the wall's services that list it.
+export type CrowdView = { crowd: Crowd<Source>; host: Source; reports?: boolean; listed: Listed[] };
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
+
+// "N of your services list X as a provider", and on hover each one in its own words with where and when it was read.
+function ListingLine({ upstream, listed }: { upstream: string; listed: Listed[] }) {
+  return (
+    <Hint
+      render={
+        <span className="w-fit cursor-default text-xs text-muted-foreground underline decoration-dotted underline-offset-[3px]" tabIndex={0} onClick={(e) => e.stopPropagation()}>
+          {listLine(upstream, listed.length)}
+        </span>
+      }
+      className="w-80 gap-2 p-3.5"
+    >
+      <p className="text-[13px] font-medium text-foreground">{listLine(upstream, listed.length)}</p>
+      <ul className="flex flex-col gap-2">
+        {listed.map((l) => (
+          <li key={l.source.id} className="flex items-start gap-2">
+            <span className="mt-px">
+              <Logo source={l.source} small />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="font-medium text-foreground">{l.source.name}</span>
+              <span className="line-clamp-2 text-muted-foreground">&ldquo;{l.says}&rdquo;</span>
+              <a href={l.url} target="_blank" rel="noreferrer" className="w-fit text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                {hostOf(l.url)}, read {l.checked}
+              </a>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="border-t pt-2 text-[11px] text-muted-foreground">From each vendor&apos;s own list of providers or its own docs, as statuswire last read them.</p>
+    </Hint>
+  );
+}
+
+// The services naming the provider, on hover: their words, when their incident started, and their status page.
+function Namers({ crowd, tick, children }: { crowd: Crowd<Source>; tick: number; children: React.ReactElement }) {
+  return (
+    <Hint render={children} className="w-80 gap-2 p-3.5">
+      <p className="text-[13px] font-medium text-foreground">{crowdLine(crowd)}</p>
+      <ul className="flex flex-col gap-2">
+        {crowd.services.slice(0, LIST_MAX).map((s) => (
+          <li key={s.source.id} className="flex items-start gap-2">
+            <span className="mt-px">
+              <Logo source={s.source} small />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="font-medium text-foreground">{s.name}</span>
+              <span className="line-clamp-3 text-muted-foreground">&ldquo;{s.words}&rdquo;</span>
+              <span className="text-[11px] text-muted-foreground">
+                Started {utcTime(new Date(s.start))}, {ago(new Date(s.start), tick)}
+                {(s.link || s.source.page) && (
+                  <>
+                    {" · "}
+                    <a href={s.link || s.source.page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+                      status page
+                    </a>
+                  </>
+                )}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {crowd.services.length > LIST_MAX && <p className="text-[11px] text-muted-foreground">and {crowd.services.length - LIST_MAX} more</p>}
+      <p className="border-t pt-2 text-[11px] text-muted-foreground">
+        From each service&apos;s own status page; for services not on your wall, from their incident titles only. statuswire reports what they wrote, not what started it.
+      </p>
+    </Hint>
+  );
+}
+
+// The lines a crowd adds to a card that already names the provider (the on-wall group card).
+function CrowdLines({ c, tick }: { c: CrowdView; tick: number }) {
+  const own = ownLine(c.crowd.upstream, c.reports);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <Namers crowd={c.crowd} tick={tick}>
+        <span className="cursor-default underline decoration-dotted underline-offset-[3px]" tabIndex={0}>{crowdLine(c.crowd)}</span>
+      </Namers>
+      {own && <span>{own}</span>}
+      {c.listed.length > 0 && <ListingLine upstream={c.crowd.upstream} listed={c.listed} />}
+    </div>
+  );
+}
+
+// Its own card when nothing else on the wall speaks for the provider. Not an incident card: no red, no signal light,
+// and it counts toward nothing.
+export function CrowdCard({ c, tick }: { c: CrowdView; tick: number }) {
+  const own = ownLine(c.crowd.upstream, c.reports);
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5 bg-background p-4 lg:basis-80 lg:grow">
+      <div className="flex items-center gap-2.5">
+        <Logo source={c.host} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-lg leading-tight font-medium tracking-tight">{c.crowd.upstream}</p>
+          <p className="text-xs text-muted-foreground">{crowdLine(c.crowd)}</p>
+        </div>
+        <Namers crowd={c.crowd} tick={tick}>
+          <span className="shrink-0 cursor-default" tabIndex={0}>
+            <LogoStack services={c.crowd.services} />
+          </span>
+        </Namers>
+      </div>
+      <div className="flex flex-col gap-1 border-t pt-2.5">
+        <Badge variant="outline" size="sm" className="w-fit">Named in other services&apos; incidents</Badge>
+        {own && <p className="text-sm text-secondary-foreground">{own}</p>}
+        {c.listed.length > 0 && <ListingLine upstream={c.crowd.upstream} listed={c.listed} />}
+      </div>
     </div>
   );
 }
