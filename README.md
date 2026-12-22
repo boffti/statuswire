@@ -10,7 +10,7 @@
 Free, open source and self-hostable. No login, no pricing page, no paid tier.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c77b?style=flat-square)](LICENSE)
-![789 vendors](https://img.shields.io/badge/vendors-789-34c77b?style=flat-square)
+![969 vendors](https://img.shields.io/badge/vendors-969-34c77b?style=flat-square)
 ![No login](https://img.shields.io/badge/login-none-34c77b?style=flat-square)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-171717?style=flat-square&logo=nextdotjs)
 ![PRs welcome](https://img.shields.io/badge/PRs-welcome-171717?style=flat-square)
@@ -44,7 +44,7 @@ Fills the screen with no scrolling at any size. Open incidents rise to the top a
 </td>
 <td width="50%" valign="top">
 
-**789 vendors, each one checked**
+**969 vendors, each one checked**
 
 Every entry in the catalogue was verified to return a working feed. Search by name, browse by category, or paste any RSS or Atom status feed of your own.
 
