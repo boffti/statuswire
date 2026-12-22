@@ -7,3 +7,15 @@ html { scroll-behavior: smooth; }
 
 /* The top bar is pinned, so anchored sections land below it. */
 html { scroll-padding-top: 4rem; }
+
+/* The landing page's rows of logos (site/components/catalogue.tsx): one row's width, then again from the start. */
+@keyframes marquee {
+  to {
+    transform: translateX(var(--w));
+  }
+}
+
+/* Those rows are as wide as the screen, scrollbar included, which must not make the page scroll sideways. */
+html {
+  overflow-x: clip;
+}

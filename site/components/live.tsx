@@ -218,23 +218,6 @@ export function Live() {
         </div>
       </section>
 
-      <VendorMap now={data?.now} failed={failed} edge={EDGE} />
-
-      <section className={cn(EDGE, "border-t py-24")} aria-labelledby="activity-title">
-        <h2 id="activity-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
-          What happened while you were away
-        </h2>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
-          <p className="max-w-[52ch] text-secondary-foreground">The last 30 days on one timeline, a lane for each service. Each bar is an incident or maintenance, as the vendor reported it.</p>
-          <Button variant="outline" render={<a href="https://app.statuswire.foo/activity" />}>
-            See your own services
-          </Button>
-        </div>
-        <div className="mt-10">
-          {tick > 0 && lanes.length > 0 && <Activity sources={lanes} version={JSON.stringify(lanes.map((s) => now?.vendors[s.id]))} load={(s) => loadPast30(s.id)} tick={tick} />}
-        </div>
-      </section>
-
       <section id="where" className={cn(EDGE, "scroll-mt-4 border-t py-24")} aria-labelledby="where-title">
         <h2 id="where-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
           Put it where your team already looks
@@ -269,6 +252,23 @@ export function Live() {
         </div>
       </section>
 
+      <VendorMap now={data?.now} failed={failed} edge={EDGE} />
+
+      <section className={cn(EDGE, "border-t py-24")} aria-labelledby="activity-title">
+        <h2 id="activity-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
+          What happened while you were away
+        </h2>
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+          <p className="max-w-[52ch] text-secondary-foreground">The last 30 days on one timeline, a lane for each service. Each bar is an incident or maintenance, as the vendor reported it.</p>
+          <Button variant="outline" render={<a href="https://app.statuswire.foo/activity" />}>
+            See your own services
+          </Button>
+        </div>
+        <div className="mt-10">
+          {tick > 0 && lanes.length > 0 && <Activity sources={lanes} version={JSON.stringify(lanes.map((s) => now?.vendors[s.id]))} load={(s) => loadPast30(s.id)} tick={tick} />}
+        </div>
+      </section>
+
       <section className={cn(EDGE, "border-t py-24")} aria-labelledby="catalogue">
         <Catalogue sources={groups.flatMap(([, list]) => list)} now={now} onWall={ids} onPick={ask} />
         {failed && !data && <p className="mt-6 text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>}
@@ -283,7 +283,7 @@ export function Live() {
             Open the wall
           </Button>
         </div>
-        <div className="mt-14 grid grid-cols-1 items-start gap-10 md:grid-cols-2 lg:gap-16">
+        <div className="mt-14 grid grid-cols-1 gap-10 md:grid-cols-2 lg:gap-16">
           <PaidBill />
           <Receipt sources={sources} total={data?.sources.length ?? 0} />
         </div>

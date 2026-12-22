@@ -194,7 +194,7 @@ function VendorCard({ source: p, on, ready, live, state, onChange }: { source: S
       <div className="flex min-w-0 items-start gap-3">
         {/* The picker's green check, on the logo's corner, so what is on the wall shows at a glance down the grid. */}
         <span className="relative shrink-0">
-          <Logo source={p} />
+          <Logo source={p} sheet />
           {on && (
             <span className="absolute -right-1.5 -bottom-1.5 grid size-4 place-items-center rounded-full bg-sig-ok text-background ring-2 ring-card">
               <CheckIcon className="size-2.5" strokeWidth={3} />
