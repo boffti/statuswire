@@ -21,6 +21,9 @@ Open http://localhost:3000.
 `NEXT_PUBLIC_FEEDS_URL` is a `NEXT_PUBLIC_` variable, so Next.js inlines it into
 the client bundle at build time. Pass it as a build argument as above; if you omit the argument the wall uses no feed service and reads every vendor from the browser. Setting
 it with `docker run -e` has no effect. To change the address, rebuild.
+
+`WALL_URL`, also a build argument, is the address people open the wall at, used in the preview chat apps show for a
+shared link. It defaults to `http://localhost:3000`: pass `--build-arg WALL_URL=https://status.example` for yours.
 (Making it a runtime setting would need a code change, for example reading it
 on the server and handing it to the client.)
 
