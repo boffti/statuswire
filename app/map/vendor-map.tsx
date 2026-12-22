@@ -2,10 +2,10 @@
 
 // The vendor map: every catalogue vendor that lists another as a provider, from the vendors' own published lists or their
 // own words about hosting, as one island per sector. Hover a vendor to light up what it lists and who lists it; click for
-// each link's words, page and date. Click an island for which sectors it depends on, and which on it.
+// each link's words, page and date, and for its web: its providers, theirs, and so on (or who lists it, and them). Click an island for which sectors it depends on, and which on it.
 // Reads: with NEXT_PUBLIC_FEEDS_URL set, the feed service's /v1/graph.json once, and the same current.json the wall
 // reads, to colour vendors with an open incident or maintenance. Stores nothing. Sends nothing else.
-import { MinusIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, MinusIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Logo, utcTime } from "@/components/wall";
 import { POPULAR, type Source } from "@/lib/feeds";
-import { around, between, type Edge, type Laid, lay, type Node, OTHER } from "@/lib/graph";
+import { around, between, type Edge, type Laid, lay, type Node, OTHER, route, routes, type Way, weave, type Web } from "@/lib/graph";
 import { LIVE, loadGraph, loadSeeds } from "@/lib/live";
 import { currentState, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
@@ -36,9 +36,14 @@ export function VendorMap() {
   const [hover, setHover] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [sector, setSector] = useState<number | null>(null);
+  const [webOf, setWebOf] = useState<{ centre: number; way: Way } | null>(null); // whose web is shown, if any
+  const woven = useMemo(() => (graph && webOf ? weave(graph, webOf.centre, webOf.way) : null), [graph, webOf]);
   const pick: Pick = (vendor, sector = null) => {
     setPicked(vendor);
     setSector(sector);
+    setHover(null);
+    // A sector, or a vendor outside the web, is on the map of sectors.
+    if (sector !== null || (vendor !== null && !woven?.web.level.has(vendor))) setWebOf(null);
   };
   const [query, setQuery] = useState("");
   const raw = useSyncExternalStore(onWalls, wallsSnapshot, () => null);
@@ -85,8 +90,8 @@ export function VendorMap() {
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <div className="relative min-h-[60svh] flex-1 lg:min-h-0">
-        <Canvas graph={graph} states={states} mine={mine} focus={focus} picked={picked} sector={sector} onHover={setHover} onPick={pick} />
-        <div className="absolute top-3 left-3 w-72 max-w-[calc(100%-1.5rem)]">
+        <Canvas graph={woven ?? graph} web={woven?.web} states={states} mine={mine} focus={focus} picked={picked} sector={sector} onHover={setHover} onPick={pick} />
+        <div className="absolute top-3 left-3 z-10 w-72 max-w-[calc(100%-1.5rem)]">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute z-10 top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input aria-label="Find a vendor or sector" placeholder="Find a vendor or sector" value={query} onChange={(e) => setQuery(e.target.value)} className="bg-background/90 pl-8 backdrop-blur" />
@@ -126,10 +131,16 @@ export function VendorMap() {
               ))}
             </ul>
           )}
+          {woven && (
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => setWebOf(null)}>
+              <ArrowLeftIcon />
+              All sectors
+            </Button>
+          )}
         </div>
-        <Legend vendors={graph.nodes.length} links={graph.edges.length} mine={graph.nodes.some((n) => mine.has(n.id))} readAt={readAt} />
+        <Legend web={woven ? `${source(graph.nodes[woven.web.centre].id).name}: ${woven.web.way === "uses" ? "its providers, then the providers they list, up to three steps out." : "who lists it as a provider, then who lists them, up to three steps out."}` : null} vendors={graph.nodes.length} links={graph.edges.length} mine={graph.nodes.some((n) => mine.has(n.id))} readAt={readAt} />
       </div>
-      {picked !== null && <Detail key={picked} graph={graph} i={picked} states={states} mine={mine} onPick={pick} />}
+      {picked !== null && <Detail key={picked} graph={graph} web={woven?.web} onWeb={(way) => setWebOf({ centre: picked, way })} i={picked} states={states} mine={mine} onPick={pick} />}
       {sector !== null && <SectorDetail key={sector} graph={graph} s={sector} states={states} onPick={pick} />}
     </div>
   );
@@ -137,7 +148,7 @@ export function VendorMap() {
 
 // ---------- the drawing ----------
 
-function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }: { graph: Laid; states: Record<string, State>; mine: Set<string>; focus: number | null; picked: number | null; sector: number | null; onHover: (i: number | null) => void; onPick: Pick }) {
+function Canvas({ graph, web, states, mine, focus, picked, sector, onHover, onPick }: { graph: Laid; states: Record<string, State>; mine: Set<string>; focus: number | null; picked: number | null; sector: number | null; web?: Web; onHover: (i: number | null) => void; onPick: Pick }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>({ x: 0, y: 0, k: 1 });
   const moved = useRef(false); // once dragged or zoomed, a resize no longer refits the view
@@ -153,10 +164,12 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
     const ctx = canvas.getContext("2d")!;
     const { nodes, edges, sectors } = graph; // nodes: the most listed first
 
+    const shown = web ? [...web.level.keys()].sort((a, b) => a - b) : [...nodes.keys()];
+    const edge = web ? [{ x: 0, y: 0, r: (web.rings.at(-1)?.r ?? 0) + 40 }] : sectors;
     const fit = () => {
       const w = canvas.clientWidth, h = canvas.clientHeight;
-      const x0 = Math.min(...sectors.map((s) => s.x - s.r)), x1 = Math.max(...sectors.map((s) => s.x + s.r));
-      const y0 = Math.min(...sectors.map((s) => s.y - s.r)), y1 = Math.max(...sectors.map((s) => s.y + s.r));
+      const x0 = Math.min(...edge.map((s) => s.x - s.r)), x1 = Math.max(...edge.map((s) => s.x + s.r));
+      const y0 = Math.min(...edge.map((s) => s.y - s.r)), y1 = Math.max(...edge.map((s) => s.y + s.r));
       const k = Math.min(w / (x1 - x0), h / (y1 - y0)) * 0.9;
       view.current = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: h / 2 - ((y0 + y1) / 2) * k };
     };
@@ -172,7 +185,8 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
       const { x: ox, y: oy, k } = view.current;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const near = focus === null ? null : around(nodes, focus);
+      // What to light up: in a web, every shortest route from its centre; else all that is one link away.
+      const near = focus === null || focus === web?.centre ? null : web ? routes(web, focus) : around(nodes, focus);
       const flows = near || sector === null ? null : between(graph, sector);
       const linked = flows && new Set([sector, ...flows.uses.map(([s]) => s), ...flows.usedBy.map(([s]) => s)]);
       const px = (n: { x: number }) => ox + n.x * k, py = (n: { y: number }) => oy + n.y * k;
@@ -190,6 +204,15 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
         ctx.stroke();
       });
 
+      // A web's rings, one a step.
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 1;
+      for (const ring of web?.rings ?? []) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, ring.r * k, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       // Links: nearly all cross between islands, so they are barely there until a vendor or a sector is looked at.
       const lines = (which: Edge[]) => {
         ctx.beginPath();
@@ -200,14 +223,14 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
         ctx.stroke();
       };
       ctx.lineWidth = 1;
-      ctx.strokeStyle = line;
-      ctx.globalAlpha = near || flows ? 0.12 : 0.35;
+      ctx.strokeStyle = web ? muted : line;
+      ctx.globalAlpha = near || flows ? 0.12 : web ? 0.5 : 0.35;
       lines(edges);
       ctx.globalAlpha = 1;
-      if (focus !== null) {
-        ctx.strokeStyle = muted;
+      if (near) {
+        ctx.strokeStyle = web ? fg : muted;
         ctx.globalAlpha = 0.7;
-        lines(edges.filter((e) => e.from === focus || e.to === focus));
+        lines(edges.filter((e) => (web ? near.has(e.from) && near.has(e.to) : e.from === focus || e.to === focus)));
         ctx.globalAlpha = 1;
       }
       // A sector's links, one line to each other sector, wider for more links.
@@ -229,7 +252,8 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
 
       // Vendors: grey; red with an open incident and blue in maintenance (colour only means state, as on the wall).
       // Those on your wall are drawn in full and ringed.
-      nodes.forEach((n, i) => {
+      for (const i of shown) {
+        const n = nodes[i];
         const s = states[n.id];
         const dim = near ? !near.has(i) : linked && !linked.has(n.sector);
         const r = Math.max(n.r * k, 1.2);
@@ -245,7 +269,7 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
           ctx.arc(px(n), py(n), r + 2, 0, Math.PI * 2);
           ctx.stroke();
         }
-      });
+      }
       ctx.globalAlpha = 1;
 
       // Names. One that would sit on a name already drawn is left out: sectors first, then the focused vendor, then the
@@ -266,9 +290,10 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
       ctx.font = "600 12px ui-sans-serif, system-ui, sans-serif";
       for (const s of sectors) write(s.name, px(s), py(s) - s.r * k - 7, fg);
       ctx.font = "500 11px ui-sans-serif, system-ui, sans-serif";
-      for (const i of focus === null ? nodes.keys() : [focus, ...nodes.keys()]) {
+      if (web) shown.sort((a, b) => web.level.get(a)! - web.level.get(b)! || a - b); // the nearest first
+      for (const i of focus === null ? shown : [focus, ...shown]) {
         const n = nodes[i];
-        if (near ? near.has(i) : i < LABELS || mine.has(n.id) || n.r * k > 9) write(source(n.id).name, px(n), py(n) + n.r * k + 3, fg);
+        if (near ? near.has(i) : web || i < LABELS || mine.has(n.id) || n.r * k > 9) write(source(n.id).name, px(n), py(n) + n.r * k + 3, fg);
       }
     };
 
@@ -284,7 +309,7 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
       resize.disconnect();
       theme.disconnect();
     };
-  }, [graph]);
+  }, [graph, web]);
 
   useEffect(() => draw.current(), [states, mine, focus, picked, sector]);
 
@@ -305,6 +330,7 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
     const { x, y, k } = view.current;
     let best: number | null = null, bestD = Infinity;
     graph.nodes.forEach((n, i) => {
+      if (web && !web.level.has(i)) return;
       const d = Math.hypot(x + n.x * k - cx, y + n.y * k - cy) - n.r * k;
       if (d < 3 && d < bestD) [best, bestD] = [i, d];
     });
@@ -376,12 +402,12 @@ function Canvas({ graph, states, mine, focus, picked, sector, onHover, onPick }:
   );
 }
 
-function Legend({ vendors, links, mine, readAt }: { vendors: number; links: number; mine: boolean; readAt: number | null }) {
+function Legend({ web, vendors, links, mine, readAt }: { web: string | null; vendors: number; links: number; mine: boolean; readAt: number | null }) {
   const dot = (c: string) => <span className={cn("inline-block size-2 rounded-full", c)} />;
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-background/85 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur">
       <span>
-        {vendors} vendors, {links} links. A link: one vendor lists the other as a provider. Bigger: listed by more. Grouped by sector.
+        {web ?? `${vendors} vendors, ${links} links. A link: one vendor lists the other as a provider. Grouped by sector.`} Bigger: listed by more.
       </span>
       {readAt === null ? (
         <span>Current incidents could not be read.</span>
@@ -399,7 +425,7 @@ function Legend({ vendors, links, mine, readAt }: { vendors: number; links: numb
 
 // ---------- one vendor, with its evidence ----------
 
-function Detail({ graph, i, states, mine, onPick }: { graph: Laid; i: number; states: Record<string, State>; mine: Set<string>; onPick: Pick }) {
+function Detail({ graph, web, i, states, mine, onPick, onWeb }: { graph: Laid; web?: Web; onWeb: (way: Way) => void; i: number; states: Record<string, State>; mine: Set<string>; onPick: Pick }) {
   const n = graph.nodes[i];
   const s = source(n.id);
   const uses = graph.edges.filter((e) => e.from === i);
@@ -423,6 +449,18 @@ function Detail({ graph, i, states, mine, onPick }: { graph: Laid; i: number; st
       </div>
       <ScrollArea overscrollContain className="flex-1">
         <div className="space-y-5 p-4">
+          {web && web.centre !== i && <Route graph={graph} web={web} i={i} onPick={onPick} />}
+          <section>
+            <h2 className="mb-2 text-sm font-medium">See its web</h2>
+            <div className="flex gap-2">
+              {(["uses", "usedBy"] as const).map((way) => (
+                <Button key={way} variant={web?.centre === i && web.way === way ? "default" : "outline"} size="sm" aria-pressed={web?.centre === i && web.way === way} disabled={!n[way].length} onClick={() => onWeb(way)}>
+                  {way === "uses" ? "Its providers" : "Who lists it"}
+                </Button>
+              ))}
+            </div>
+          </section>
+          {web?.centre === i && <Reach graph={graph} web={web} states={states} onPick={onPick} />}
           <Links title={uses.length ? `Lists ${uses.length} ${uses.length === 1 ? "provider" : "providers"}` : "No providers found in the pages read for it"} edges={uses} other={(e) => graph.nodes[e.to]} onPick={(e) => onPick(e.to)} />
           <Links title={usedBy.length ? `Listed as a provider by ${usedBy.length}` : "No list read so far names it"} edges={usedBy} other={(e) => graph.nodes[e.from]} onPick={(e) => onPick(e.from)} />
           <p className="border-t pt-3 text-[11px] text-muted-foreground">
@@ -432,6 +470,81 @@ function Detail({ graph, i, states, mine, onPick }: { graph: Laid; i: number; st
         </div>
       </ScrollArea>
     </aside>
+  );
+}
+
+const steps = (n: number) => `${n} ${n === 1 ? "step" : "steps"}`;
+
+// How far a web goes, and what in it has an open incident now.
+function Reach({ graph, web, states, onPick }: { graph: Laid; web: Web; states: Record<string, State>; onPick: Pick }) {
+  const down = web.rings.flatMap((r) => r.vendors).filter((v) => states[graph.nodes[v].id] === "incident");
+  return (
+    <section className="space-y-3 text-xs">
+      <ul className="space-y-1 text-muted-foreground">
+        {web.rings.map((r, j) => (
+          <li key={j} className="flex justify-between">
+            <span>{steps(j + 1)} away</span>
+            <span className="text-foreground tabular-nums">
+              {r.vendors.length} {r.vendors.length === 1 ? "vendor" : "vendors"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {down.length > 0 && (
+        <div>
+          <h2 className="mb-2 text-sm font-medium">{down.length} in this web with an open incident</h2>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
+            {down.map((v) => (
+              <li key={v}>
+                <button type="button" className="flex items-center gap-1.5 hover:underline" onClick={() => onPick(v)}>
+                  <Logo source={source(graph.nodes[v].id)} small />
+                  {source(graph.nodes[v].id).name}
+                  <span className="text-muted-foreground">{steps(web.level.get(v)!)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-[11px] text-muted-foreground">A route shows who lists whom. It does not show that an incident at one end reaches the other.</p>
+    </section>
+  );
+}
+
+// One shortest route between a web's centre and a vendor in it, with the words for every step.
+function Route({ graph, web, i, onPick }: { graph: Laid; web: Web; i: number; onPick: Pick }) {
+  const path = route(web, i);
+  if (web.way === "usedBy") path.reverse(); // always read from the one that lists to the one it lists
+  const name = (v: number) => source(graph.nodes[v].id).name;
+  return (
+    <section>
+      <h2 className="mb-2 text-sm font-medium">
+        {name(path[0])} to {name(path.at(-1)!)}, {steps(path.length - 1)}
+      </h2>
+      <ol className="space-y-2.5 text-xs">
+        {path.slice(1).map((to, j) => {
+          const { link } = graph.edges.find((e) => e.from === path[j] && e.to === to)!;
+          return (
+            <li key={to} className="flex flex-col border-l-2 pl-2.5">
+              <span>
+                <button type="button" className="font-medium hover:underline" onClick={() => onPick(path[j])}>
+                  {name(path[j])}
+                </button>{" "}
+                <span className="text-muted-foreground">lists</span>{" "}
+                <button type="button" className="font-medium hover:underline" onClick={() => onPick(to)}>
+                  {name(to)}
+                </button>
+              </span>
+              <span className="line-clamp-2 text-muted-foreground">&ldquo;{link.says}&rdquo;</span>
+              <a href={link.url} target="_blank" rel="noreferrer" className="w-fit text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                {link.source === "list" ? "Provider list" : "Its own words"}, read {link.checked}
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+      {(web.before.get(i)?.length ?? 0) > 1 && <p className="mt-2 text-[11px] text-muted-foreground">One of several routes this short; the map lights them all.</p>}
+    </section>
   );
 }
 

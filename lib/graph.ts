@@ -82,3 +82,62 @@ export function between({ nodes, edges }: Laid, s: number) {
   const most = (m: Map<number, number>) => [...m].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   return { uses: most(uses), usedBy: most(usedBy), inside };
 }
+
+// ---------- one vendor's web: its providers, their providers, and so on ----------
+
+export type Way = "uses" | "usedBy"; // towards its providers, or towards the vendors that list it
+// `level`: steps from the centre, for the vendors shown; `before`: for each, the vendors one step nearer that lead to it.
+export type Web = { centre: number; way: Way; level: Map<number, number>; before: Map<number, number[]>; rings: { r: number; vendors: number[] }[] };
+// ponytail: three steps. By the fourth nearly every web has the same few hundred vendors, since most reach the same hubs.
+export const STEPS = 3;
+
+// The same graph drawn around one vendor, a ring a step, keeping only the links on a shortest route from it. Indexes into
+// `nodes` stay as they were; a vendor not in `level` is not shown.
+export function weave(g: Laid, centre: number, way: Way): Laid & { web: Web } {
+  const level = new Map([[centre, 0]]), before = new Map<number, number[]>([[centre, []]]);
+  const nodes = g.nodes.map((n) => ({ ...n, x: 0, y: 0 }));
+  const rings: Web["rings"] = [];
+  let last = [centre], radius = 0;
+  for (let step = 1; step <= STEPS; step++) {
+    // In the order of the vendors that lead to them, so a vendor sits near its own way in.
+    const ring: number[] = [];
+    for (const v of last)
+      for (const o of nodes[v][way]) {
+        if (!level.has(o)) {
+          level.set(o, step);
+          before.set(o, []);
+          ring.push(o);
+        }
+        if (level.get(o) === step) before.get(o)!.push(v);
+      }
+    if (!ring.length) break;
+    const need = ring.map((v) => 2 * nodes[v].r + GAP), all = need.reduce((a, b) => a + b, 0);
+    radius = Math.max(radius + 70, all / (2 * Math.PI) + GAP);
+    let along = -all / 4; // a quarter turn back, so the first is at the top
+    ring.forEach((v, j) => {
+      const a = ((along + need[j] / 2) / all) * 2 * Math.PI;
+      Object.assign(nodes[v], { x: radius * Math.cos(a), y: radius * Math.sin(a) });
+      along += need[j];
+    });
+    rings.push({ r: radius, vendors: ring });
+    last = ring;
+  }
+  const edges = g.edges.filter((e) => {
+    const [near, far] = way === "uses" ? [e.from, e.to] : [e.to, e.from];
+    return before.get(far)?.includes(near);
+  });
+  return { nodes, edges, sectors: [], web: { centre, way, level, before, rings } };
+}
+
+// Every vendor on a shortest route from the centre to `i`, both ends included.
+export function routes({ before }: Web, i: number) {
+  const on = new Set([i]);
+  for (const v of on) for (const b of before.get(v) ?? []) on.add(b); // a Set's loop also visits what is added on the way
+  return on;
+}
+// One of those routes, centre first.
+export function route({ before }: Web, i: number) {
+  const path = [i];
+  while (before.get(path[0])?.length) path.unshift(before.get(path[0])![0]);
+  return path;
+}

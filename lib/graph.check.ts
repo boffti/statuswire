@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types --no-warnings lib/graph.check.ts
 import assert from "node:assert/strict";
-import { around, between, type Graph, lay, OTHER, pack } from "./graph.ts";
+import { around, between, type Graph, lay, OTHER, pack, route, routes, weave } from "./graph.ts";
 
 const l = (vendor: string) => ({ vendor, source: "list" as const, url: "https://x.example/sub", checked: "2026-12-21", says: "Hosting" });
 const ids = (p: string, n: number) => Array.from({ length: n }, (_, i) => `${p}${i}`);
@@ -38,5 +38,26 @@ const t = between(m, 2);
 assert.deepEqual([named(t.uses), named(t.usedBy), t.inside], [[["Cloud", 19], ["AI", 11]], [], 0]);
 const c = between(m, 0);
 assert.deepEqual([named(c.uses), named(c.usedBy), c.inside], [[], [["Tools", 19], [OTHER, 3], ["AI", 1]], 1]);
+
+// A web: shop -> a, b; a -> c; b -> c; c -> d -> e -> shop (a loop) and c -> a (back a step). Three steps out, no further.
+const chain: Graph = { v: 1, providers: { a: [l("shop"), l("c")], b: [l("shop")], c: [l("a"), l("b")], d: [l("c")], e: [l("d")], shop: [l("e")] } };
+const flat = lay(chain, () => "Tools");
+const id = (i: number) => flat.nodes[i].id, no = (name: string) => flat.nodes.findIndex((n) => n.id === name);
+const w = weave(flat, no("shop"), "uses");
+assert.deepEqual(w.web.rings.map((r) => r.vendors.map(id).sort()), [["a", "b"], ["c"], ["d"]]);
+assert.ok(!w.web.level.has(no("e")), "a fourth step is not shown");
+assert.deepEqual(w.edges.map((e) => `${id(e.from)}>${id(e.to)}`).sort(), ["a>c", "b>c", "c>d", "shop>a", "shop>b"], "only links that lead outward");
+assert.deepEqual([...routes(w.web, no("d"))].map(id).sort(), ["a", "b", "c", "d", "shop"], "both ways to d");
+const one = route(w.web, no("d")).map(id);
+assert.ok(one.length === 4 && one[0] === "shop" && one[3] === "d");
+assert.deepEqual(route(w.web, no("shop")).map(id), ["shop"]);
+const back = weave(flat, no("d"), "usedBy");
+assert.deepEqual(back.web.rings.map((r) => r.vendors.map(id).sort()), [["c"], ["a", "b"], ["shop"]], "the other way round");
+assert.deepEqual(back.edges.map((e) => `${id(e.from)}>${id(e.to)}`).sort(), ["a>c", "b>c", "c>d", "shop>a", "shop>b"]);
+assert.deepEqual(weave(flat, no("shop"), "uses"), w, "the same web draws the same way");
+for (const way of ["uses", "usedBy"] as const) {
+  const big = weave(m, ix("cloud0"), way);
+  assert.ok(clear([...big.web.level.keys()].map((i) => big.nodes[i])), "nothing overlaps in a web");
+}
 
 console.log("graph: all checks passed");
