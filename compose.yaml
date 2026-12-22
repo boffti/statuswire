@@ -1,0 +1,40 @@
+# statuswire on one machine: the wall (this repo) and its feed service (statuswire-feeds), built from source.
+# docs/self-host.md walks through it. Every setting comes from .env (see .env.example); none is needed to start.
+name: statuswire
+services:
+  feeds:
+    # The statuswire-feeds checkout, next to this one.
+    build: ${FEEDS_SOURCE:-../statuswire-feeds}
+    image: statuswire-feeds:local
+    restart: unless-stopped
+    read_only: true # only the /data volume is writable
+    stop_grace_period: 30s # a running pass gets 25 seconds to finish
+    ports: ["127.0.0.1:${FEEDS_PORT:-3081}:8787"]
+    volumes: [feeds-data:/data]
+    environment:
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      MCP_COUNT: ${MCP_COUNT:-off}
+      ALERTS_KEY: ${ALERTS_KEY:-}
+      ALERTS_APP_URL: ${ALERTS_APP_URL:-}
+      ALERTS_LOGO_URL: ${ALERTS_LOGO_URL:-}
+      SLACK_CLIENT_ID: ${SLACK_CLIENT_ID:-}
+      SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+  wall:
+    build:
+      context: .
+      args:
+        # Where browsers reach the feed service. Fixed when the image is built: change it, then build again.
+        NEXT_PUBLIC_FEEDS_URL: ${FEEDS_PUBLIC_URL:-http://localhost:3081}
+        # The wall's own address, for the preview chat apps show for a shared link. Also fixed at build time.
+        WALL_URL: ${WALL_URL:-http://localhost:${WALL_PORT:-3080}}
+    image: statuswire-wall:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    ports: ["127.0.0.1:${WALL_PORT:-3080}:3000"]
+    environment:
+      RELAY_CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+volumes:
+  feeds-data:
