@@ -10,7 +10,7 @@ type Event = { title: string; link: string; kind: Kind; phase: string; at: strin
 export type Now = { state: State; open?: Event[]; planned?: Event[]; last?: Event; unread?: string };
 export type Snapshot = { v: number; at: string; vendors: Record<string, Now> };
 type Listed = { id: string; name: string; category: string; page: string; domain?: string };
-type Past = Event & { state: State; start: string; end?: string; upcoming?: boolean; updates?: { at: string; phase: string; text?: string }[] };
+export type Past = Event & { id: string; state: State; start: string; end?: string; upcoming?: boolean; updates?: { at: string; phase: string; text?: string }[] };
 
 const get = async <T,>(path: string): Promise<T> => {
   const res = await fetch(`${LIVE}/v1/${path}`);
@@ -43,9 +43,9 @@ export function snapshot(again = false) {
 }
 
 // One service's last 30 days, from the feed only.
+export const loadPast = async (id: string) => (await get<{ incidents: Past[] }>(`vendors/${id}.json`)).incidents;
 export async function loadHistory(id: string): Promise<Item[]> {
-  const hist = await get<{ incidents: Past[] }>(`vendors/${id}.json`);
-  return hist.incidents.map(toItem).sort((a, b) => b.date.getTime() - a.date.getTime());
+  return (await loadPast(id)).map(toItem).sort((a, b) => b.date.getTime() - a.date.getTime());
 }
 
 const toItem = (e: Past): Item => {

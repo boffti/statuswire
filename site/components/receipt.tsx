@@ -18,6 +18,7 @@ const FREE = [
   ["TV wall mode", "fills the screen, keeps it awake"],
   ["View links", "read-only, the list stays in the link"],
   ["Embeds and badges", "a wall in a page, a badge in a README"],
+  ["Alerts", "to Slack, Discord or a webhook"],
   ["Accounts", "optional, on your own copy, no per-seat price"],
   ["Running your own copy", "MIT licence"],
 ] as const;
