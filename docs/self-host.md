@@ -1,6 +1,6 @@
 # Run statuswire yourself
 
-There are three ways to run statuswire:
+There are four ways to run statuswire:
 
 | Way | What you run | Who reads the vendors' status pages |
 | --- | --- | --- |
