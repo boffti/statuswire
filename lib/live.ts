@@ -1,6 +1,7 @@
 // The hosted reader publishes every vendor's state in one small file, once a minute, and each vendor's last 30 days in
 // a file of its own. The wall paints from the first, then each service's own page fills in the history. For a page
 // this browser cannot read, the reader's 30 days stand in.
+import type { Graph } from "./graph.ts";
 import { currentState, type Feed, type Item, type Kind, type State } from "./parse.ts";
 
 // Where the snapshot lives. Off unless NEXT_PUBLIC_FEEDS_URL is set at build time: a build that sets nothing
@@ -63,6 +64,16 @@ export async function loadDependencies(): Promise<Record<string, Link[]> | null>
   } catch {
     return null;
   }
+}
+
+// The vendor graph (/v1/graph.json): the same links for every catalogue vendor any profile names, for the map page.
+// One request for the whole graph. Throws, so the page can say why it has nothing to draw.
+export async function loadGraph(): Promise<Graph> {
+  const res = await fetch(`${LIVE}/v1/graph.json`, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`The feed service answered ${res.status}`);
+  const body = await res.json();
+  if (body?.v !== 1 || !body.providers) throw new Error("The feed service sent a graph this page cannot read");
+  return body;
 }
 
 // What the wall says about its own freshness. It speaks only when something is off, and never shows a time that
