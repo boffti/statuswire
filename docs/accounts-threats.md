@@ -28,6 +28,7 @@ This covers sign-in, sessions, organizations and the instance admin, as built in
 | Someone with a copied cookie after sign-out | Keep using it | Sign-out and "sign out everywhere" delete the sessions on the server, and the cookie is checked against the database on every request (no cookie cache). | "a removed session is refused", "sign out everywhere ends the other device's session too" |
 | A script on another subdomain | Read or plant the session cookie | One cookie, `__Host-sw_session`: host-only, `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`. Not readable from JavaScript. | "the session cookie is host-only, HttpOnly, Secure and SameSite=Lax" |
 | Someone at an unlocked, long-signed-in browser | Delete the person's data | Deleting needs a sign-in from the last 5 minutes; otherwise the page offers a fresh link by email. | "delete my data needs a sign-in from the last 5 minutes" |
+| Someone at an unlocked, long-signed-in browser | Connect their own Google or GitHub account, to keep a way back in | Connecting a sign-in (`/api/auth/link-social`) needs a sign-in from the last 5 minutes too. Only the provider is passed on to Better Auth: no ID token, scopes or sign-up from the request. Better Auth then refuses a provider address that is not verified or not this account's, and a provider account already connected to someone else. | "connecting a sign-in needs a sign-in from the last 5 minutes, and only Google or GitHub", "connecting Google with a different email address is refused, and says so" |
 
 ## The install and its operator
 

@@ -447,6 +447,25 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     if (spent) await counters.unhit("day", day).catch(() => {});
   }
 
+  // Connecting Google or GitHub to the signed-in account (account page). Sign-in never joins accounts by matching email
+  // (auth.ts), so this is the one way a person who signed up by email link can use those buttons too. Better Auth's
+  // own route needs only a session; here it also needs a sign-in from the last few minutes, as deleting does, so a
+  // session left open on a shared computer cannot add a way back in. Only the provider is passed on: no ID token, no
+  // extra scopes, no sign-up. Better Auth then checks that the provider's verified address is this account's, and that
+  // the provider account is not already another person's.
+  app.post("/api/auth/link-social", async (c) => {
+    const s = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!s) return c.json({ error: "signed_out" }, 401);
+    if (Date.now() - new Date(s.session.createdAt).getTime() > LIMITS.freshSignInSeconds * 1000) return c.json({ error: "sign_in_again" }, 403);
+    const provider = ((await c.req.json().catch(() => null)) as { provider?: unknown } | null)?.provider;
+    if ((provider !== "google" && provider !== "github") || !cfg[provider]) return c.json({ error: "unknown_provider" }, 400);
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete("content-length");
+    headers.set("content-type", "application/json");
+    const body = JSON.stringify({ provider, callbackURL: "/account", errorCallbackURL: "/account" });
+    return auth.handler(new Request(c.req.url, { method: "POST", headers, body }));
+  });
+
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
   app.get("/api/openapi.json", async (c) => {

@@ -1,5 +1,6 @@
 # CI and deploy: checks every pull request and every push to main. After the checks pass on a push to main, it deploys
-# the hosted wall exactly as `pnpm deploy:wall` does, then smoke-checks app.statuswire.foo. A second job deploys the
+# the hosted wall exactly as `pnpm deploy:wall` does (build with accounts on and sign-up closed, apply the database
+# migrations, deploy the Worker; a failed migration stops it before the deploy), then smoke-checks app.statuswire.foo. A second job deploys the
 # landing page (site/) the same way with `pnpm deploy:site`, then smoke-checks statuswire.foo. The checks job builds the
 # landing page too, so a broken one fails CI before it deploys.
 #
@@ -15,6 +16,13 @@
 #     `deploy` entry holding `version_id`): https://developers.cloudflare.com/workers/wrangler/system-environment-variables/
 #   `wrangler rollback` with no id goes back to the version before the latest; `--message` skips the prompts:
 #     https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback
+#   A rollback leaves the database as it is (it does not undo migrations), so a migration must work with the version
+#     before it too: https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/
+#   `wrangler d1 migrations apply --remote` skips its prompt in CI, and a migration that fails is rolled back:
+#     https://developers.cloudflare.com/workers/wrangler/commands/d1/#d1-migrations-apply
+#   The token: Workers Scripts Edit (deploy an existing Worker) and Workers Routes Edit for the zone (its custom domain),
+#     as before, plus D1 Edit for the migrations:
+#     https://developers.cloudflare.com/workers/authorization/workers/ and https://developers.cloudflare.com/d1/platform/release-notes/#2025-05-02
 #
 # Lint: a full `pnpm lint` fails on 7 errors that predate this file (React compiler rules in components/ui/sidebar.tsx,
 # hooks/use-composer-editor.ts and lib/composer-editor.ts). So pull requests lint only the files they change.
@@ -97,10 +105,12 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
+      # The hosted wall's build: accounts on, sign-up closed.
       - name: Build in accounts mode
         run: pnpm build:static
         env:
           MODE: accounts
+          SIGNUP: closed
           NEXT_TELEMETRY_DISABLED: "1"
 
       # Uses the Google Chrome that ships on GitHub's Ubuntu runners.
@@ -108,6 +118,19 @@ jobs:
         run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts
         env:
           RUNTIME: node
+
+      # The hosted wall runs on Workers: the same tests on wrangler dev, with a local D1 database. Nothing leaves the runner.
+      - name: Run the account tests (Worker)
+        run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts
+        env:
+          RUNTIME: worker
+          WRANGLER_SEND_METRICS: "false"
+
+      # Builds again with both analytics variables set: no account page loads a page-view script.
+      - name: Check account pages count no page views
+        run: pnpm test:account-analytics
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
 
   deploy:
     name: Deploy the hosted wall
@@ -168,6 +191,8 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         run: pnpm install --frozen-lockfile
 
+      # Builds, applies the database migrations, then deploys. Any step failing stops the rest: a migration that fails
+      # leaves the live version as it was.
       - name: Deploy (pnpm deploy:wall)
         if: steps.gate.outputs.go == 'true'
         run: pnpm deploy:wall
@@ -190,6 +215,7 @@ jobs:
             echo '```'
             echo 'pnpm dlx wrangler@4.173.1 rollback --message "Roll back a bad deploy"'
             echo '```'
+            echo "A rollback leaves the database as it is."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke check app.statuswire.foo
@@ -205,12 +231,21 @@ jobs:
           check /catalog 200
           check /walls 200
           check /embed 200
-          check /sign-in 404
+          check /sign-in 200
+          # The Worker runs, in accounts mode.
+          health=$(curl -s --retry 3 --retry-all-errors --max-time 20 "https://app.statuswire.foo/api/health")
+          if [ "$health" = '{"ok":true,"mode":"accounts"}' ]; then echo "ok   /api/health -> $health"
+          else echo "::error::Smoke check failed: /api/health answered $health"; fail=1; fi
+          # The accounts server started: its secrets and database are in place (a missing one answers 500 here, while
+          # the wall's pages above keep working). Sign-up must be closed.
+          options=$(curl -s --retry 3 --retry-all-errors --max-time 20 "https://app.statuswire.foo/api/sign-in/options")
+          if [ "$(echo "$options" | jq -r .signUp 2>/dev/null)" = "closed" ]; then echo "ok   /api/sign-in/options -> sign-up closed"
+          else echo "::error::Smoke check failed: /api/sign-in/options answered $options"; fail=1; fi
           if [ "$fail" = 1 ]; then
-            echo "**Smoke check FAILED.** See the rollback command above." >> "$GITHUB_STEP_SUMMARY"
+            echo "**Smoke check FAILED.** See the rollback command above. If only /api/sign-in/options failed, the wall is up and a secret or the database is missing: put it in, then re-run this job." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          echo "Smoke check passed: /, /catalog, /walls, /embed answer 200 and /sign-in answers 404." >> "$GITHUB_STEP_SUMMARY"
+          echo "Smoke check passed: /, /catalog, /walls, /embed and /sign-in answer 200; the accounts server is up with sign-up closed." >> "$GITHUB_STEP_SUMMARY"
 
   deploy-site:
     name: Deploy the landing page

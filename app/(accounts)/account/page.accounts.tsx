@@ -1,8 +1,8 @@
 "use client";
 
-// The signed-in person: their profile, signing out here or everywhere, and deleting their data.
+// The signed-in person: their profile, the ways they can sign in, signing out here or everywhere, and deleting their data.
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -23,8 +23,17 @@ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/
 import { Spinner } from "@/components/ui/spinner";
 import { api, type Me } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
+import { hintAccount } from "@/lib/account-hint";
 
 const A = T.account;
+type Note = { kind: "error" | "info" | "success"; text: string; relink?: boolean };
+
+// A connect that Google or GitHub sent back with an error comes back here as ?error= (the server's errorCallbackURL).
+const noChange = () => () => {};
+function urlError() {
+  const e = new URLSearchParams(location.search).get("error");
+  return e ? (A.linkErrors[e.toLowerCase()] ?? A.failed) : null;
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -39,14 +48,33 @@ export default function Account() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<{ kind: "error" | "info" | "success"; text: string; relink?: boolean } | null>(null);
+  const fromUrl = useSyncExternalStore(noChange, urlError, () => null);
+  const [noted, setNote] = useState<Note | null | undefined>(undefined);
+  const note: Note | null = noted === undefined ? (fromUrl ? { kind: "error", text: fromUrl } : null) : noted;
+
+  // Google and GitHub: whether this install offers each, and whether it is connected to this account.
+  const [methods, setMethods] = useState<{ provider: "google" | "github"; connected: boolean }[]>([]);
 
   useEffect(() => {
     api<Me>("/api/me").then((r) => {
       setMe(r.ok ? r.data : null);
       if (r.ok) setName(r.data.user.name);
     });
+    void Promise.all([api<{ google: boolean; github: boolean }>("/api/sign-in/options"), api<{ providerId: string }[]>("/api/auth/list-accounts")]).then(([o, l]) => {
+      if (!o.ok || !l.ok || !Array.isArray(l.data)) return;
+      const linked = new Set(l.data.map((a) => a.providerId));
+      setMethods((["google", "github"] as const).filter((p) => o.data[p]).map((provider) => ({ provider, connected: linked.has(provider) })));
+    });
   }, []);
+
+  async function connect(provider: "google" | "github") {
+    setBusy(provider);
+    const r = await api<{ url?: string }>("/api/auth/link-social", { provider });
+    if (r.ok && r.data.url) return void location.assign(r.data.url);
+    setBusy(null);
+    if (r.data.error === "sign_in_again") return setNote({ kind: "info", text: A.connectFresh, relink: true });
+    setNote({ kind: "error", text: A.failed });
+  }
 
   async function saveName(e: React.FormEvent) {
     e.preventDefault();
@@ -62,7 +90,10 @@ export default function Account() {
     const r = await api(everywhere ? "/api/auth/revoke-sessions" : "/api/auth/sign-out", {});
     // Revoking every session leaves this one's cookie behind; sign-out clears it.
     if (everywhere && r.ok) await api("/api/auth/sign-out", {});
-    if (r.ok) return void location.assign(everywhere ? "/sign-in" : "/");
+    if (r.ok) {
+      if (!everywhere) hintAccount(false); // back to the plain wall (lib/account-hint.ts)
+      return void location.assign(everywhere ? "/sign-in" : "/");
+    }
     setBusy(null);
     setNote({ kind: "error", text: A.failed });
   }
@@ -73,6 +104,7 @@ export default function Account() {
     setBusy(null);
     if (r.ok) {
       setMe(null);
+      hintAccount(false);
       return setNote({ kind: "success", text: A.deleted });
     }
     if (r.data.error === "sign_in_again") return setNote({ kind: "info", text: A.deleteFresh, relink: true });
@@ -157,6 +189,30 @@ export default function Account() {
           </div>
         </CardPanel>
       </Card>
+
+      {methods.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{A.methods}</CardTitle>
+            <CardDescription>{A.methodsHint}</CardDescription>
+          </CardHeader>
+          <CardPanel className="divide-y">
+            <Row label={A.emailLink}>{A.connected}</Row>
+            {methods.map((m) => (
+              <div key={m.provider} className="flex items-center justify-between gap-4 py-2 text-sm">
+                <span className="text-muted-foreground">{A.providers[m.provider]}</span>
+                {m.connected ? (
+                  <span>{A.connected}</span>
+                ) : (
+                  <Button size="sm" variant="outline" loading={busy === m.provider} disabled={!!busy} onClick={() => connect(m.provider)}>
+                    {A.connect}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </CardPanel>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

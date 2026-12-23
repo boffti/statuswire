@@ -42,7 +42,8 @@ function stopper(child: ChildProcess) {
     });
 }
 
-export async function start(runtime: Runtime, name: string, port: number, vars: Record<string, string>): Promise<Server> {
+// opts.migrate false (Worker only): a database with no tables, as a first deploy has before its migrations run.
+export async function start(runtime: Runtime, name: string, port: number, vars: Record<string, string>, opts: { migrate?: boolean } = {}): Promise<Server> {
   const dir = join(scratch, `${runtime}-${name}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -65,7 +66,7 @@ export async function start(runtime: Runtime, name: string, port: number, vars: 
     const wrangler = join(root, "node_modules/.bin/wrangler");
     const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" };
     const config = "test/accounts/wrangler.test.jsonc";
-    const migrate = spawnSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", dir, "-c", config], { cwd: root, env, encoding: "utf8" });
+    const migrate = opts.migrate === false ? { status: 0, stderr: "", stdout: "" } : spawnSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", dir, "-c", config], { cwd: root, env, encoding: "utf8" });
     if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr || migrate.stdout}`);
     const flags = Object.entries(all).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
     child = spawn(

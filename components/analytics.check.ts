@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Analytics } from "./analytics.ts";
+import { Analytics, NOT_COUNTED } from "./analytics.ts";
 
 delete process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN;
 delete process.env.NEXT_PUBLIC_GOATCOUNTER_URL;
@@ -44,7 +44,7 @@ for (const cfToken of ['abc"}', "abc 123", "<x>"]) assert.equal(html({ cfToken }
 
 // With skipPath: one inline script that adds the same tags, unless the page's path matches. Run it against a fake page.
 const skip = (pathname: string, props: { cfToken?: string; goatcounterUrl?: string }) => {
-  const out = html({ ...props, skipPath: "/embed(/|\\.html)?$" });
+  const out = html({ ...props, skipPath: NOT_COUNTED });
   const m = out.match(/^<script>([\s\S]*)<\/script>$/);
   assert.ok(m, out);
   const added: Record<string, string>[] = [];
@@ -52,12 +52,13 @@ const skip = (pathname: string, props: { cfToken?: string; goatcounterUrl?: stri
   new Function("location", "document", m[1])({ pathname }, document);
   return added;
 };
-for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
+for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed", "/sign-in", "/sign-in/link", "/sign-in/link.html", "/welcome", "/account/", "/setup"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
 const onWall = skip("/", { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" });
 assert.deepEqual(onWall[0], { type: "module", src: `https://${CF}`, "data-cf-beacon": '{"token":"abc123"}' });
 assert.equal(onWall[1].src, `https://${GC}`);
 assert.equal(onWall.length, 2);
 assert.deepEqual(skip("/embedded", { cfToken: "abc123" }).length, 1);
+for (const p of ["/catalog", "/walls", "/map", "/activity", "/alerts", "/accounts", "/settings"]) assert.equal(skip(p, { cfToken: "abc123" }).length, 1, p);
 // Nothing in a value can close the script tag.
 assert.ok(!html({ goatcounterUrl: "https://example.goatcounter.com/</script><x>", skipPath: "/embed$" }).slice(8, -9).includes("<"));
 assert.equal(html({ skipPath: "/embed$" }), "");

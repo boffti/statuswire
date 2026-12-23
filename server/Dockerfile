@@ -11,15 +11,18 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 ARG MODE=accounts
+# open or closed. The pages offer visitors "Sign in" only when it is open, so it is set here, at build time.
+ARG SIGNUP=closed
 # Optional, as in the root Dockerfile: inlined into the page at build time.
 ARG NEXT_PUBLIC_FEEDS_URL
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN MODE=$MODE pnpm build:static && CI=1 pnpm prune --prod
+RUN MODE=$MODE SIGNUP=$SIGNUP pnpm build:static && CI=1 pnpm prune --prod
 
 FROM node:24.23.0-alpine3.23
-# The server runs in the mode the pages were built for.
+# The server runs in the mode and sign-up the pages were built for.
 ARG MODE=accounts
-ENV MODE=$MODE NODE_ENV=production PORT=3000 DB_FILE=/data/statuswire.db STATIC_DIR=out
+ARG SIGNUP=closed
+ENV MODE=$MODE SIGNUP=$SIGNUP NODE_ENV=production PORT=3000 DB_FILE=/data/statuswire.db STATIC_DIR=out
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

@@ -9,6 +9,10 @@ import { createElement as h, Fragment } from "react";
 // layout, so with skipPath the scripts are added by a short inline script that checks the path first.
 type Props = { cfToken?: string; goatcounterUrl?: string; skipPath?: string };
 
+// The pages the layout counts nothing on: the embed (someone else's site and visitors), and the sign-in, welcome,
+// account and setup pages (about one person; the sign-in link page holds the link's token in its address).
+export const NOT_COUNTED = "/(embed|sign-in|sign-in/link|welcome|account|setup)(/|\\.html)?$";
+
 // Cloudflare's site token. Anything other than letters, digits, - and _ is a typo, and renders nothing.
 const cfOk = (token?: string): token is string => !!token && /^[\w-]+$/.test(token);
 

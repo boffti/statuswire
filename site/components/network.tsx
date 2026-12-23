@@ -54,6 +54,7 @@ const WHERE: Record<keyof typeof outbound, Where> = {
   "github.com": "github",
   "api.github.com": "github",
   "email.us-east-1.amazonaws.com": "mail",
+  "email.us-east-2.amazonaws.com": "mail",
   "challenges.cloudflare.com": "turnstile",
   "static.cloudflareinsights.com": "views",
   "gc.zgo.at": "views",

@@ -11,6 +11,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/c
 import { Named } from "@/components/app-shell";
 import { BrandMark } from "@/components/brand-mark";
 import { api, type Answer, type Me } from "@/lib/accounts-api";
+import { hintAccount, signUpOpen } from "@/lib/account-hint";
 import { T } from "@/lib/accounts-text";
 
 // One /api/me request for both parts, kept only if it got an answer. null: signed out (401). undefined: not known yet,
@@ -22,6 +23,8 @@ function useMe() {
     const ask = (asked ??= api<Me>("/api/me"));
     void ask.then((r) => {
       if (!r.ok && r.status !== 401 && asked === ask) asked = null;
+      // Signed in: keep showing the account parts in this browser. Signed out: back to the plain wall (lib/account-hint.ts).
+      if (r.ok || r.status === 401) hintAccount(r.ok);
       setMe(r.ok ? r.data : r.status === 401 ? null : undefined);
     });
   }, []);
@@ -65,6 +68,8 @@ export function ShellOrg() {
 export function ShellPerson() {
   const me = useMe();
   if (me === undefined) return null;
+  // With sign-up closed, a signed-out visitor is not offered a sign-in they could not use: the owner opens /sign-in.
+  if (me === null && !signUpOpen) return null;
   if (me === null) {
     // Back to this page after signing in, unless it is the wall itself (where a sign-in lands anyway). Not the part
     // after #: a view link's code stays in the browser (TRUST.md).
@@ -100,7 +105,7 @@ export function ShellPerson() {
           </MenuTrigger>
           <MenuPopup side="top" align="start" className="min-w-56">
             <MenuLinkItem href="/account">{T.chip.account}</MenuLinkItem>
-            <MenuItem onClick={() => api("/api/auth/sign-out", {}).then(() => location.reload())}>{T.chip.signOut}</MenuItem>
+            <MenuItem onClick={() => api("/api/auth/sign-out", {}).then(() => (hintAccount(false), location.reload()))}>{T.chip.signOut}</MenuItem>
           </MenuPopup>
         </Menu>
       </SidebarMenuItem>
