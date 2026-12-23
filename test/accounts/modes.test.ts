@@ -207,6 +207,12 @@ describe(`start-up on ${runtime}`, () => {
       const page = await fetch(`${s.base}/`);
       assert.equal(page.headers.get("strict-transport-security"), "max-age=31536000");
       assert.equal((await fetch(`${s.base}/api/health`)).headers.get("strict-transport-security"), "max-age=31536000");
+      // Built files have a hash in their name and are kept for a year; a missing one is not.
+      const file = /\/_next\/static\/[^"\\ ]+\.css/.exec(await page.text())?.[0];
+      assert.match((await fetch(`${s.base}${file}`)).headers.get("cache-control") ?? "", /immutable/);
+      const missing = await fetch(`${s.base}/_next/static/missing.css`);
+      assert.equal(missing.status, 404);
+      assert.doesNotMatch(missing.headers.get("cache-control") ?? "", /immutable/);
     });
 
   test("Turnstile: a failing answer from Cloudflare is a no", { skip: runtime !== "node" && "same code as on Node" }, async () => {

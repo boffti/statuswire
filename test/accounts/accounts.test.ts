@@ -202,6 +202,7 @@ describe(`accounts on ${runtime}`, () => {
       const ctx = await newContext(open);
       const page = await ctx.newPage();
       assert.equal((await codeSignIn(open, page, email)).pathname, "/welcome");
+      await page.getByLabel("Organization name").waitFor(); // its own /api/me has been answered
       // Refused for too many requests, the page says so and stays, with where they were going still in its address.
       await page.route("**/api/me", (r) => r.fulfill({ status: 429, json: { error: "too_many_requests", retryAfter: 60 } }), { times: 1 });
       await page.goto(`${open.base}/welcome?next=%2F`);

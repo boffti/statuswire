@@ -85,7 +85,8 @@ async function main() {
     c.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
     if (/^\/embed(\/|\.html)?$/.test(c.req.path)) c.header("content-security-policy", "frame-ancestors *");
     else c.header("x-frame-options", "DENY");
-    if (c.req.path.startsWith("/_next/static/")) c.header("cache-control", "public, max-age=31536000, immutable");
+    // Only a file that is there: a browser would keep a 404 for the year too.
+    if (c.res.ok && c.req.path.startsWith("/_next/static/")) c.header("cache-control", "public, max-age=31536000, immutable");
   });
   server.get("*", serveStatic({ root }));
   server.get("*", serveStatic({ root, rewriteRequestPath: (p) => `${p.replace(/\/$/, "") || "/index"}.html` }));

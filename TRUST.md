@@ -114,7 +114,7 @@ An install can turn on sign-in by setting `MODE=owner` or `MODE=accounts` ([how]
 | `invitation` | Accounts mode only. The email address someone invited, which may be the address of a person with no account here; the role, who invited them, when, and a hash of the secret in the emailed link. It works for 7 days, or 7 more each time it is sent again. It is deleted when it is accepted, declined or cancelled, when its sender may no longer send it, is banned or deletes their account, and when its organization is deleted. One that runs out goes with the other rows that have run out (below). |
 | `limit_counter` | Counts for the sign-in and invitation limits, keyed by an HMAC of an email address, an IP address, an organization's id, or the ticket a sign-in code goes with (tries at that code), made with the install's secret, never the address itself. |
 
-On Cloudflare, each `/api` request is also counted by IP address (IPv6 by /64) for a minute, to refuse floods. Cloudflare holds that count; the code does not store or log the address.
+On Cloudflare, each `/api` request is also counted per minute by IP address (IPv6 by /64), to refuse floods. Cloudflare holds that count; the code does not store or log the address.
 
 Rows that have run out (sign-in codes, setup codes, sign-in states, sessions, invitations) and counts older than two days are deleted at most every 10 minutes, by the first request after that which counts toward a limit.
 
