@@ -27,7 +27,7 @@ export const T = {
       expired_token: "That link has expired. Ask for a new one.",
       sign_up_closed: "This install does not take new accounts.",
       email_not_verified: "That account did not come with a verified email address.",
-      account_not_linked: "That email already has an account here. Sign in with an email link instead.",
+      account_not_linked: "That email already has an account here. Sign in with an email link this once. Your account page opens next, where you can connect Google or GitHub.",
     } as Record<string, string>,
     errorFallback: "Sign-in did not work. Try again.",
   },

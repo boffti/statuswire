@@ -8,7 +8,7 @@
 // never grants anything.
 import { useEffect, useSyncExternalStore } from "react";
 
-const KEY = "statuswire:account";
+const KEY = "statuswire:used-sign-in";
 const signUpOpen = process.env.NEXT_PUBLIC_SIGNUP === "open";
 
 export const readHint = () => {
@@ -28,6 +28,15 @@ export function hintAccount(on: boolean) {
   } catch {}
 }
 
+// The server said this page is signed out: hide the account parts here. Not written to storage, where every tab reads it:
+// a wall left open in another tab would undo the hint while someone signs in, and they would land on a wall that says
+// "Sign in" and never asks.
+let signedOut = false;
+export function saidSignedOut() {
+  signedOut = true;
+  dispatchEvent(new Event(KEY));
+}
+
 export const subscribeHint = (f: () => void) => {
   addEventListener("storage", f);
   addEventListener(KEY, f);
@@ -38,10 +47,10 @@ export const subscribeHint = (f: () => void) => {
 };
 
 // The page's first HTML is the same for everyone, so it starts without the account parts unless sign-up is open.
-export const useAccountHint = () => useSyncExternalStore(subscribeHint, readHint, () => signUpOpen);
+export const useAccountHint = () => useSyncExternalStore(subscribeHint, () => signUpOpen || (readHint() && !signedOut), () => signUpOpen);
 
 // On the sign-in, welcome, account and setup pages (app/(accounts)/layout.accounts.tsx): whoever opens one is signing in
-// here, so the wall asks /api/me from then on. A 401 from it, or signing out, turns this off again.
+// here, so the wall asks /api/me from then on, until they sign out or delete their data.
 export function KeepAccountHint() {
   useEffect(() => hintAccount(true), []);
   return null;
