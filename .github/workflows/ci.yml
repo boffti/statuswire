@@ -1,8 +1,9 @@
 # CI and deploy: checks every pull request and every push to main. After the checks pass on a push to main, it deploys
-# the hosted wall exactly as `pnpm deploy:wall` does (build with accounts on and sign-up closed, apply the database
-# migrations, deploy the Worker; a failed migration stops it before the deploy), then smoke-checks app.statuswire.foo. A second job deploys the
-# landing page (site/) the same way with `pnpm deploy:site`, then smoke-checks statuswire.foo. The checks job builds the
-# landing page too, so a broken one fails CI before it deploys.
+# the hosted wall as `pnpm deploy:wall` does (build with accounts on and sign-up closed, apply the database migrations,
+# deploy the Worker; a failed migration stops it before the deploy), then smoke-checks app.statuswire.foo. A second job
+# deploys the landing page (site/) as `pnpm deploy:site` does, then smoke-checks statuswire.foo. Each part is its own step
+# here, so the build runs without the Cloudflare token. The checks job builds the landing page too, so a broken one fails
+# CI before it deploys. docs/deploy.md says what to do when a deploy goes wrong.
 #
 # Each deploy job does nothing unless the `production` environment holds CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 # A fork or a self-hosted copy without them gets a green run with a one-line "skipped" summary. Self-hosters keep
@@ -148,7 +149,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-    # The token is given only to the steps that run Wrangler, never to the install.
+    # The token is given only to the steps that run Wrangler, never to the install or the build.
     steps:
       - name: Decide whether to deploy
         id: gate
@@ -191,17 +192,31 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         run: pnpm install --frozen-lockfile
 
-      # Builds, applies the database migrations, then deploys. Any step failing stops the rest: a migration that fails
-      # leaves the live version as it was.
-      - name: Deploy (pnpm deploy:wall)
+      # Stops before the build if wrangler.jsonc still has the placeholder database id.
+      - name: Build the wall
         if: steps.gate.outputs.go == 'true'
-        run: pnpm deploy:wall
+        run: pnpm build:wall
+        env:
+          # GoatCounter count address for app.statuswire.foo, from the production environment's variables.
+          NEXT_PUBLIC_GOATCOUNTER_URL: ${{ vars.APP_GOATCOUNTER_URL }}
+
+      # Before the deploy: a migration that fails stops the job here and leaves the live version as it was.
+      - name: Apply the database migrations
+        if: steps.gate.outputs.go == 'true'
+        run: pnpm exec wrangler d1 migrations apply DB --remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+
+      - name: Deploy
+        if: steps.gate.outputs.go == 'true'
+        run: pnpm exec wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
-          # GoatCounter count address for app.statuswire.foo, from the production environment's variables.
-          NEXT_PUBLIC_GOATCOUNTER_URL: ${{ vars.APP_GOATCOUNTER_URL }}
+          WRANGLER_SEND_METRICS: "false"
 
       - name: Record the version and the rollback command
         if: steps.gate.outputs.go == 'true'
@@ -211,9 +226,9 @@ jobs:
             echo "### Deployed statuswire-wall"
             echo "Version ID: \`${version:-not found in the Wrangler output}\`"
             echo ""
-            echo "To go back to the version before this one, from a checkout of this repo:"
+            echo "To go back to the version before this one, from a checkout of this repo, after \`pnpm install\`:"
             echo '```'
-            echo 'pnpm dlx wrangler@4.173.1 rollback --message "Roll back a bad deploy"'
+            echo 'pnpm exec wrangler rollback --message "Roll back a bad deploy"'
             echo '```'
             echo "A rollback leaves the database as it is."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -261,7 +276,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-    # The token is given only to the steps that run Wrangler, never to the install.
+    # The token is given only to the steps that run Wrangler, never to the install or the build.
     steps:
       - name: Decide whether to deploy
         id: gate
@@ -302,15 +317,22 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Deploy (pnpm deploy:site)
+      - name: Build the landing page
         if: steps.gate.outputs.go == 'true'
-        run: pnpm deploy:site
+        run: pnpm site:build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          # GoatCounter count address for statuswire.foo, from the production environment's variables.
+          NEXT_PUBLIC_GOATCOUNTER_URL: ${{ vars.SITE_GOATCOUNTER_URL }}
+
+      - name: Deploy
+        if: steps.gate.outputs.go == 'true'
+        run: pnpm exec wrangler deploy --config site/wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
-          # GoatCounter count address for statuswire.foo, from the production environment's variables.
-          NEXT_PUBLIC_GOATCOUNTER_URL: ${{ vars.SITE_GOATCOUNTER_URL }}
+          WRANGLER_SEND_METRICS: "false"
 
       - name: Record the version and the rollback command
         if: steps.gate.outputs.go == 'true'
@@ -320,9 +342,9 @@ jobs:
             echo "### Deployed statuswire-site"
             echo "Version ID: \`${version:-not found in the Wrangler output}\`"
             echo ""
-            echo "To go back to the version before this one, from a checkout of this repo:"
+            echo "To go back to the version before this one, from a checkout of this repo, after \`pnpm install\`:"
             echo '```'
-            echo 'pnpm dlx wrangler@4.173.1 rollback --config site/wrangler.jsonc --message "Roll back a bad deploy"'
+            echo 'pnpm exec wrangler rollback --config site/wrangler.jsonc --message "Roll back a bad deploy"'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
