@@ -111,13 +111,15 @@ describe(`accounts on ${runtime}`, () => {
       assert.equal(new URL(page.url()).hash, "");
       await page.goto(`${open.base}/`);
       // The signed-in person sits at the foot of the sidebar (components/shell-account.tsx), named by their email.
+      await page.getByRole("button", { name: /browser@example\.com/ }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0, "signed in, nothing offers Sign in");
       await page.getByRole("button", { name: /browser@example\.com/ }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
-      // The build has sign-up closed (pnpm test:accounts), as the hosted wall does: signed out, the sidebar goes back to
-      // the plain wall, with no "Sign in" a visitor could not use (lib/account-hint.ts).
-      // The sidebar footer holds it, hidden while the sidebar is collapsed, so wait for it in the page, not on screen.
-      await page.getByText("Anyone who can open this address sees this wall.").waitFor({ state: "attached" });
-      assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0);
+      // The build has sign-up closed (pnpm test:accounts), as the hosted wall does. Signed out, "Sign in" is back in the
+      // wall's header and at the foot of the sidebar, and the person is gone from both.
+      await page.locator("header").getByRole("link", { name: "Sign in" }).waitFor();
+      await page.locator("[data-slot=sidebar-footer]").getByRole("link", { name: "Sign in" }).waitFor();
+      assert.equal(await page.getByRole("button", { name: /browser@example\.com/ }).count(), 0);
       assert.equal((await call(open, "/api/me", { cookie: (await ctx.cookies()).map((c) => `${c.name}=${c.value}`).join("; ") })).status, 401);
       await ctx.close();
     });
@@ -337,7 +339,7 @@ describe(`accounts on ${runtime}`, () => {
       await ctx.close();
     });
 
-    test("with sign-up closed, a visitor gets the plain wall: no sign-in link, no account parts, no request to the server", async () => {
+    test("with sign-up closed, a visitor gets the plain wall and a Sign in link: no account parts, no request to the server, no cookie", async () => {
       const ctx = await newContext(closed);
       const page = await ctx.newPage();
       const asked: string[] = [];
@@ -347,16 +349,32 @@ describe(`accounts on ${runtime}`, () => {
       });
       for (const path of ["/", "/walls", "/catalog", "/activity", "/alerts", "/map", "/settings"]) {
         await page.goto(`${closed.base}${path}`);
-        await page.getByText("Anyone who can open this address sees this wall.").first().waitFor({ state: "attached" });
-        assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0, path);
+        const next = path === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(path)}`;
+        const foot = page.locator("[data-slot=sidebar-footer]").getByRole("link", { name: "Sign in" });
+        await foot.waitFor();
+        assert.equal(await foot.getAttribute("href"), next, path);
+        // The wall has it in its header too.
+        if (path === "/") await page.locator("header").getByRole("link", { name: "Sign in" }).waitFor();
         assert.equal(await page.getByRole("link", { name: "Members" }).count(), 0, path);
         assert.equal(await page.getByText("Sign-in is off").count(), 0, path);
       }
       await page.waitForLoadState("networkidle");
       assert.deepEqual(asked, []);
-      // The owner opens /sign-in by hand. From then on this browser asks who is signed in; a 401 turns that off again.
-      await page.goto(`${closed.base}/sign-in`);
+      assert.deepEqual(await ctx.cookies(), []);
+      // Not in wall mode or an embed.
+      for (const path of ["/?wall=1", "/embed"]) {
+        await page.goto(`${closed.base}${path}`);
+        await page.waitForLoadState("networkidle");
+        assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0, path);
+      }
+      assert.deepEqual(asked, []);
+      // Pressed, it opens the sign-in page, which says new accounts are not open. From then on this browser asks who is
+      // signed in; a 401 turns that off again.
+      await page.goto(`${closed.base}/`);
+      await page.locator("header").getByRole("link", { name: "Sign in" }).click();
+      await page.waitForURL(`${closed.base}/sign-in`);
       await page.getByLabel("Email address").waitFor();
+      await page.getByText("New accounts are not open. The wall works without one.").waitFor();
       // The sign-in page asks which ways to sign in exist; from here on only the wall's pages are counted.
       assert.deepEqual(asked, ["/api/sign-in/options"]);
       asked.length = 0;
@@ -366,6 +384,35 @@ describe(`accounts on ${runtime}`, () => {
       await page.waitForLoadState("networkidle");
       assert.deepEqual(asked, ["/api/me"]);
       await ctx.close();
+    });
+
+    test("signing in while another tab has the wall open: the wall then shows the person, not Sign in", async () => {
+      const email = "two-tabs@example.com";
+      const google = async (page: Page, lands: string) => {
+        await nextPerson({ id: "g-tabs", email, verified: true, name: "" });
+        await page.getByRole("button", { name: "Continue with Google" }).click();
+        await page.waitForURL(`${open.base}${lands}`);
+      };
+      // The first time ends on the welcome page; every later sign-in goes straight to the wall, as below.
+      const first = await newContext(open);
+      const p1 = await first.newPage();
+      await p1.goto(`${open.base}/sign-in`);
+      await google(p1, "/welcome");
+      await p1.getByRole("button", { name: "Skip for now" }).click();
+      await p1.waitForURL(`${open.base}/`);
+      const ctx = await newContext(open);
+      const wall = await ctx.newPage();
+      await wall.goto(`${open.base}/`);
+      await wall.locator("header").getByRole("link", { name: "Sign in" }).waitFor();
+      // Opening the sign-in page makes the wall's tab ask who is signed in, and hear nobody.
+      const heard = wall.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
+      const page = await ctx.newPage();
+      await page.goto(`${open.base}/sign-in`);
+      assert.equal((await heard).status(), 401);
+      await google(page, "/");
+      await page.getByRole("button", { name: /two-tabs@example\.com/ }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0);
+      await Promise.all([first.close(), ctx.close()]);
     });
 
     test("someone who signed up by email link connects Google on the account page, then signs in with it", async () => {
@@ -803,10 +850,20 @@ describe(`accounts on ${runtime}`, () => {
           for (let i = 0; i < big.length; i += 16 * 1024) req.write(big.slice(i, i + 16 * 1024));
           req.end();
         });
+      // The same reset can reach the client first on the Worker too (`wrangler dev` sits in between), so a dropped
+      // connection is tried again. A 413 must still arrive: any other answer, or five drops in a row, fails.
+      const refused = async (path: string, chunked: boolean) => {
+        for (let tries = 1; ; tries++)
+          try {
+            return await send(path, chunked);
+          } catch (e) {
+            if (tries === 5 || !["ECONNRESET", "EPIPE"].includes((e as { code?: string }).code ?? "")) throw e;
+          }
+      };
       // With a Content-Length, and sent in chunks without one (read only up to the limit).
-      for (const chunked of [false, true]) assert.deepEqual(await send(MAGIC, chunked), { status: 413, body: JSON.stringify({ error: "too_large" }) }, `chunked: ${chunked}`);
+      for (const chunked of [false, true]) assert.deepEqual(await refused(MAGIC, chunked), { status: 413, body: JSON.stringify({ error: "too_large" }) }, `chunked: ${chunked}`);
       // Better Auth's own routes sit behind the same limit.
-      assert.equal((await send("/api/auth/sign-out", false)).status, 413);
+      assert.equal((await refused("/api/auth/sign-out", false)).status, 413);
       // Under the limit is read as before.
       assert.equal((await call(open, MAGIC, { body: { email: "small-body@example.com", pad: "x".repeat(60 * 1024) }, ip: freshIp() })).status, 200);
       await mailFor(open, "small-body@example.com");
@@ -962,7 +1019,9 @@ describe(`accounts on ${runtime}`, () => {
       // A Worker has no start step: it sets up on its first request, and prints the code then.
       await call(closed, "/api/sign-in/options");
       await new Promise((r) => setTimeout(r, 300));
-      const code = String(events(closed).find((e) => e.event === "setup_code")?.code);
+      const line = events(closed).find((e) => e.event === "setup_code");
+      assert.equal(line?.message, "setup_code", "the row in a log list says what it is, without the code");
+      const code = String(line?.code);
       assert.match(code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
       assert.equal((await call(closed, "/api/setup", { body: { code: "AAAA-BBBB-CCCC", email: "admin@example.com" }, ip: freshIp() })).status, 403);
       // An address that already has an account would get a link and no admin role: refused, and nothing is sent.

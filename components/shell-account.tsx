@@ -4,32 +4,15 @@
 // (Owner and Accounts modes). Loaded only when MODE is not open (components/app-shell.tsx), so an Open build leaves them out.
 import { ChevronsUpDownIcon, LogInIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Named } from "@/components/app-shell";
 import { BrandMark } from "@/components/brand-mark";
-import { api, type Answer, type Me } from "@/lib/accounts-api";
-import { hintAccount, signUpOpen } from "@/lib/account-hint";
+import { api } from "@/lib/accounts-api";
+import { hintAccount } from "@/lib/account-hint";
 import { T } from "@/lib/accounts-text";
-
-// One /api/me request for both parts, kept only if it got an answer. null: signed out (401). undefined: not known yet,
-// or the server could not be reached, which shows nothing rather than a wrong "Sign in".
-let asked: Promise<Answer<Me>> | null = null;
-function useMe() {
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
-  useEffect(() => {
-    const ask = (asked ??= api<Me>("/api/me"));
-    void ask.then((r) => {
-      if (!r.ok && r.status !== 401 && asked === ask) asked = null;
-      // Signed in: keep showing the account parts in this browser. Signed out: back to the plain wall (lib/account-hint.ts).
-      if (r.ok || r.status === 401) hintAccount(r.ok);
-      setMe(r.ok ? r.data : r.status === 401 ? null : undefined);
-    });
-  }, []);
-  return me;
-}
+import { signInHref, useMe } from "@/lib/use-me";
 
 const initials = (s: string) => s.trim().slice(0, 2).toUpperCase();
 
@@ -67,18 +50,14 @@ export function ShellOrg() {
 
 export function ShellPerson() {
   const me = useMe();
-  if (me === undefined) return null;
-  // With sign-up closed, a signed-out visitor is not offered a sign-in they could not use: the owner opens /sign-in.
-  if (me === null && !signUpOpen) return null;
-  if (me === null) {
-    // Back to this page after signing in, unless it is the wall itself (where a sign-in lands anyway). Not the part
-    // after #: a view link's code stays in the browser (TRUST.md).
-    const here = location.pathname + location.search;
+  // Not known yet: the height of the "Sign in" row, so Settings above it does not move when that shows.
+  if (me === undefined) return <div aria-hidden className="h-10.25" />;
+  if (me === null)
     return (
       <SidebarMenu className="border-t pt-2">
         <SidebarMenuItem>
           <Named label={T.chip.signIn}>
-            <SidebarMenuButton render={<a href={here === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(here)}`} />}>
+            <SidebarMenuButton render={<a href={signInHref()} />}>
               <LogInIcon strokeWidth={1.5} />
               <span>{T.chip.signIn}</span>
             </SidebarMenuButton>
@@ -86,7 +65,6 @@ export function ShellPerson() {
         </SidebarMenuItem>
       </SidebarMenu>
     );
-  }
   return (
     <SidebarMenu className="border-t pt-2">
       <SidebarMenuItem>

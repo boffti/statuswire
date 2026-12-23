@@ -10,8 +10,8 @@ const mode = process.env.MODE || "open";
 if (!["open", "owner", "accounts"].includes(mode)) throw new Error(`MODE must be open, owner or accounts, not "${mode}"`);
 if (mode !== "open" && !plain) throw new Error("MODE owner and accounts build with `pnpm build:static` (STATICWALL=1); see docs/self-host-accounts.md");
 const accountPages = mode === "open" ? [] : ["accounts.tsx"];
-// SIGNUP: closed (the default) or open, the same value the accounts server reads. With it closed, the wall shows no
-// "Sign in" to visitors and asks the server nothing until this browser has used a sign-in page (lib/account-hint.ts).
+// SIGNUP: closed (the default) or open, the same value the accounts server reads. The wall offers "Sign in"
+// either way; with it closed, it asks the server nothing until this browser has used a sign-in page (lib/account-hint.ts).
 const signUp = process.env.SIGNUP || "closed";
 if (!["open", "closed"].includes(signUp)) throw new Error(`SIGNUP must be open or closed, not "${signUp}"`);
 
