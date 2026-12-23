@@ -1,8 +1,8 @@
 import { cn } from "@/lib/utils";
 
 // The statuswire symbol, small cut (the logo kit's statuswire-symbol-small): for 16 to 24 px only. The wire is
-// #171717 on light and #ededed on dark; the dot is always #34c77b and never shows a live status. Decorative: the
-// name beside it, or the control's own label, carries the meaning.
+// #171717 on light and #ededed on dark; the dot is always #34c77b and never shows a live status. Never put it right beside
+// the name: it is an S, so that reads as "S statuswire". Above the name and centred, or on its own (a chat avatar).
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 256 256" aria-hidden className={cn("size-6 shrink-0 text-[#171717] dark:text-[#ededed]", className)}>
