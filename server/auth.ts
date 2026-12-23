@@ -14,10 +14,8 @@ import { like, sql } from "drizzle-orm";
 import type { AuthContext } from "better-auth";
 import type { Config } from "./config.ts";
 import type { Counters } from "./counters.ts";
-import { signInLink } from "./email-templates.ts";
 import { LIMITS } from "./limits.ts";
-import { errorFields, log } from "./log.ts";
-import type { Send } from "./mail.ts";
+import { log } from "./log.ts";
 import { dropInvitationsFrom, firstOrganization, hasInvitation, hasInvitationSql, makePersonalOrganization } from "./organizations.ts";
 import * as schema from "./schema.ts";
 import type { DB, Store } from "./store.ts";
@@ -57,7 +55,7 @@ const OFF_PATHS = [
   "/list-sessions",
   "/revoke-session",
   "/update-session",
-  // Refuses to disconnect the only provider, though the email link always works. /api/account/providers does it.
+  // Refuses to disconnect the only provider, though a code by email always works. /api/account/providers does it.
   "/unlink-account",
   // Every organization route. statuswire's own (organization-routes.ts) do this work, behind one gate; the personal
   // organization is made by the server.
@@ -107,14 +105,15 @@ export function cleanPersonName(raw: unknown): string {
 // Deletes a person and everything stored about them, in one transaction, or nothing at all while they own an
 // organization that has other members (false). The condition is in every statement, so someone who joins at the same
 // moment is either there before, and stops it, or finds the invitation gone. What goes: organizations only they are
-// in, invitations to their address, sign-in links waiting for it, a Connect they started, the setup marker, their
-// address's sign-in limit counter (the count of invitations they sent stays until it runs out, so that deleting the
+// in, invitations to their address, sign-in codes waiting for it, a Connect they started, the setup marker, their
+// address's sign-in limit counters (the count of invitations they sent stays until it runs out, so that deleting the
 // account does not give the day's allowance back), and
 // the user row, with which their sessions, sign-in methods, memberships and the invitations they sent go (foreign keys
 // with ON DELETE CASCADE). Addresses are compared in lower case. Used by "delete my data" and when the instance admin
 // removes someone.
-export async function forgetPerson(store: Store, userId: string, email: string, emailKey: string): Promise<boolean> {
+export async function forgetPerson(store: Store, userId: string, email: string, counters: Counters): Promise<boolean> {
   const e = email.toLowerCase();
+  const [quarterHour, day] = await Promise.all([counters.key("email", e), counters.key("email-day", e)]);
   const allowed = sql`NOT EXISTS (SELECT 1 FROM member mine JOIN member other ON other.organization_id = mine.organization_id AND other.user_id <> mine.user_id
     WHERE mine.user_id = ${userId} AND mine.role = 'owner')`;
   const done = await store.atomic([
@@ -126,7 +125,7 @@ export async function forgetPerson(store: Store, userId: string, email: string, 
     sql`DELETE FROM verification WHERE ${allowed}
       AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.link.userId') END = ${userId} OR lower(CASE WHEN json_valid(value) THEN json_extract(value, '$.link.email') END) = ${e})`,
     sql`DELETE FROM verification WHERE lower(identifier) = ${pendingAdmin(e)} AND ${allowed}`,
-    sql`DELETE FROM limit_counter WHERE key = ${emailKey} AND ${allowed}`,
+    sql`DELETE FROM limit_counter WHERE key IN (${quarterHour}, ${day}) AND ${allowed}`,
     sql`DELETE FROM user WHERE id = ${userId} AND ${allowed}`,
   ]);
   return done[done.length - 1] > 0;
@@ -144,7 +143,7 @@ type Late = { $context: Promise<AuthContext> };
 // Such an address is dropped before that, and a sign-in with no address is refused.
 const asciiEmail = ({ email }: { email?: string | null }) => (email && /[^\x00-\x7F]/.test(email) ? { email: undefined } : {});
 
-export function createAuth({ store, cfg, send, bg, counters }: { store: Store; cfg: Config; send: Send; bg: (p: Promise<unknown>) => void; counters: Counters }) {
+export function createAuth({ store, cfg, bg, counters }: { store: Store; cfg: Config; bg: (p: Promise<unknown>) => void; counters: Counters }) {
   const { db } = store;
   const late = {} as { auth: Late };
   const auth = betterAuth({
@@ -175,9 +174,6 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
       enabled: true,
       window: LIMITS.authRequestsPerIp.window,
       max: LIMITS.authRequestsPerIp.max,
-      // Sign-in emails have their own limits (per IP, per address, per day) in accounts.ts, counted before this runs.
-      // The plugin's built-in 5-a-minute rule is switched off so limits.ts stays the one place they are set.
-      customRules: { "/sign-in/magic-link": false },
       customStorage: {
         consume: async (key, rule) => {
           const h = await counters.hit(await counters.key("auth", key), rule);
@@ -187,8 +183,10 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
     },
     disabledPaths: [
       ...OFF_PATHS,
-      // The link in the email opens a page, and only a button press there signs in (POST /api/sign-in/link). A mail
-      // scanner that follows the link cannot use it up.
+      // Asking for a sign-in email and using it, by link. statuswire emails a code instead (POST /api/sign-in/code and
+      // /api/sign-in/code/check, accounts.ts). This switches off the public routes only: accounts.ts still calls the
+      // second one on the server, through auth.api.
+      "/sign-in/magic-link",
       "/magic-link/verify",
     ],
     // An unexpected error in a Better Auth route goes up to app.ts, which logs its name, code and request id only.
@@ -216,13 +214,13 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
       user: {
         create: {
           before: async (user) => {
-            // No account from an address nobody has proven. Email links prove it; a provider must say it checked.
+            // No account from an address nobody has proven. A code from the email proves it; a provider must say it checked.
             if (!user.emailVerified) throw refuse("EMAIL_NOT_VERIFIED", "This sign-in did not come with a verified email address");
             const ctx = await late.auth.$context;
             const setup = await ctx.internalAdapter.findVerificationValue(pendingAdmin(user.email));
             const isFirstAdmin = !!setup && setup.expiresAt > new Date();
             // While sign-up is closed, an invitation that still works lets its own address in, and only that one. This
-            // is checked again here, when the account is made, for the email link, Google and GitHub alike.
+            // is checked again here, when the account is made, for a code by email, Google and GitHub alike.
             const invited = cfg.mode === "accounts" && cfg.signUp === "closed" && (await hasInvitation(db, user.email));
             if (!isFirstAdmin && !invited && cfg.signUp === "closed") throw refuse("SIGN_UP_CLOSED", "This install does not take new accounts");
             if (isFirstAdmin) await ctx.internalAdapter.deleteVerificationByIdentifier(pendingAdmin(user.email));
@@ -246,7 +244,7 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
         update: {
           before: async (user) => {
             // An account's address never changes: a new address is a new account. (Changing it would let whoever
-            // changed it sign in as the person with a link sent to the new address.)
+            // changed it sign in as the person with a code sent to the new address.)
             // Better Auth can pass a field it is not changing as undefined, so "given" means not undefined.
             if (user.email !== undefined) throw refuse("EMAIL_FIXED", "An account's email address cannot be changed");
             // No picture address either: the pages show initials, and a URL here would be loaded by others.
@@ -262,7 +260,7 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
         // gone when the library goes on to delete the row itself, which then finds nothing.
         delete: {
           before: async (user) => {
-            if (!(await forgetPerson(store, user.id, user.email, await counters.key("email", user.email.toLowerCase()))))
+            if (!(await forgetPerson(store, user.id, user.email, counters)))
               throw new APIError("CONFLICT", { code: "OWNER_OF_SHARED_ORGANIZATION", message: "This person owns an organization that has other members" });
           },
         },
@@ -283,15 +281,12 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
       },
     },
     plugins: [
+      // Only its second half is used: accounts.ts writes the row a sign-in link would have, for a code tied to the
+      // browser that asked, and this uses it up, once, and makes the account and the session. It never sends anything.
       magicLink({
-        expiresIn: LIMITS.signInLinkSeconds,
         storeToken: "hashed",
-        sendMagicLink: async ({ email, token }) => {
-          // The token rides after #, which browsers never send to a server, to a page that asks for a click.
-          const url = `${cfg.baseURL}/sign-in/link#token=${encodeURIComponent(token)}`;
-          const message = signInLink({ url, minutes: LIMITS.signInLinkSeconds / 60 });
-          // Sent after the answer, so the answer takes the same time whether or not an email goes out.
-          bg(send(email, message).then(() => log("info", "mail_sent", { template: message.template }), (e) => log("error", "mail_failed", { template: message.template, ...errorFields(e) })));
+        sendMagicLink: () => {
+          throw new Error("statuswire emails codes, not links");
         },
       }),
       organization({

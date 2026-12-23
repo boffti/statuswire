@@ -13,7 +13,7 @@ import { invitation as invitationEmail } from "../../server/email-templates.ts";
 import { LIMITS } from "../../server/limits.ts";
 import { makeOrganizations } from "../../server/organizations.ts";
 import * as schema from "../../server/schema.ts";
-import { askEnds, call as rawCall, events, freshIp, mailCount, mailFor, portOffset, type Reply, type Runtime, SECRET, type Server, signIn as rawSignIn, start, until } from "./harness.ts";
+import { ASK, type Asked, askEnds, askFor, call as rawCall, CHECK, enter, events, freshIp, mailCount, mailFor, portOffset, type Reply, type Runtime, SECRET, type Server, signIn as rawSignIn, start, until } from "./harness.ts";
 import { type Person, startStub } from "./stub-oauth.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
@@ -21,7 +21,6 @@ const portBase = (runtime === "node" ? 3700 : 3710) + portOffset;
 const STUB = (runtime === "node" ? 3720 : 3721) + portOffset;
 const stubUrl = `http://localhost:${STUB}`;
 const DAY = 24 * 60 * 60 * 1000;
-const MAGIC = "/api/auth/sign-in/magic-link";
 
 let stub: HttpServer;
 let open: Server; // sign-up open
@@ -180,20 +179,20 @@ const TABLE: Record<string, Row> = {
   "get /api/account/sessions": { get: signedIn(200) },
   "post /api/account/sessions/{id}/sign-out": { path: (f) => `/api/account/sessions/${f.strangerSession}/sign-out`, get: signedIn(404) },
   "post /api/account/providers/{provider}/disconnect": { path: () => "/api/account/providers/google/disconnect", get: signedIn(404) },
-  "post /api/account/fresh-link": { get: signedIn(200) },
+  "post /api/account/fresh-code": { get: signedIn(200) },
   // The Owner has other people in the organization, so must hand it over first.
   "post /api/account/delete": { get: [409, 200, 200, 200, 200, 401] },
   "get /api/sign-in/options": { get: all(200) },
   "get /api/sign-in/next": { get: all(302) },
-  "post /api/sign-in/link": { body: () => ({ token: "nonsense" }), get: all(400) },
-  "post /api/sign-in/link/address": { body: () => ({ token: "nonsense" }), get: all(400) },
+  "post /api/sign-in/code": { body: () => ({ email: address("t-code") }), get: all(200) },
+  "post /api/sign-in/code/check": { body: () => ({ code: "000000" }), get: all(400) },
   "post /api/setup": { body: () => ({ code: "WRONG-CODE", email: "nobody@example.com" }), get: all(403) },
 };
 // Better Auth's own routes that are switched on. Anything it adds, or that is switched back on, must be put here.
 const LIBRARY = [
   "account-info", "admin/ban-user", "admin/has-permission", "admin/list-users", "admin/remove-user", "admin/revoke-user-session", "admin/revoke-user-sessions", "admin/unban-user",
   "callback/{id}", "change-email", "change-password", "delete-user", "delete-user/callback", "error", "get-access-token", "get-session", "link-social", "list-accounts", "ok", "refresh-token",
-  "request-password-reset", "reset-password", "reset-password/{token}", "revoke-other-sessions", "revoke-sessions", "send-verification-email", "sign-in/email", "sign-in/magic-link", "sign-in/social",
+  "request-password-reset", "reset-password", "reset-password/{token}", "revoke-other-sessions", "revoke-sessions", "send-verification-email", "sign-in/email", "sign-in/social",
   "sign-out", "sign-up/email", "update-user", "verify-email", "verify-password",
 ];
 
@@ -208,7 +207,7 @@ describe(`organizations on ${runtime}`, () => {
       const plain = ["accounts.ts", "organization-routes.ts"].flatMap((f) =>
         [...readFileSync(new URL(`../../server/${f}`, import.meta.url), "utf8").matchAll(/\bapp\.(?!openapi\(|request|getOpenAPI|notFound|onError|use\()(\w+)\([^"]*"([^"]+)"/g)].map((m) => `${m[1]} ${m[2].startsWith("/") ? m[2] : `[${m[2]}]`}`),
       );
-      assert.deepEqual(plain, ["get /api/auth/magic-link/verify", "post /api/auth/sign-in/magic-link", "post /api/auth/link-social", "on [GET]", "get /api/openapi.json"]);
+      assert.deepEqual(plain, ["post /api/auth/link-social", "on [GET]", "get /api/openapi.json"]);
     });
 
     test("only organizations.ts reads or writes organization data", () => {
@@ -363,9 +362,9 @@ describe(`organizations on ${runtime}`, () => {
         assert.equal((await call(open, `/api/invitations/${inv.id}/decline`, { body: {}, cookie: w.cookie })).status, 404);
         assert.deepEqual((await call(open, "/api/invitations", { cookie: w.cookie })).body.invitations, []);
       }
-      // The secret is not an id, a sign-in link or a session.
+      // The secret is not an id, a sign-in code or a session.
       assert.equal((await accept(open, guest, inv.token)).status, 404);
-      assert.equal((await call(open, "/api/sign-in/link", { body: { token: inv.token } })).status, 400);
+      assert.equal((await call(open, CHECK, { body: { code: inv.token } })).status, 400);
       assert.equal((await call(open, "/api/me", { cookie: `__Host-sw_session=${inv.token}` })).status, 401);
       assert.equal((await accept(open, guest, inv.id)).status, 200);
       assert.equal(roleOf(open, org.id, guest.id), "viewer");
@@ -750,14 +749,16 @@ describe(`organizations on ${runtime}`, () => {
     }
     async function asked(email: string) {
       const [ended, had] = [askEnds(closed), mailCount(closed, email)];
-      assert.equal((await call(closed, MAGIC, { body: { email } })).status, 200);
+      assert.equal((await call(closed, ASK, { body: { email } })).status, 200);
       assert.ok(await until(() => askEnds(closed) > ended));
       await new Promise((r) => setTimeout(r, 300));
       return mailCount(closed, email) > had;
     }
+    // Asks, and says which code came with which ticket.
+    const askedFor = (email: string): Promise<Asked> => askFor(closed, email);
     const hasUser = (email: string) => n(closed, "select count(*) as n from user where email = ?", email) === 1;
 
-    test("the invited address can make an account, by email link; it joins only when it accepts", async () => {
+    test("the invited address can make an account, with a code by email; it joins only when it accepts", async () => {
       const { who, org } = await boss();
       const guest = address("closed-guest");
       assert.equal(await asked(guest), false, "not before the invitation");
@@ -771,16 +772,15 @@ describe(`organizations on ${runtime}`, () => {
       assert.equal(n(closed, "select count(*) as n from member where user_id = ?", g.id), 2, "and has a personal organization");
     });
 
-    test("an expired or cancelled invitation opens nothing, even for a sign-in link asked for before", async () => {
+    test("an expired or cancelled invitation opens nothing, even for a sign-in code asked for before", async () => {
       const { who, org } = await boss();
       for (const end of ["expired", "cancelled"]) {
         const guest = address(`closed-${end}`);
         const inv = await invited(closed, who, org.id, guest);
-        assert.equal(await asked(guest), true);
-        const link = await mailFor(closed, guest, 1);
+        const waiting = await askedFor(guest);
         if (end === "expired") run(closed, "update invitation set expires_at = ? where id = ?", Date.now() - 1, inv.id);
         else assert.equal((await call(closed, `/api/organizations/${org.id}/invitations/${inv.id}/cancel`, { body: {}, cookie: who.cookie })).status, 200);
-        const used = await call(closed, "/api/sign-in/link", { body: { token: link } });
+        const used = await enter(closed, waiting);
         assert.equal(used.cookie, null, end);
         assert.notEqual(used.status, 200, end);
         assert.equal(await asked(guest), false, end);
@@ -790,16 +790,16 @@ describe(`organizations on ${runtime}`, () => {
 
     test("an invitation cancelled while the account is being made: no account", async () => {
       const { who, org } = await boss();
-      for (const way of ["link", "google", "github"] as const) {
+      for (const way of ["code", "google", "github"] as const) {
         const guest = address(`closed-between-${way}`);
         await invited(closed, who, org.id, guest);
-        const link = way === "link" && (await asked(guest)) ? await mailFor(closed, guest, 1) : null;
+        const waiting = way === "code" ? await askedFor(guest) : null;
         // Gone after the check that lets the address in, right before its user row is written.
         run(closed, `create trigger test_cancel before insert on user when new.email = '${guest}' begin delete from invitation where email = new.email; end`);
         try {
-          const used = way === "link" ? await call(closed, "/api/sign-in/link", { body: { token: link } }) : null;
+          const used = waiting && (await enter(closed, waiting));
           if (used) assert.deepEqual([used.status, used.body.error], [400, "sign_up_closed"]);
-          const cookie = way === "link" ? used!.cookie : await socialSignIn(closed, way, { id: String(80_000 + seq), email: guest, verified: true, name: "Between" });
+          const cookie = way === "code" ? used!.cookie : await socialSignIn(closed, way, { id: String(80_000 + seq), email: guest, verified: true, name: "Between" });
           assert.equal(cookie, null, way);
         } finally {
           run(closed, "drop trigger test_cancel");
@@ -940,7 +940,43 @@ describe(`organizations on ${runtime}`, () => {
       for (const [path, body] of [["list-sessions"], ["revoke-session", { token: "x" }], ["update-session", {}], ["unlink-account", { providerId: "google" }]] as const) assert.equal((await call(open, `/api/auth/${path}`, { body, cookie: w.cookie })).status, 404, path);
     });
 
-    test("disconnecting Google: only one's own, and the email link still works", async () => {
+    test("signing in again as the same person: one session, with the same organization open", async () => {
+      const w = await person(open, "again");
+      const second = putOrg(open, { [w.id]: "member", [putPerson(open, "again-boss").id]: "owner" });
+      assert.equal((await call(open, `/api/organizations/${second.id}/open`, { body: {}, cookie: w.cookie })).status, 200);
+      const elsewhere = await signIn(open, w.email); // their other device
+      makeOld(open, w);
+      const before = await call(open, "/api/account/sessions", { cookie: w.cookie });
+      const waiting = await askFor(open, w.email, { path: "/api/account/fresh-code", cookie: w.cookie });
+      const used = await enter(open, waiting, { cookie: w.cookie });
+      assert.equal(used.status, 200);
+      cookies.add(used.cookie!);
+      // Something this browser asked just before, with the old cookie: an answer that clears the cookie would clear the new one.
+      const late = await call(open, "/api/me", { cookie: w.cookie });
+      assert.deepEqual([late.status, late.headers.getSetCookie()], [200, []], "still answered");
+      const sessions = () => n(open, "select count(*) as n from session where user_id = ?", w.id);
+      assert.equal(sessions(), 3, "the old one, the new one and the other device");
+      assert.ok(await until(() => sessions() === 2));
+      assert.equal((await call(open, "/api/me", { cookie: w.cookie })).status, 401, "the old session is over");
+      assert.equal((await call(open, "/api/me", { cookie: elsewhere })).status, 200, "the other device is not touched");
+      const after = await call(open, "/api/account/sessions", { cookie: used.cookie });
+      assert.deepEqual([before, after].map((r) => (r.body.sessions as unknown[]).length), [2, 2]);
+      const list = (await call(open, "/api/organizations", { cookie: used.cookie })).body.organizations as { id: string; active: boolean }[];
+      assert.deepEqual(list.filter((o) => o.active).map((o) => o.id), [second.id]);
+      // And it is recent: what was refused now works.
+      assert.equal((await call(open, "/api/account/delete", { body: {}, cookie: used.cookie })).status, 200);
+    });
+
+    test("signing in as somebody else in the same browser leaves the first person's session alone", async () => {
+      const [a, b] = [await person(open, "swap-a"), address("swap-b")];
+      const used = await enter(open, await askFor(open, b), { cookie: a.cookie });
+      assert.equal(used.status, 200);
+      cookies.add(used.cookie!);
+      assert.equal(((await call(open, "/api/me", { cookie: used.cookie })).body.user as { email: string }).email, b);
+      assert.equal((await call(open, "/api/me", { cookie: a.cookie })).status, 200);
+    });
+
+    test("disconnecting Google: only one's own, and a code by email still works", async () => {
       const email = address("disc");
       const p = { id: `g-${crypto.randomUUID()}`, email, verified: true, name: "Disc" };
       const cookie = (await googleSignIn(open, p))!;
@@ -985,7 +1021,7 @@ describe(`organizations on ${runtime}`, () => {
       assert.deepEqual([started(w), started(other)], [2, 1]);
       assert.equal((await call(open, "/api/account/delete", { body: {}, cookie: w.cookie })).status, 200);
       assert.equal(started(other), 1);
-      assert.deepEqual(open.db().prepare("select identifier from verification where instr(value, ?)").all(w.email), [{ identifier: kept }], "only rows that are sign-in links or a Connect");
+      assert.deepEqual(open.db().prepare("select identifier from verification where instr(value, ?)").all(w.email), [{ identifier: kept }], "only rows that are sign-in codes or a Connect");
       run(open, "delete from verification where identifier = ?", kept);
     });
 
@@ -1033,7 +1069,7 @@ describe(`organizations on ${runtime}`, () => {
       assert.equal((await call(owner, at, { cookie: who.cookie, ...(method === "post" && { body: {} }) })).status, 404, name);
     }
     const ended = askEnds(owner);
-    assert.equal((await call(owner, MAGIC, { body: { email: guest } })).status, 200);
+    assert.equal((await call(owner, ASK, { body: { email: guest } })).status, 200);
     assert.ok(await until(() => askEnds(owner) > ended));
     assert.equal(mailCount(owner, guest), 0);
     assert.equal((await call(owner, "/api/account/sessions", { cookie: who.cookie })).status, 200, "sessions are there");

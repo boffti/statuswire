@@ -4,6 +4,7 @@
 // name, so those are told apart by dates only.
 import { useState, useSyncExternalStore } from "react";
 import { MailIcon } from "lucide-react";
+import { ReloadOnBack } from "@/components/reload-on-back";
 import { GitHubLogo, GoogleLogo } from "@/components/provider-logos";
 import { Confirm, Pending, Problem, Row, Rows, Section, SignInAgain, useAccount } from "@/components/settings";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ function urlError() {
 export default function Devices() {
   return (
     <>
+      <ReloadOnBack />
       <Ways />
       <Signed />
     </>
@@ -49,6 +51,7 @@ function Ways() {
 
   async function connect(provider: Provider) {
     setBusy(provider);
+    setRefused(null);
     const r = await api<{ url?: string }>("/api/auth/link-social", { provider });
     if (r.ok && r.data.url) return void location.assign(r.data.url);
     setBusy(null);
@@ -66,7 +69,7 @@ function Ways() {
           <Pending known={options.data ? linked : options} path={options.data ? LINKED : OPTIONS} />
         ) : (
           <Rows>
-            <Row title={way(Mail, D.emailLink)}>
+            <Row title={way(Mail, D.emailCode)}>
               <span className="text-xs text-muted-foreground">{D.always}</span>
             </Row>
             {shown.map((p) => (

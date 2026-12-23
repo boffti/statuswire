@@ -4,26 +4,29 @@ export const LIMITS = {
   // Sign-in emails, counted when one is asked for, before anything is sent.
   signInEmailsPerAddress: { max: 5, window: 15 * 60 },
   signInEmailsPerIp: { max: 20, window: 60 * 60 },
+  // To one address in a day. With the tries below it is what bounds guessing: 60 tries a day at one in a million each.
+  signInEmailsPerAddressPerDay: { max: 20, window: 24 * 60 * 60 },
   // Every email this install sends in a day. EMAIL_DAILY_BUDGET replaces the number.
   emailsPerDay: { max: 200, window: 24 * 60 * 60 },
   // The day's hard ceiling on every email, as a multiple of the budget. Once the budget is spent, people with an
-  // account still get links, up to this; nothing goes out past it. EMAIL_DAILY_CEILING replaces the result.
+  // account still get codes, up to this; nothing goes out past it. EMAIL_DAILY_CEILING replaces the result.
   emailCeilingTimesBudget: 3,
-  // Presses of "Continue" on the sign-in link page, and setup code tries, per IP.
-  linkConfirmsPerIp: { max: 30, window: 60 * 60 },
-  // The link page asking which address its link is for, per IP. Counted apart from the presses, so a busy office on
-  // one address gets 30 sign-ins an hour, not half that.
-  linkLookupsPerIp: { max: 30, window: 60 * 60 },
+  // Sign-in codes and setup codes typed in, right or wrong, per IP.
+  codeChecksPerIp: { max: 30, window: 60 * 60 },
+  // Tries at one sign-in code, the right one included. After the last wrong one the code is dead.
+  triesPerCode: 3,
+  // The invitation page asking what its link is for, per IP.
+  invitationLooksPerIp: { max: 30, window: 60 * 60 },
   // The largest request body any /api route reads, in bytes. A bigger one is refused (413) before it is read.
   requestBodyBytes: 64 * 1024,
   // Every request to /api/auth/*, per IP and path (Better Auth's own limiter, kept in our counter table).
   authRequestsPerIp: { max: 100, window: 10 },
-  // How long a sign-in link works. It works once.
-  signInLinkSeconds: 5 * 60,
+  // How long a sign-in code works, and the cookie that ties it to the browser that asked. It works once.
+  signInCodeSeconds: 5 * 60,
   // Deleting an account or an organization, handing one over, and connecting or disconnecting Google or GitHub need a
   // sign-in at least this recent.
   freshSignInSeconds: 5 * 60,
-  // Expired rows (sign-in links, setup codes, sessions, old counter windows) are deleted at most this often, by the
+  // Expired rows (sign-in codes, setup codes, sessions, old counter windows) are deleted at most this often, by the
   // first limited request after it.
   sweepSeconds: 10 * 60,
   // How long a setup code printed at start works, if no admin claims it.

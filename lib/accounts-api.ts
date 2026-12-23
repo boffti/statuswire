@@ -1,23 +1,32 @@
 // Calls from the sign-in, welcome, setup, invitation and account settings pages to the accounts server on the same site.
-import { T } from "@/lib/accounts-text";
+import { inAbout, T } from "@/lib/accounts-text";
 import { returnTo } from "@/server/return-to";
 export type Answer<T = Record<string, unknown>> = { ok: boolean; status: number; data: T & { error?: string } };
 
-export async function api<T = Record<string, unknown>>(path: string, body?: unknown): Promise<Answer<T>> {
+// For asking for a code and checking one: how long to wait for an answer before saying the server could not be reached.
+// Only those, where trying again is safe to suggest. A delete that is given up on may have happened.
+export const CODE_MS = 20_000;
+
+export async function api<T = Record<string, unknown>>(path: string, body?: unknown, { headers, giveUpMs }: { headers?: Record<string, string>; giveUpMs?: number } = {}): Promise<Answer<T>> {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers: body === undefined ? undefined : { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     cache: "no-store",
+    signal: giveUpMs ? AbortSignal.timeout(giveUpMs) : undefined,
   }).catch(() => null);
   if (!res) return { ok: false, status: 0, data: { error: "offline" } as T & { error?: string } };
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   return { ok: res.ok, status: res.status, data };
 }
 
-// What to say about a request that was refused.
-export const said = (r: Answer<unknown>) => T.errors[(r.data as { error?: string }).error ?? ""] ?? (r.status === 429 ? T.errors.too_many_requests : T.errorFallback);
+// What to say about a request that was refused. instead: another way in, for when they have to wait.
+export function said(r: Answer<unknown>, instead?: string) {
+  const { error, retryAfter } = r.data as { error?: string; retryAfter?: number };
+  if (r.status === 429) return T.tooMany(retryAfter ? inAbout(retryAfter) : null, instead);
+  return T.errors[error ?? ""] ?? T.errorFallback;
+}
 
 export type Me = {
   user: { name: string; email: string; instanceAdmin: boolean; memberSince: string };
@@ -53,23 +62,26 @@ export function when(iso: string, time = false, now = new Date()) {
 }
 export const date = (iso: string, year = true) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", ...(year && { year: "numeric" }) });
 
-// The page that sent someone to sign in, kept in this browser while they fetch the emailed link, which opens in a new
-// tab. Used once, within 15 minutes, and only if it is a path on this site (server/return-to.ts; the server checks too).
-const RETURN_KEY = "statuswire:return-to";
-const RETURN_MS = 15 * 60 * 1000;
+// Waiting for a code to be typed in, kept in this tab: a phone often loads the page again when you come back from the mail
+// app. Only the address, when the code was asked for and which page asked; never the code. The step comes back while
+// the code can still work, and after that only the address does, to fill in the form.
+const STEP_KEY = "statuswire:code-step";
+const STEP_MS = 5 * 60 * 1000;
+export type CodeStep = { to: string; at: number };
 
-export function keepReturnTo(path: string | null) {
+export function keepStep(page: "sign-in" | "setup", step: CodeStep | null) {
   try {
-    if (path) localStorage.setItem(RETURN_KEY, JSON.stringify({ path, at: Date.now() }));
-    else localStorage.removeItem(RETURN_KEY);
+    if (step) sessionStorage.setItem(STEP_KEY, JSON.stringify({ page, ...step }));
+    else sessionStorage.removeItem(STEP_KEY);
   } catch {}
 }
 
-export function takeReturnTo(): string | null {
+export function keptStep(page: "sign-in" | "setup"): { to: string; step: CodeStep | null } | null {
   try {
-    const kept = JSON.parse(localStorage.getItem(RETURN_KEY) ?? "null") as { path?: unknown; at?: unknown } | null;
-    localStorage.removeItem(RETURN_KEY);
-    return kept && typeof kept.at === "number" && Date.now() - kept.at < RETURN_MS ? returnTo(kept.path) : null;
+    const kept = JSON.parse(sessionStorage.getItem(STEP_KEY) ?? "null") as { page?: unknown; to?: unknown; at?: unknown } | null;
+    if (kept?.page !== page || typeof kept.to !== "string" || typeof kept.at !== "number") return null;
+    const { to, at } = kept;
+    return { to, step: Date.now() - at < STEP_MS ? { to, at } : null };
   } catch {
     return null;
   }

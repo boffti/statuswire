@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { Agent as HttpAgent, request as httpRequest, type Server as HttpServer } from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { askEnds, call, events, freshIp, logSince, mailCount, mailFor, portOffset, type Runtime, SECRET, seen, type Server, signIn, signInTo, start, until } from "./harness.ts";
-import { type ContextOptions, linkSignIn, makeContext } from "./browser.ts";
+import { ASK, askEnds, askFor, call, CHECK, codeFor, enter, events, freshIp, logSince, mailCount, portOffset, type Reply, type Runtime, SECRET, seen, type Server, signIn, signInTo, start, until, wrong } from "./harness.ts";
+import { boxes, codeSignIn, type ContextOptions, makeContext, typeCode } from "./browser.ts";
 import { type Person, startStub } from "./stub-oauth.ts";
+import { randomCode } from "../../server/accounts.ts";
 import { LIMITS } from "../../server/limits.ts";
+import { inAbout } from "../../lib/accounts-text.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
 const portBase = (runtime === "node" ? 3620 : 3630) + portOffset;
@@ -50,7 +52,6 @@ const cookieOf = async (ctx: BrowserContext) => (await ctx.cookies()).map((c) =>
 const idOf = (s: Server, email: string) => (s.db().prepare("select id from user where email = ?").get(email) as { id: string }).id;
 const count = (s: Server, query: string, ...args: unknown[]) => (s.db().prepare(query).get(...args) as { n: number }).n;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const MAGIC = "/api/auth/sign-in/magic-link";
 const turnstileAsked = async () => ((await (await fetch(`${stubUrl}/turnstile/count`)).json()) as { turnstileAsked: number }).turnstileAsked;
 
 // Someone signed in and then made instance admin by hand, as the setup code would.
@@ -64,7 +65,7 @@ const newContext = (s: Server, opts?: ContextOptions) => makeContext(browser, st
 
 // Sign in, skip the welcome page if it shows, and open a settings screen. Each of them says the person's address.
 async function browserSignIn(s: Server, page: Page, email: string, screen: "profile" | "devices" = "profile") {
-  if ((await linkSignIn(s, page, email)).pathname === "/welcome") {
+  if ((await codeSignIn(s, page, email)).pathname === "/welcome") {
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.waitForURL(`${s.base}/`);
   }
@@ -77,14 +78,39 @@ async function deleteAccount(page: Page) {
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete my account" }).click();
 }
 
+// Cloudflare's widget, stood in for by one that answers "pass" at once, and by one that fails until window.widgetWorks.
+const widget = (answer: string) => (ctx: BrowserContext) =>
+  ctx.route("https://challenges.cloudflare.com/**", (route) => route.fulfill({ contentType: "text/javascript", body: `window.turnstile={render(el,o){setTimeout(()=>${answer});return "w"},remove(){}}` }));
+const passingWidget = widget(`o.callback("pass")`);
+const failingWidget = widget(`window.widgetWorks?o.callback("pass"):o["error-callback"]("300010")`);
+
 describe(`accounts on ${runtime}`, () => {
+  test("codes: six digits, every one as likely as the next", () => {
+    const codes = Array.from({ length: 10_000 }, randomCode);
+    assert.deepEqual(codes.filter((c) => !/^\d{6}$/.test(c)), []);
+    // Each digit in each place: 1,000 times each, give or take. Below 800 or above 1,200 is 6 standard deviations off.
+    for (let place = 0; place < 6; place++)
+      for (let d = 0; d < 10; d++) {
+        const seen = codes.filter((c) => c[place] === String(d)).length;
+        assert.ok(seen > 800 && seen < 1200, `${d} in place ${place + 1}: ${seen} times`);
+      }
+    // Out of a million, about 50 of 10,000 draws are repeats.
+    assert.ok(new Set(codes).size > 9850, `${new Set(codes).size} different`);
+  });
+
+  test("how long to wait, in words, and never too early", () => {
+    const cases: [number, string][] = [[1, "in a minute"], [60, "in a minute"], [61, "in 2 minutes"], [840, "in 14 minutes"], [3541, "in an hour"], [3600, "in an hour"], [3601, "in about 2 hours"], [43_200, "in about 12 hours"], [43_201, "tomorrow"], [86_400, "tomorrow"]];
+    assert.deepEqual(cases.map(([s]) => [s, inAbout(s)]), cases);
+  });
+
   describe("in a real browser", () => {
-    test("email link: sign in, the sidebar shows it, sign out", async () => {
+    test("a code by email: sign in without leaving the tab, the sidebar shows it, sign out", async () => {
       const ctx = await newContext(open);
       const page = await ctx.newPage();
       await browserSignIn(open, page, "browser@example.com");
-      // The scanner-proof page took the token out of the address bar.
-      assert.equal(new URL(page.url()).hash, "");
+      assert.equal(ctx.pages().length, 1);
+      assert.deepEqual((await ctx.cookies()).map((c) => c.name), ["__Host-sw_session"], "the ticket is gone once it is used");
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("statuswire:code-step")), null);
       await page.goto(`${open.base}/`);
       // The signed-in person sits at the foot of the sidebar (components/shell-account.tsx), named by their email.
       await page.getByRole("button", { name: /browser@example\.com/ }).waitFor();
@@ -169,7 +195,7 @@ describe(`accounts on ${runtime}`, () => {
       const email = "first-time@example.com";
       const ctx = await newContext(open);
       const page = await ctx.newPage();
-      assert.equal((await linkSignIn(open, page, email)).pathname, "/welcome");
+      assert.equal((await codeSignIn(open, page, email)).pathname, "/welcome");
       const before = orgOf(open, email);
       assert.equal(await page.getByLabel("Organization name").inputValue(), "first-time", "pre-filled with the name it was given");
       await page.getByLabel("Organization name").fill("  Acme Ops  ");
@@ -191,7 +217,7 @@ describe(`accounts on ${runtime}`, () => {
       const email = "skipper@example.com";
       const ctx = await newContext(open);
       const page = await ctx.newPage();
-      assert.equal((await linkSignIn(open, page, email)).pathname, "/welcome");
+      assert.equal((await codeSignIn(open, page, email)).pathname, "/welcome");
       await page.getByRole("button", { name: "Skip for now" }).click();
       await page.waitForURL(`${open.base}/`);
       const org = orgOf(open, email);
@@ -199,9 +225,197 @@ describe(`accounts on ${runtime}`, () => {
       assert.ok(named(org));
       const again = await newContext(open);
       const p2 = await again.newPage();
-      const landed = await linkSignIn(open, p2, email);
+      const landed = await codeSignIn(open, p2, email);
       assert.equal(landed.href, `${open.base}/`);
       await Promise.all([ctx.close(), again.close()]);
+    });
+
+    test("the code step: a wrong code, a code pasted with a space, and the reload a phone does", async () => {
+      const email = "code-step@example.com";
+      const ctx = await newContext(open, { width: 390, height: 844 });
+      const page = await ctx.newPage();
+      await page.goto(`${open.base}/sign-in?next=%2Fcatalog`);
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      await page.getByText(`If ${email} can sign in here, a code is on its way.`).waitFor();
+      const code = await codeFor(open, email);
+      const first = boxes(page).first();
+      const focused = () => first.evaluate((e) => e === document.activeElement);
+      const values = () => boxes(page).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value).join(""));
+      assert.ok(await focused(), "ready to type");
+      assert.deepEqual([await first.getAttribute("inputmode"), await first.getAttribute("autocomplete")], ["numeric", "one-time-code"]);
+      assert.equal(await page.getByRole("group", { name: "Six-digit code" }).count(), 1);
+      assert.ok(await page.getByRole("button", { name: "Continue" }).isDisabled());
+      assert.match(await page.getByRole("button", { name: /^Send a new code/ }).innerText(), /in \d+ s$/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+      // Wrong: said beside the boxes, which are empty and ready again.
+      await typeCode(page, wrong(code));
+      const error = page.getByRole("alert").filter({ hasText: "That code is not right, or it is from an older email. 2 tries left." });
+      await error.waitFor();
+      assert.equal(await values(), "");
+      assert.ok(await focused(), "ready to type again");
+      assert.equal(await first.getAttribute("aria-invalid"), "true");
+      assert.ok(await first.evaluate((e, id) => [e, e.closest("[role=group]")!].some((x) => x.getAttribute("aria-describedby")?.split(" ").includes(id!)), await error.getAttribute("id")), "the error is tied to the field");
+      // Away to the mail app and back: the phone loads the page again. It is the code step still.
+      await page.reload();
+      await page.getByText(`If ${email} can sign in here`).waitFor();
+      const kept = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+      assert.ok(kept.includes(email) && !kept.includes(code), kept);
+      // Back to the form, with the address there; a new page load then stays on the form.
+      await page.getByRole("button", { name: "Use a different email" }).click();
+      assert.equal(await page.getByLabel("Email address").inputValue(), email);
+      assert.ok(await page.getByLabel("Email address").evaluate((e) => e === document.activeElement));
+      await page.reload();
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      await boxes(page).first().waitFor();
+      const second = await codeFor(open, email, 1);
+      // Pasted as some mail apps show it. It sends itself.
+      await boxes(page).first().evaluate((e, text) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", text);
+        e.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, `${second.slice(0, 3)} ${second.slice(3)}`);
+      await page.waitForURL(`${open.base}/welcome?next=%2Fcatalog`);
+      assert.equal(ctx.pages().length, 1);
+      await ctx.close();
+    });
+
+    test("Back after signing in, or from Google: the page is loaded again, not shown as it was left", async () => {
+      // The browser keeps the page frozen and shows it again; Playwright turns that off unless told not to.
+      const real = await chromium.launch({ channel: "chrome", headless: true, ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+      try {
+        const ctx = await makeContext(real, stubUrl, open);
+        const page = await ctx.newPage();
+        // Says it was frozen, in what outlives the page.
+        await page.addInitScript(() => addEventListener("pageshow", (e) => void (e.persisted && sessionStorage.setItem("test:frozen", String(Number(sessionStorage.getItem("test:frozen")) + 1)))));
+        const frozen = () => page.evaluate(() => sessionStorage.getItem("test:frozen"));
+        await ctx.route("https://accounts.google.com/**", (route) => route.fulfill({ contentType: "text/html", body: "Google" }));
+        await page.goto(`${open.base}/sign-in`);
+        await page.getByRole("button", { name: "Continue with Google" }).click();
+        await page.waitForURL("https://accounts.google.com/**");
+        await page.goBack({ waitUntil: "commit" });
+        await page.getByRole("button", { name: "Continue with Google", disabled: false }).waitFor();
+        assert.equal(await frozen(), "1", "it was frozen");
+        await codeSignIn(open, page, "back-again@example.com", "here");
+        await page.goBack({ waitUntil: "commit" });
+        // Signed in already, so on to the wall.
+        await page.waitForURL(`${open.base}/`);
+        assert.equal(await frozen(), "2", "it was frozen");
+      } finally {
+        await real.close();
+      }
+    });
+
+    test("no answer to asking or to a code: after 20 seconds it says so, and can be tried again", async () => {
+      const ctx = await newContext(open);
+      const [asking, checking] = [await ctx.newPage(), await ctx.newPage()];
+      const never = () => {};
+      const start = async (page: Page, email: string) => {
+        await page.goto(`${open.base}/sign-in`);
+        await page.getByLabel("Email address").fill(email);
+        await page.getByRole("button", { name: "Email me a code" }).click();
+      };
+      await start(checking, "hang-check@example.com");
+      const code = await codeFor(open, "hang-check@example.com");
+      await checking.route(`**${CHECK}`, never);
+      await typeCode(checking, code);
+      await asking.route(`**${ASK}`, never);
+      await start(asking, "hang-ask@example.com");
+      for (const page of [asking, checking]) await page.getByText("The server could not be reached.").waitFor({ timeout: 25_000 });
+      // The code is still in the boxes.
+      await checking.unroute(`**${CHECK}`);
+      await checking.getByRole("button", { name: "Continue" }).click();
+      await checking.waitForURL(`${open.base}/welcome`);
+      await asking.unroute(`**${ASK}`);
+      await asking.getByRole("button", { name: "Email me a code" }).click();
+      await boxes(asking).first().waitFor();
+      await ctx.close();
+    });
+
+    test("too many emails asked for: says how long to wait, and what else there is", async () => {
+      const email = "wait-words@example.com";
+      for (let i = 0; i < 5; i++) await call(open, ASK, { body: { email }, ip: freshIp() });
+      const ctx = await newContext(open);
+      const page = await ctx.newPage();
+      await page.goto(`${open.base}/sign-in`);
+      await page.getByLabel("Email address").fill(email);
+      const ask = page.getByRole("button", { name: "Email me a code" });
+      await ask.click();
+      await page.getByText(/^Too many tries\. Try again in (a minute|\d+ minutes), or use Google or GitHub\.$/).waitFor();
+      // The limit for a day, asked early in it.
+      await page.route(`**${ASK}`, (r) => r.fulfill({ status: 429, json: { error: "too_many_requests", retryAfter: 70_000 } }));
+      await ask.click();
+      await page.getByText("Too many tries. Try again tomorrow, or use Google or GitHub.").waitFor();
+      await ctx.close();
+    });
+
+    test("someone the instance admin has banned: told so, and only with the right code", async () => {
+      const email = "banned@example.com";
+      await signIn(open, email);
+      open.db().prepare("update user set banned = 1 where email = ?").run(email);
+      const ctx = await newContext(open);
+      const page = await ctx.newPage();
+      await page.goto(`${open.base}/sign-in`);
+      const had = mailCount(open, email);
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      const code = await codeFor(open, email, had);
+      await typeCode(page, wrong(code));
+      await page.getByRole("alert").filter({ hasText: "2 tries left." }).waitFor();
+      await typeCode(page, code);
+      const says = page.getByRole("alert").filter({ hasText: "This account is blocked here." });
+      await says.waitFor();
+      assert.ok(await says.evaluate((e) => e === document.activeElement));
+      assert.equal(await page.getByRole("button", { name: /Send a new code/ }).count(), 0, "another code would not help");
+      assert.equal((await call(open, "/api/me", { cookie: await cookieOf(ctx) })).status, 401);
+      // The same with Google, which comes back with it in the address.
+      await page.getByRole("button", { name: "Use a different email" }).click();
+      await page.goto(`${open.base}/sign-in?error=BANNED_USER`);
+      await page.getByText("This account is blocked here.").waitFor();
+      await ctx.close();
+    });
+
+    test("too many wrong codes: only a new one helps, and it can be asked for at once", async () => {
+      const email = "code-dead@example.com";
+      const ctx = await newContext(open);
+      const page = await ctx.newPage();
+      await page.goto(`${open.base}/sign-in`);
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      const code = await codeFor(open, email);
+      for (const says of ["2 tries left", "One try left", "Too many wrong tries"]) {
+        await typeCode(page, wrong(code));
+        await page.getByRole("alert").filter({ hasText: says }).waitFor();
+      }
+      assert.equal(await page.getByRole("button", { name: "Continue" }).count(), 0);
+      const again = page.getByRole("button", { name: "Send a new code", exact: true });
+      assert.ok(await again.evaluate((e) => e === document.activeElement), "the one thing to press has the focus");
+      await page.keyboard.press("Enter");
+      await page.getByRole("status").filter({ hasText: "You asked for a new code" }).waitFor();
+      const next = await codeFor(open, email, 1);
+      await page.keyboard.type(`${next.slice(0, 3)}`);
+      await page.keyboard.type(next.slice(3));
+      await page.waitForURL(`${open.base}/welcome`);
+      await ctx.close();
+    });
+
+    test("the server does not answer: the email form is there after 5 seconds, and what comes late still counts", async () => {
+      const ctx = await newContext(open);
+      const page = await ctx.newPage();
+      let answer = () => {};
+      const wait = new Promise<void>((r) => (answer = r));
+      for (const path of ["**/api/me", "**/api/sign-in/options"]) await page.route(path, async (r) => (await wait, r.continue()));
+      const from = Date.now();
+      await page.goto(`${open.base}/sign-in`);
+      await page.getByLabel("Email address").waitFor({ timeout: 8000 });
+      assert.ok(Date.now() - from >= 4500, "not before");
+      assert.equal(await page.getByRole("button", { name: "Continue with Google" }).count(), 0);
+      await page.getByLabel("Email address").fill("slow-server@example.com");
+      answer();
+      await page.getByRole("button", { name: "Continue with Google" }).waitFor();
+      assert.equal(await page.getByLabel("Email address").inputValue(), "slow-server@example.com");
+      await ctx.close();
     });
 
     test("sent to sign in from a page: back to that page, through the welcome page the first time", async () => {
@@ -211,7 +425,7 @@ describe(`accounts on ${runtime}`, () => {
       await page.goto(`${open.base}/settings/profile`);
       await page.locator("a", { hasText: "Sign in" }).first().click();
       await page.waitForURL(`${open.base}/sign-in?next=%2Fsettings%2Fprofile`);
-      const first = await linkSignIn(open, page, email, "here");
+      const first = await codeSignIn(open, page, email, "here");
       assert.equal(first.pathname + first.search, "/welcome?next=%2Fsettings%2Fprofile");
       await page.getByRole("button", { name: "Skip for now" }).click();
       await page.waitForURL(`${open.base}/settings/profile`);
@@ -219,7 +433,7 @@ describe(`accounts on ${runtime}`, () => {
       // Signed out, sent to sign in from there again: straight back to it.
       const again = await newContext(open);
       const p2 = await again.newPage();
-      const second = await linkSignIn(open, p2, email, "/sign-in?next=%2Fsettings%2Fprofile");
+      const second = await codeSignIn(open, p2, email, "/sign-in?next=%2Fsettings%2Fprofile");
       assert.equal(second.href, `${open.base}/settings/profile`);
       await p2.locator("section").getByText(email).waitFor();
       await Promise.all([ctx.close(), again.close()]);
@@ -248,7 +462,7 @@ describe(`accounts on ${runtime}`, () => {
           const tag = `${dark ? "dark" : "light"}-${width}`;
           const ctx = await newContext(open, { dark, width });
           const page = await ctx.newPage();
-          assert.equal((await linkSignIn(open, page, `sam.${tag}@example.com`)).pathname, "/welcome");
+          assert.equal((await codeSignIn(open, page, `sam.${tag}@example.com`)).pathname, "/welcome");
           await page.getByRole("button", { name: "Continue" }).waitFor();
           await page.screenshot({ path: `${shots}/welcome-${tag}.png`, fullPage: true });
           await ctx.close();
@@ -257,39 +471,100 @@ describe(`accounts on ${runtime}`, () => {
   });
 
   describe("break-in attempts", () => {
-    test("a used link does not work twice", async () => {
-      const ip = freshIp();
-      await call(open, "/api/auth/sign-in/magic-link", { body: { email: "once@example.com" }, ip });
-      const token = await mailFor(open, "once@example.com");
-      assert.equal((await call(open, "/api/sign-in/link", { body: { token }, ip })).status, 200);
-      const again = await call(open, "/api/sign-in/link", { body: { token }, ip });
+    test("a code signs in once", async () => {
+      const asked = await askFor(open, "once@example.com");
+      const used = await enter(open, asked);
+      assert.equal(used.status, 200);
+      assert.ok(used.cookie);
+      assert.equal(used.ask, "__Host-sw_ask=", "the ticket is taken away");
+      assert.match(used.headers.getSetCookie().find((c) => c.startsWith("__Host-sw_ask="))!, /; Max-Age=0;/);
+      const again = await enter(open, asked);
       assert.equal(again.status, 400);
       assert.equal(again.cookie, null);
     });
 
-    test("an expired link does not work", async () => {
-      const ip = freshIp();
-      await call(open, "/api/auth/sign-in/magic-link", { body: { email: "late@example.com" }, ip });
-      const token = await mailFor(open, "late@example.com");
+    test("an expired code does not work", async () => {
+      const asked = await askFor(open, "late@example.com");
       // Five minutes pass.
       open.db().prepare("update verification set expires_at = ? where value like '%late@example.com%'").run(Date.now() - 1000);
-      const r = await call(open, "/api/sign-in/link", { body: { token }, ip });
+      const r = await enter(open, asked);
       assert.equal(r.status, 400);
       assert.equal(r.cookie, null);
       assert.equal(userCount(open, "late@example.com"), 0);
+      // A browser has dropped the ticket by then too, and is told so.
+      assert.deepEqual((await enter(open, { ask: null, code: asked.code })).body, { error: "expired" });
     });
 
-    test("a mail scanner that opens the link does not use it up", async () => {
+    test("the right code from a browser that did not ask for it does not work", async () => {
+      const mine = await askFor(open, "tied@example.com");
+      const other = await askFor(open, "tied-other@example.com");
+      for (const ask of [null, "__Host-sw_ask=x", `__Host-sw_ask=${"A".repeat(43)}`, other.ask]) {
+        const r = await enter(open, { ask, code: mine.code });
+        assert.equal(r.status, 400, String(ask));
+        assert.equal(r.cookie, null);
+      }
+      assert.equal((await enter(open, mine)).status, 200, "and none of that used it up");
+    });
+
+    test("3 wrong tries end a code, and its row goes", async () => {
+      const asked = await askFor(open, "guessed@example.com");
+      const bad = { ...asked, code: wrong(asked.code) };
+      assert.deepEqual((await enter(open, bad)).body, { error: "wrong_code", triesLeft: 2 });
+      assert.deepEqual((await enter(open, bad)).body, { error: "wrong_code", triesLeft: 1 });
+      assert.deepEqual((await enter(open, bad)).body, { error: "too_many_tries" });
+      const right = await enter(open, asked);
+      assert.deepEqual([right.status, right.body.error, right.cookie], [400, "too_many_tries", null]);
+      assert.ok(await until(() => count(open, "select count(*) as n from verification where value like '%guessed@example.com%'") === 0));
+    });
+
+    test("the third try can still be the right one", async () => {
+      const asked = await askFor(open, "third-time@example.com");
+      for (let i = 0; i < 2; i++) await enter(open, { ...asked, code: wrong(asked.code) });
+      assert.equal((await enter(open, asked)).status, 200);
+    });
+
+    test("10 wrong codes sent at once get 3 tries between them", async () => {
+      const asked = await askFor(open, "guessed-fast@example.com");
+      const tries = await Promise.all(Array.from({ length: 10 }, () => enter(open, { ...asked, code: wrong(asked.code) })));
+      assert.deepEqual(tries.map((r) => `${r.body.error} ${r.body.triesLeft ?? ""}`.trim()).sort(), [...Array(8).fill("too_many_tries"), "wrong_code 1", "wrong_code 2"]);
+      assert.equal((await enter(open, asked)).cookie, null, "the right one comes too late");
+    });
+
+    test("asking again: only the newest code works in that browser", async () => {
+      const first = await askFor(open, "newest@example.com");
+      const second = await askFor(open, "newest@example.com", { cookie: first.ask });
+      assert.notEqual(second.ask, first.ask);
+      if (first.code !== second.code) assert.equal((await enter(open, { ask: second.ask, code: first.code })).body.error, "wrong_code");
+      assert.equal((await enter(open, second)).status, 200);
+    });
+
+    test("someone else asking for the same address, and guessing, does not touch my code", async () => {
+      const email = "contested@example.com";
+      const mine = await askFor(open, email);
+      const theirs = await askFor(open, email);
+      for (let i = 0; i < 3; i++) assert.equal((await enter(open, { ask: theirs.ask, code: wrong(theirs.code) })).status, 400);
+      if (mine.code !== theirs.code) assert.equal((await enter(open, { ask: (await askFor(open, email)).ask, code: mine.code })).status, 400, "nor can they use mine");
+      assert.equal((await enter(open, mine)).status, 200);
+    });
+
+    test("codes typed in are limited per IP", async () => {
       const ip = freshIp();
-      await call(open, "/api/auth/sign-in/magic-link", { body: { email: "scanned@example.com" }, ip });
-      const token = await mailFor(open, "scanned@example.com");
-      // What a scanner does: fetch the address in the email (the token after # never reaches the server), and try the
-      // library's own verify address with the token in the query.
-      const page = await fetch(`${open.base}/sign-in/link#token=${token}`);
-      assert.equal(page.status, 200);
-      assert.equal((await call(open, `/api/auth/magic-link/verify?token=${token}&callbackURL=/account`)).status, 404);
-      const r = await call(open, "/api/sign-in/link", { body: { token }, ip });
-      assert.equal(r.status, 200, "the person can still use the link");
+      const max = LIMITS.codeChecksPerIp.max;
+      const codes = [];
+      for (let i = 0; i <= max; i++) codes.push((await enter(open, { ask: null, code: "123456" }, { ip })).status);
+      assert.deepEqual(codes, [...Array(max).fill(400), 429]);
+    });
+
+    test("there are no sign-in links: the library's own routes and the old ones are gone", async () => {
+      const { ask, code } = await askFor(open, "no-links@example.com");
+      const token = `${ask.split("=")[1]}.${code}`;
+      assert.equal((await call(open, "/api/auth/sign-in/magic-link", { body: { email: "no-links@example.com" }, ip: freshIp() })).status, 404);
+      assert.equal((await call(open, `/api/auth/magic-link/verify?token=${token}&callbackURL=/`)).status, 404);
+      for (const path of ["/api/sign-in/link", "/api/sign-in/link/address", "/api/account/fresh-link"]) assert.equal((await call(open, path, { body: { token }, ip: freshIp() })).status, 404, path);
+      assert.equal((await fetch(`${open.base}/sign-in/link`)).status, 404);
+      const mail = events(open).findLast((e) => e.event === "mail_console" && e.to === "no-links@example.com")!;
+      assert.doesNotMatch(String(mail.text), /https?:/);
+      assert.ok(!String(mail.subject).includes(code), "mail servers log subjects");
     });
 
     test("an unverified email from a provider cannot take over or create an account", async () => {
@@ -382,7 +657,7 @@ describe(`accounts on ${runtime}`, () => {
       await ctx.close();
     });
 
-    test("Google first, refused, then an email link, with a wall tab open that already heard nobody is signed in", async () => {
+    test("Google first, refused, then a code by email, with a wall tab open that already heard nobody is signed in", async () => {
       const email = "refused-first@example.com";
       const first = await newContext(open);
       await browserSignIn(open, await first.newPage(), email);
@@ -401,21 +676,12 @@ describe(`accounts on ${runtime}`, () => {
       await nextPerson({ id: "g-refused", email, verified: true, name: "" });
       await page.getByRole("button", { name: "Continue with Google" }).click();
       await page.getByText("already has an account here").waitFor();
-      // The emailed link opens a new tab, and ends on the account page, where Google can be connected.
-      const before = mailCount(open, email);
-      await page.getByLabel("Email address").fill(email);
-      await page.getByRole("button", { name: "Email me a link" }).click();
-      await page.getByText("Check your email").waitFor();
-      const token = await mailFor(open, email, before);
-      const link = await ctx.newPage();
-      await link.goto(`${open.base}/sign-in/link#token=${encodeURIComponent(token)}`);
-      await link.getByText(email).waitFor();
-      await link.getByRole("button", { name: "Sign in" }).click();
-      // /account sends on to the ways to sign in.
-      await link.waitForURL(`${open.base}/settings/devices`);
-      await link.goto(`${open.base}/`);
-      await link.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
-      assert.equal(await link.getByRole("link", { name: "Sign in" }).count(), 0);
+      // The code ends on the account page, where Google can be connected: /account sends on to the ways to sign in.
+      await codeSignIn(open, page, email, "here");
+      await page.waitForURL(`${open.base}/settings/devices`);
+      await page.goto(`${open.base}/`);
+      await page.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0);
       // The tab left open still offers Sign in; pressed, it finds the session and comes straight back signed in.
       await wall.locator("header").getByRole("link", { name: "Sign in" }).click();
       await wall.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
@@ -452,7 +718,7 @@ describe(`accounts on ${runtime}`, () => {
       await Promise.all([first.close(), ctx.close()]);
     });
 
-    test("someone who signed up by email link connects Google in the settings, then signs in with it", async () => {
+    test("someone who signed up with a code by email connects Google in the settings, then signs in with it", async () => {
       const email = "connects@example.com";
       const ctx = await newContext(open);
       const page = await ctx.newPage();
@@ -518,17 +784,53 @@ describe(`accounts on ${runtime}`, () => {
 
     test("5 sign-in emails per address, then 429", async () => {
       const codes = [];
-      for (let i = 0; i < 6; i++) codes.push((await call(open, "/api/auth/sign-in/magic-link", { body: { email: "flood@example.com" }, ip: freshIp() })).status);
+      for (let i = 0; i < 6; i++) codes.push((await call(open, ASK, { body: { email: "flood@example.com" }, ip: freshIp() })).status);
       assert.deepEqual(codes, [200, 200, 200, 200, 200, 429]);
       await until(() => mailCount(open, "flood@example.com") >= 5); // the emails go out after the answers
       await sleep(300);
       assert.equal(mailCount(open, "flood@example.com"), 5);
     });
 
+    test("the limit for an address answers the same with an account or without, how long to wait included", async () => {
+      closed.db().prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)").run(crypto.randomUUID(), "flood-known@example.com");
+      const last = async (email: string) => {
+        for (let i = 0; i < 5; i++) assert.equal((await call(closed, ASK, { body: { email }, ip: freshIp() })).status, 200);
+        return call(closed, ASK, { body: { email }, ip: freshIp() });
+      };
+      const [known, unknown] = [await last("flood-known@example.com"), await last("flood-unknown@example.com")];
+      const [a, b] = [known, unknown].map((r) => (r.body as { retryAfter: number }).retryAfter);
+      assert.ok(a > 0 && Math.abs(a - b) <= 3, `${a} and ${b} seconds`);
+      const rest = (r: Reply) => ({ ...seen(r), body: { ...(r.body as object), retryAfter: 0 } });
+      assert.equal(known.status, 429);
+      assert.deepEqual(rest(unknown), rest(known));
+      // This server may send 6 emails a day, and a test further down counts them.
+      assert.ok(await until(() => mailCount(closed, "flood-known@example.com") === 5));
+      closed.db().prepare("delete from limit_counter").run();
+    });
+
+    test("20 sign-in emails to one address in a day, then 429", async () => {
+      const email = "flood-day@example.com";
+      const max = LIMITS.signInEmailsPerAddressPerDay.max;
+      const codes = [];
+      for (let i = 0; i <= max; i++) {
+        // A quarter of an hour passes after every five.
+        if (i % 5 === 0) open.db().prepare("delete from limit_counter where key like 'email:%'").run();
+        codes.push((await call(open, ASK, { body: { email }, ip: freshIp() })).status);
+      }
+      assert.deepEqual(codes, [...Array(max).fill(200), 429]);
+      // How long to wait: until the day ends, UTC.
+      open.db().prepare("delete from limit_counter where key like 'email:%'").run();
+      const { retryAfter } = (await call(open, ASK, { body: { email }, ip: freshIp() })).body as { retryAfter: number };
+      assert.ok(Math.abs(retryAfter - (86_400 - (Date.now() / 1000) % 86_400)) < 5, String(retryAfter));
+      assert.ok(await until(() => mailCount(open, email) >= max));
+      await sleep(300);
+      assert.equal(mailCount(open, email), max);
+    });
+
     test("20 sign-in emails per IP, then 429", async () => {
       const ip = freshIp();
       const codes = [];
-      for (let i = 0; i < 21; i++) codes.push((await call(open, "/api/auth/sign-in/magic-link", { body: { email: `spray${i}@example.com` }, ip })).status);
+      for (let i = 0; i < 21; i++) codes.push((await call(open, ASK, { body: { email: `spray${i}@example.com` }, ip })).status);
       assert.deepEqual(codes, [...Array(20).fill(200), 429]);
     });
 
@@ -574,10 +876,7 @@ describe(`accounts on ${runtime}`, () => {
     });
 
     test("the session cookie is host-only, HttpOnly, Secure and SameSite=Lax", async () => {
-      const ip = freshIp();
-      await call(open, "/api/auth/sign-in/magic-link", { body: { email: "cookie@example.com" }, ip });
-      const token = await mailFor(open, "cookie@example.com");
-      const r = await call(open, "/api/sign-in/link", { body: { token }, ip });
+      const r = await enter(open, await askFor(open, "cookie@example.com"));
       const set = r.headers.getSetCookie().find((c) => c.startsWith("__Host-sw_session="))!;
       assert.match(set, /; Path=\/(;|$)/);
       assert.match(set, /; HttpOnly/);
@@ -586,16 +885,19 @@ describe(`accounts on ${runtime}`, () => {
       assert.doesNotMatch(set, /Domain=/i);
     });
 
-    test("what is stored: hashed link tokens, no IP or browser string on sessions", async () => {
+    test("what is stored: a hash of the code and the ticket together, no IP or browser string on sessions", async () => {
       await signIn(open, "stored@example.com");
       const sessions = open.db().prepare("select ip_address, user_agent from session where user_id = (select id from user where email = ?)").all("stored@example.com");
       for (const s of sessions) assert.deepEqual(s, { ip_address: null, user_agent: null });
-      await call(open, "/api/auth/sign-in/magic-link", { body: { email: "stored@example.com" }, ip: freshIp() });
-      const token = await mailFor(open, "stored@example.com", 1);
-      const rows = open.db().prepare("select identifier from verification").all() as { identifier: string }[];
-      assert.ok(!rows.some((r) => r.identifier.includes(token)), "the token itself is not in the database");
+      const { ask, code } = await askFor(open, "stored@example.com");
+      const ticket = ask.split("=")[1];
+      const sha = async (text: string) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("base64url");
+      const [row] = open.db().prepare("select id, identifier, value from verification where value like '%stored@example.com%'").all() as Record<string, string>[];
+      assert.deepEqual(row, { id: await sha(ticket), identifier: `magic-link:${await sha(`${ticket}.${code}`)}`, value: JSON.stringify({ type: "magic-link", email: "stored@example.com" }) });
+      // Without the ticket the code cannot be looked for: its own hash is nowhere.
+      assert.ok(!JSON.stringify(open.db().prepare("select * from verification").all()).includes(await sha(code)));
       const keys = open.db().prepare("select key from limit_counter").all() as { key: string }[];
-      assert.ok(!keys.some((k) => k.key.includes("@") || k.key.includes("10.9.")), "counters hold no address or IP");
+      assert.ok(!keys.some((k) => k.key.includes("@") || k.key.includes("10.9.") || k.key.includes(ticket)), "counters hold no address, IP or ticket");
     });
 
     test("every new person gets a personal organization as its one Owner", async () => {
@@ -631,7 +933,7 @@ describe(`accounts on ${runtime}`, () => {
         const to = new URL(r.headers.get("location")!, open.base);
         assert.equal(to.href, `${open.base}/`, `${JSON.stringify(next)} went to ${r.headers.get("location")}`);
       }
-      // The same rule on the email link, which answers with the page to go to.
+      // The same rule on the code, which answers with the page to go to.
       for (const next of ["//evil.example", "https://evil.example/", "/\\evil.example"]) assert.equal((await signInTo(open, email, next)).next, "/", next);
       // A path on this site is kept, query included; first-timers go through the welcome page with it.
       const ok = await call(open, `/api/sign-in/next?next=${encodeURIComponent("/account?tab=1")}`, { cookie });
@@ -645,7 +947,7 @@ describe(`accounts on ${runtime}`, () => {
     test("open redirect: the welcome page does not follow a return path to another site", async () => {
       const ctx = await newContext(open);
       const page = await ctx.newPage();
-      assert.equal((await linkSignIn(open, page, "welcome-redirect@example.com")).pathname, "/welcome");
+      assert.equal((await codeSignIn(open, page, "welcome-redirect@example.com")).pathname, "/welcome");
       await page.goto(`${open.base}/welcome?next=${encodeURIComponent("//evil.example/")}`);
       await page.getByRole("button", { name: "Skip for now" }).click();
       await page.waitForURL((u) => u.pathname === "/");
@@ -750,7 +1052,7 @@ describe(`accounts on ${runtime}`, () => {
       assert.equal(count(open, "select count(*) as n from organization where id = ?", org.id), 0);
     });
 
-    test("delete my data also removes invitations and waiting links for the address, in any letter case", async () => {
+    test("delete my data also removes invitations and waiting codes for the address, in any letter case", async () => {
       const email = "mixed-case@example.com";
       const cookie = await signIn(open, email);
       await signIn(open, "inviter@example.com");
@@ -771,9 +1073,14 @@ describe(`accounts on ${runtime}`, () => {
         JSON.stringify({ type: "magic-link", email: "MIXED-CASE@example.com" }),
         Date.now() + 300_000,
       );
+      const waiting = await askFor(open, email);
+      assert.equal(count(open, "select count(*) as n from verification where lower(value) like ?", `%${email}%`), 2);
       assert.equal((await call(open, "/api/account/delete", { body: {}, cookie })).status, 200);
       assert.equal(count(open, "select count(*) as n from invitation where lower(email) = ?", email), 0);
       assert.equal(count(open, "select count(*) as n from verification where lower(value) like ?", `%${email}%`), 0);
+      const used = await enter(open, waiting);
+      assert.deepEqual([used.status, used.body.error, used.cookie], [400, "wrong_code", null], "the code sent before does not bring the account back");
+      assert.equal(userCount(open, email), 0);
     });
 
     test("organization routes with no page answer 404", async () => {
@@ -807,15 +1114,15 @@ describe(`accounts on ${runtime}`, () => {
 
     test("IPv6 addresses in one /64 share one per-IP limit", async () => {
       const codes = [];
-      for (let i = 0; i < 21; i++) codes.push((await call(open, MAGIC, { body: { email: `v6-${i}@example.com` }, ip: `2001:db8:64:1:${(i + 1).toString(16)}::${i + 7}` })).status);
+      for (let i = 0; i < 21; i++) codes.push((await call(open, ASK, { body: { email: `v6-${i}@example.com` }, ip: `2001:db8:64:1:${(i + 1).toString(16)}::${i + 7}` })).status);
       assert.deepEqual(codes, [...Array(20).fill(200), 429]);
     });
 
-    test("whoever asks for a link cannot name the new account, and names are cleaned", async () => {
+    test("whoever asks for a code cannot name the new account, and names are cleaned", async () => {
       const email = "named-by-stranger@example.com";
-      const r = await call(open, MAGIC, { body: { email, name: "Your account is suspended\ncall +1 555 0100 now\u202e" + "x".repeat(300) }, ip: freshIp() });
+      const r = await call(open, ASK, { body: { email, name: "Your account is suspended\ncall +1 555 0100 now\u202e" + "x".repeat(300) }, ip: freshIp() });
       assert.equal(r.status, 200);
-      const used = await call(open, "/api/sign-in/link", { body: { token: await mailFor(open, email) }, ip: freshIp() });
+      const used = await enter(open, { ask: r.ask, code: await codeFor(open, email) });
       const me = await call(open, "/api/me", { cookie: used.cookie });
       assert.equal((me.body.user as { name: string }).name, "");
       assert.equal((me.body.organization as { name: string }).name, "named-by-stranger");
@@ -897,60 +1204,32 @@ describe(`accounts on ${runtime}`, () => {
           }
       };
       // With a Content-Length, and sent in chunks without one (read only up to the limit).
-      for (const chunked of [false, true]) assert.deepEqual(await refused(MAGIC, chunked), { status: 413, body: JSON.stringify({ error: "too_large" }) }, `chunked: ${chunked}`);
+      for (const chunked of [false, true]) assert.deepEqual(await refused(ASK, chunked), { status: 413, body: JSON.stringify({ error: "too_large" }) }, `chunked: ${chunked}`);
       // Better Auth's own routes sit behind the same limit.
       assert.equal((await refused("/api/auth/sign-out", false)).status, 413);
       // Under the limit is read as before.
-      assert.equal((await call(open, MAGIC, { body: { email: "small-body@example.com", pad: "x".repeat(60 * 1024) }, ip: freshIp() })).status, 200);
-      await mailFor(open, "small-body@example.com");
+      assert.equal((await call(open, ASK, { body: { email: "small-body@example.com", pad: "x".repeat(60 * 1024) }, ip: freshIp() })).status, 200);
+      await codeFor(open, "small-body@example.com");
       assert.equal(mailCount(open, "big-body@example.com"), 0);
     });
 
     test("a body that is not JSON gets 400 and no error line in the log", async () => {
       const from = open.log().length;
       const cookie = await signIn(open, "malformed@example.com");
-      for (const path of ["/api/sign-in/link", "/api/sign-in/link/address", "/api/organization/name", "/api/setup", "/api/account/delete", MAGIC]) {
-        const r = await call(open, path, { body: '{"token": "abc', cookie, ip: freshIp() });
+      for (const path of [CHECK, "/api/organization/name", "/api/setup", "/api/account/delete", ASK]) {
+        const r = await call(open, path, { body: '{"code": "12', cookie, ip: freshIp() });
         assert.equal(r.status, 400, `${path}: ${JSON.stringify(r.body)}`);
       }
       await sleep(300);
       assert.doesNotMatch(logSince(open, from), /request_failed/);
     });
 
-    test("looking up whose link it is does not use up the presses of Continue", async () => {
-      const ip = freshIp();
-      for (let i = 0; i < 30; i++) assert.equal((await call(open, "/api/sign-in/link/address", { body: { token: `wrong-${i}` }, ip })).status, 400);
-      const email = "busy-office@example.com";
-      await call(open, MAGIC, { body: { email }, ip });
-      const token = await mailFor(open, email);
-      assert.equal((await call(open, "/api/sign-in/link/address", { body: { token }, ip })).status, 429, "the 31st lookup from this IP");
-      assert.equal((await call(open, "/api/sign-in/link", { body: { token }, ip })).status, 200, "Continue still works");
-    });
-
-    test("the link page can say whose link it is, without using it up", async () => {
-      const ip = freshIp();
-      const email = "whose@example.com";
-      await call(open, MAGIC, { body: { email }, ip });
-      const token = await mailFor(open, email);
-      const look = await call(open, "/api/sign-in/link/address", { body: { token }, ip });
-      assert.equal(look.status, 200);
-      assert.deepEqual(look.body, { email });
-      for (const bad of ["x".repeat(32), `${token}x`, token.slice(1)]) {
-        const r = await call(open, "/api/sign-in/link/address", { body: { token: bad }, ip });
-        assert.equal(r.status, 400, bad);
-        assert.ok(!JSON.stringify(r.body).includes("@"), "a wrong token learns nothing");
-      }
-      assert.equal((await call(open, "/api/sign-in/link", { body: { token }, ip })).status, 200, "the link still works after the look");
-      assert.equal((await call(open, "/api/sign-in/link/address", { body: { token }, ip })).status, 400, "a used link says nothing");
-    });
-
-    test("a failing database query logs no email address or token", async () => {
+    test("a failing database query logs no email address, code or token", async () => {
       const email = "log-leak@example.com";
       const cookie = await signIn(open, email);
       const sessionToken = decodeURIComponent(cookie.split("=")[1]).split(".")[0];
-      // A link waiting for the address, so "delete my data" has a row to remove where the trigger below fails.
-      await call(open, MAGIC, { body: { email }, ip: freshIp() });
-      const token = await mailFor(open, email, 1);
+      // A code waiting for the address, so "delete my data" has a row to remove where the trigger below fails.
+      const { ask, code } = await askFor(open, email);
       const db = open.db();
       db.exec("create trigger fail_delete before delete on verification begin select raise(abort, 'forced failure'); end");
       let from = open.log().length;
@@ -964,16 +1243,15 @@ describe(`accounts on ${runtime}`, () => {
       await sleep(500);
       let written = logSince(open, from);
       assert.match(written, /"event":"request_failed"/);
-      for (const secret of [email, token, sessionToken]) assert.ok(!written.includes(secret), `the log has ${secret}:\n${written}`);
-      // A failure inside Better Auth: a sign-in link it cannot store. The answer is the route's own all the same (it
-      // goes before Better Auth is asked), and the failure is logged after it.
+      for (const secret of [email, code, ask.split("=")[1], sessionToken]) assert.ok(!written.includes(secret), `the log has ${secret}:\n${written}`);
+      // A code that cannot be stored. The answer went before that was tried, so it is the same; the failure is logged.
       const other = "log-leak-2@example.com";
       db.exec("create trigger fail_insert before insert on verification begin select raise(abort, 'forced failure'); end");
       from = open.log().length;
       try {
-        const r = await call(open, MAGIC, { body: { email: other }, ip: freshIp() });
+        const r = await call(open, ASK, { body: { email: other }, ip: freshIp() });
         assert.equal(r.status, 200);
-        assert.deepEqual(r.body, { status: true });
+        assert.deepEqual(r.body, { ok: true });
         assert.ok(await until(() => logSince(open, from).includes('"event":"sign_in_email_failed"')), "the failure was logged");
       } finally {
         db.exec("drop trigger fail_insert");
@@ -986,26 +1264,27 @@ describe(`accounts on ${runtime}`, () => {
       const r = await call(open, "/api/openapi.json");
       assert.equal(r.status, 200);
       const paths = Object.keys(r.body.paths as object);
-      for (const p of ["/api/sign-in/link", "/api/sign-in/next", "/api/organization/name", "/api/me", "/api/account/delete", "/api/auth/sign-in/magic-link"]) assert.ok(paths.includes(p), p);
+      for (const p of [ASK, CHECK, "/api/sign-in/next", "/api/organization/name", "/api/me", "/api/account/delete", "/api/account/fresh-code"]) assert.ok(paths.includes(p), p);
+      assert.deepEqual(paths.filter((p) => /magic|link(?!-social)/.test(p)), [], "no route for sign-in links");
     });
   });
 
   describe("with Turnstile on", () => {
     // First on this server: nothing has counted toward a limit there yet, so the next request that does sweeps.
-    test("expired sign-in links, states and sessions are deleted", async () => {
+    test("expired sign-in codes, states and sessions are deleted", async () => {
       const db = guarded.db();
       const past = Date.now() - 60_000;
       const later = Date.now() + 3_600_000;
       const userId = crypto.randomUUID();
       db.prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)").run(userId, "sweep@example.com");
-      const link = db.prepare("insert into verification (id, identifier, value, expires_at) values (?, ?, '{}', ?)");
-      link.run(crypto.randomUUID(), "sweep-expired", past);
-      link.run(crypto.randomUUID(), "sweep-live", later);
+      const row = db.prepare("insert into verification (id, identifier, value, expires_at) values (?, ?, '{}', ?)");
+      row.run(crypto.randomUUID(), "sweep-expired", past);
+      row.run(crypto.randomUUID(), "sweep-live", later);
       const session = db.prepare("insert into session (id, token, user_id, expires_at, created_at, updated_at) values (?, ?, ?, ?, ?, ?)");
       session.run(crypto.randomUUID(), "sweep-expired", userId, past, past, past);
       session.run(crypto.randomUUID(), "sweep-live", userId, later, Date.now(), Date.now());
-      // Any request that counts toward a limit: here, asking whose a (wrong) link is.
-      assert.equal((await call(guarded, "/api/sign-in/link/address", { body: { token: "wrong" }, ip: freshIp() })).status, 400);
+      // Any request that counts toward a limit: here, a code nobody asked for.
+      assert.equal((await enter(guarded, { ask: null, code: "000000" })).status, 400);
       assert.deepEqual(db.prepare("select identifier from verification where identifier like 'sweep-%'").all(), [{ identifier: "sweep-live" }]);
       assert.deepEqual(db.prepare("select token from session where token like 'sweep-%'").all(), [{ token: "sweep-live" }]);
     });
@@ -1014,23 +1293,71 @@ describe(`accounts on ${runtime}`, () => {
       const ip = freshIp();
       const asked = await turnstileAsked();
       const codes = [];
-      for (let i = 0; i < 10; i++) codes.push((await call(guarded, MAGIC, { body: { email: `not-an-address-${i}` }, ip })).status);
-      for (let i = 0; i < 10; i++) codes.push((await call(guarded, MAGIC, { body: { email: `robot${i}@example.com` }, ip, captcha: "junk" })).status);
-      for (let i = 0; i < 5; i++) codes.push((await call(guarded, MAGIC, { body: { email: `robot-late${i}@example.com` }, ip, captcha: "junk" })).status);
+      for (let i = 0; i < 10; i++) codes.push((await call(guarded, ASK, { body: { email: `not-an-address-${i}` }, ip })).status);
+      for (let i = 0; i < 10; i++) codes.push((await call(guarded, ASK, { body: { email: `robot${i}@example.com` }, ip, captcha: "junk" })).status);
+      for (let i = 0; i < 5; i++) codes.push((await call(guarded, ASK, { body: { email: `robot-late${i}@example.com` }, ip, captcha: "junk" })).status);
       assert.deepEqual(codes, [...Array(10).fill(400), ...Array(10).fill(403), ...Array(5).fill(429)]);
       assert.equal((await turnstileAsked()) - asked, 10, "Cloudflare asked once per check below the limit, and not after");
       // A passing answer from another IP still gets its email.
-      assert.equal((await call(guarded, MAGIC, { body: { email: "human@example.com" }, ip: freshIp(), captcha: "pass" })).status, 200);
-      await mailFor(guarded, "human@example.com");
+      assert.equal((await call(guarded, ASK, { body: { email: "human@example.com" }, ip: freshIp(), captcha: "pass" })).status, 200);
+      await codeFor(guarded, "human@example.com");
     });
 
-    test("a fresh link for delete my data needs no Turnstile answer", async () => {
-      const email = "fresh-link@example.com";
+    test("a new code from the code step needs a new Turnstile answer, and gets one", async () => {
+      const email = "again-guarded@example.com";
       const ctx = await newContext(guarded);
-      // Cloudflare's widget, stood in for by one that answers "pass" at once.
-      await ctx.route("https://challenges.cloudflare.com/**", (route) =>
-        route.fulfill({ contentType: "text/javascript", body: `window.turnstile={render(el,o){setTimeout(()=>o.callback("pass"));return "w"},reset(){}}` }),
-      );
+      await passingWidget(ctx);
+      const page = await ctx.newPage();
+      await page.goto(`${guarded.base}/sign-in`);
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      const code = await codeFor(guarded, email);
+      for (const says of ["2 tries left", "One try left", "Too many wrong tries"]) {
+        await typeCode(page, wrong(code));
+        await page.getByRole("alert").filter({ hasText: says }).waitFor();
+      }
+      const asked = await turnstileAsked();
+      await page.getByRole("button", { name: "Send a new code", exact: true }).click();
+      await page.getByRole("status").filter({ hasText: "You asked for a new code" }).waitFor();
+      assert.equal((await turnstileAsked()) - asked, 1);
+      await typeCode(page, await codeFor(guarded, email, 1));
+      await page.waitForURL(`${guarded.base}/welcome`);
+      await ctx.close();
+    });
+
+    test("Turnstile blocked, or failing: says so, and can be tried again, on the form and in the code step", async () => {
+      const ctx = await newContext(guarded);
+      const page = await ctx.newPage();
+      const failed = page.getByRole("alert").filter({ hasText: "The check that you are a person did not load." });
+      const again = page.getByRole("button", { name: "Try again" });
+      const send = page.getByRole("button", { name: "Email me a code" });
+      // The form, with the script blocked (newContext lets nothing out), and then not.
+      await page.goto(`${guarded.base}/sign-in`);
+      await page.getByLabel("Email address").fill("blocked-check@example.com");
+      await failed.waitFor();
+      assert.ok(await send.isDisabled());
+      await passingWidget(ctx);
+      await again.click();
+      await send.click();
+      await boxes(page).first().waitFor();
+      assert.equal(await failed.count(), 0);
+      // The code step, a while later, with a box that reports an error.
+      await page.evaluate(() => sessionStorage.setItem("statuswire:code-step", JSON.stringify({ ...JSON.parse(sessionStorage.getItem("statuswire:code-step")!), at: Date.now() - 60_000 })));
+      await failingWidget(ctx);
+      await page.reload();
+      await page.getByRole("button", { name: "Send a new code", exact: true }).click();
+      await failed.waitFor();
+      await page.evaluate(() => Object.assign(window, { widgetWorks: true }));
+      await again.click();
+      await page.getByRole("status").filter({ hasText: "You asked for a new code" }).waitFor();
+      assert.equal(await failed.count(), 0);
+      await ctx.close();
+    });
+
+    test("signing in again to delete my data: in place, with no Turnstile answer", async () => {
+      const email = "fresh-code@example.com";
+      const ctx = await newContext(guarded);
+      await passingWidget(ctx);
       const page = await ctx.newPage();
       await browserSignIn(guarded, page, email);
       // The sign-in is now older than 5 minutes.
@@ -1039,12 +1366,22 @@ describe(`accounts on ${runtime}`, () => {
       await page.getByText("this step needs a new one").waitFor();
       const asked = await turnstileAsked();
       const before = mailCount(guarded, email);
-      await page.getByRole("button", { name: "Email me a link" }).click();
-      await page.getByText("A link is on its way").waitFor();
-      await mailFor(guarded, email, before);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      await page.getByText(`A code is on its way to ${email}`).waitFor();
+      const code = await codeFor(guarded, email, before);
       assert.equal(await turnstileAsked(), asked, "no Turnstile check for a signed-in person's own address");
+      await typeCode(page, code);
+      // The same dialog, with its button back, and nothing deleted by the last digit or an Enter after it.
+      await page.getByText("You are signed in again").waitFor();
+      await page.keyboard.press("Enter");
+      await sleep(300);
+      assert.equal(new URL(page.url()).pathname, "/settings/profile");
+      assert.equal(userCount(guarded, email), 1);
+      await page.getByRole("alertdialog").getByRole("button", { name: "Delete my account" }).click();
+      await page.getByText("Your account is deleted").waitFor();
+      assert.equal(userCount(guarded, email), 0);
       // Signed out, the route sends nothing.
-      assert.equal((await call(guarded, "/api/account/fresh-link", { body: {}, ip: freshIp() })).status, 401);
+      assert.equal((await call(guarded, "/api/account/fresh-code", { body: {}, ip: freshIp() })).status, 401);
       await ctx.close();
     });
   });
@@ -1059,30 +1396,58 @@ describe(`accounts on ${runtime}`, () => {
       const code = String(line?.code);
       assert.match(code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
       assert.equal((await call(closed, "/api/setup", { body: { code: "AAAA-BBBB-CCCC", email: "admin@example.com" }, ip: freshIp() })).status, 403);
-      // An address that already has an account would get a link and no admin role: refused, and nothing is sent.
+      // An address that already has an account would get a code and no admin role: refused, and nothing is sent.
       closed.db().prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)").run(crypto.randomUUID(), "had-account@example.com");
       const taken = await call(closed, "/api/setup", { body: { code, email: "Had-Account@example.com" }, ip: freshIp() });
       assert.deepEqual([taken.status, taken.body.error], [409, "account_exists"]);
-      assert.equal((await call(closed, "/api/setup", { body: { code, email: "admin@example.com" }, ip: freshIp() })).status, 200);
-      const token = await mailFor(closed, "admin@example.com");
-      const used = await call(closed, "/api/sign-in/link", { body: { token }, ip: freshIp() });
-      assert.equal(used.status, 200);
-      const me = await call(closed, "/api/me", { cookie: used.cookie });
+      // On the page, in one tab: the setup code, then the code from the email.
+      const ctx = await newContext(closed);
+      const page = await ctx.newPage();
+      await page.goto(`${closed.base}/setup`);
+      await page.getByLabel("Setup code").fill(code.toLowerCase());
+      await page.getByLabel("Email address").fill("admin@example.com");
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      await page.getByText("A code is on its way to admin@example.com").waitFor();
+      const first = await codeFor(closed, "admin@example.com");
+      await typeCode(page, wrong(first));
+      await page.getByText("That code is not right, or it is from an older email. 2 tries left.").waitFor();
+      // Loaded again: still the code step. "Use a different email" goes back to the form, address filled in.
+      await page.reload();
+      await boxes(page).first().waitFor();
+      await page.getByRole("button", { name: "Use a different email" }).click();
+      assert.equal(await page.getByLabel("Email address").inputValue(), "admin@example.com");
+      await page.getByLabel("Setup code").fill(code);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      await boxes(page).first().waitFor();
+      await typeCode(page, await codeFor(closed, "admin@example.com", 1));
+      await page.waitForURL(`${closed.base}/welcome`);
+      const cookie = await cookieOf(ctx);
+      await ctx.close();
+      const me = await call(closed, "/api/me", { cookie });
       assert.equal((me.body.user as { instanceAdmin: boolean }).instanceAdmin, true);
       assert.equal((me.body.organization as { role: string }).role, "owner");
       assert.equal((await call(closed, "/api/setup", { body: { code, email: "second@example.com" }, ip: freshIp() })).status, 409);
       assert.equal((closed.db().prepare("select count(*) as n from verification where identifier like 'instance-setup%'").get() as { n: number }).n, 0, "setup codes are gone");
       // The instance admin cannot act as anyone else.
-      const imp = await call(closed, "/api/auth/admin/impersonate-user", { body: { userId: "x" }, cookie: used.cookie });
+      const imp = await call(closed, "/api/auth/admin/impersonate-user", { body: { userId: "x" }, cookie });
       assert.equal(imp.status, 404);
     });
 
     test("an unknown address gets the same answer as a known one, and no email", async () => {
-      const known = await call(closed, MAGIC, { body: { email: "admin@example.com" }, ip: freshIp() });
-      const unknown = await call(closed, MAGIC, { body: { email: "stranger@example.com" }, ip: freshIp() });
+      const known = await call(closed, ASK, { body: { email: "admin@example.com" }, ip: freshIp() });
+      const unknown = await call(closed, ASK, { body: { email: "stranger@example.com" }, ip: freshIp() });
       assert.equal(known.status, 200);
       assert.deepEqual(seen(unknown), seen(known));
-      await mailFor(closed, "admin@example.com", 1);
+      // The ticket too: both get one, new and of the same shape.
+      for (const r of [known, unknown]) assert.match(r.headers.getSetCookie().join("\n"), /^__Host-sw_ask=[\w-]{43}; Max-Age=300; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+      assert.notEqual(known.ask, unknown.ask);
+      const code = await codeFor(closed, "admin@example.com", 2);
+      // Nor do wrong tries tell: the same three answers, and the same one after them.
+      for (let i = 0; i < 4; i++) {
+        const [a, b] = [await enter(closed, { ask: known.ask, code: wrong(code) }), await enter(closed, { ask: unknown.ask, code: wrong(code) })];
+        assert.equal(a.status, 400);
+        assert.deepEqual(seen(b), seen(a), `try ${i + 1}`);
+      }
       await sleep(600);
       assert.equal(mailCount(closed, "stranger@example.com"), 0);
       assert.equal(userCount(closed, "stranger@example.com"), 0);
@@ -1090,7 +1455,7 @@ describe(`accounts on ${runtime}`, () => {
 
     test("a body type that only starts with application/json is refused, the same with an account or without", async () => {
       closed.db().prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)").run(crypto.randomUUID(), "typed@example.com");
-      const ask = (email: string) => call(closed, MAGIC, { body: { email }, ip: freshIp(), type: "application/jsonx" });
+      const ask = (email: string) => call(closed, ASK, { body: { email }, ip: freshIp(), type: "application/jsonx" });
       const known = await ask("typed@example.com");
       const unknown = await ask("untyped@example.com");
       assert.equal(known.status, 403);
@@ -1099,23 +1464,23 @@ describe(`accounts on ${runtime}`, () => {
       assert.equal(mailCount(closed, "typed@example.com"), 0);
     });
 
-    test("strangers cannot spend the daily email budget, and people with an account still get links once it is spent", async () => {
+    test("strangers cannot spend the daily email budget, and people with an account still get codes once it is spent", async () => {
       // Addresses with no account: no email, so nothing is taken from the budget (6 a day on this server).
       const ended = askEnds(closed);
-      for (let i = 0; i < 10; i++) assert.equal((await call(closed, MAGIC, { body: { email: `budget-stranger${i}@example.com` }, ip: freshIp() })).status, 200, `stranger ${i}`);
+      for (let i = 0; i < 10; i++) assert.equal((await call(closed, ASK, { body: { email: `budget-stranger${i}@example.com` }, ip: freshIp() })).status, 200, `stranger ${i}`);
       await until(() => askEnds(closed) >= ended + 10);
       assert.ok(!events(closed).some((e) => e.event === "email_budget_reached"), "ten strangers spent nothing");
-      // People with accounts, put in by hand: each email counts, the budget runs out, and they all still get their link.
+      // People with accounts, put in by hand: each email counts, the budget runs out, and they all still get their code.
       const people = Array.from({ length: 8 }, (_, i) => `budget-member${i}@example.com`);
       const insert = closed.db().prepare("insert into user (id, name, email, email_verified) values (?, '', ?, 1)");
       for (const email of people) insert.run(crypto.randomUUID(), email);
       const answers = [];
-      for (const email of people) answers.push(await call(closed, MAGIC, { body: { email }, ip: freshIp() }));
+      for (const email of people) answers.push(await call(closed, ASK, { body: { email }, ip: freshIp() }));
       assert.deepEqual(answers.map((a) => a.status), Array(8).fill(200));
-      for (const email of people) await mailFor(closed, email);
+      for (const email of people) await codeFor(closed, email);
       assert.ok(events(closed).some((e) => e.event === "email_budget_reached"));
       // Spent or not, an unknown address gets the same answer.
-      const unknown = await call(closed, MAGIC, { body: { email: "budget-late-stranger@example.com" }, ip: freshIp() });
+      const unknown = await call(closed, ASK, { body: { email: "budget-late-stranger@example.com" }, ip: freshIp() });
       assert.deepEqual(seen(unknown), seen(answers.at(-1)!));
     });
   });

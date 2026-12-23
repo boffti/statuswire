@@ -29,7 +29,7 @@
   "vars": {
     "MODE": "accounts",
     "BASE_URL": "https://app.statuswire.foo",
-    // closed: only people who already have an account get sign-in links. Must match SIGNUP in `pnpm deploy:wall`.
+    // closed: only people who already have an account get sign-in codes. Must match SIGNUP in `pnpm deploy:wall`.
     "SIGNUP": "closed",
     "MAIL": "ses",
     "MAIL_FROM": "statuswire <sign-in@mail.statuswire.foo>",

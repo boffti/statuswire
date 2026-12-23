@@ -30,7 +30,7 @@ const ALWAYS = {
 const OPTIONAL = {
   google: { name: "Google sign-in", what: "Sends Google's one-time code and gets back your name and email. The tokens aren't kept." },
   github: { name: "GitHub sign-in", what: "Swaps GitHub's one-time code for a token, reads your name and email once, and doesn't keep the token." },
-  mail: { name: "Sign-in emails", what: "Sends your email address and the sign-in link to Amazon SES, or to the install's own mail server." },
+  mail: { name: "Sign-in emails", what: "Sends your email address and the sign-in code to Amazon SES, or to the install's own mail server." },
   turnstile: { name: "Bot check", what: "Shows Cloudflare's check on the sign-in page, then confirms the answer with Cloudflare without your email or IP address." },
   views: {
     name: "Page-view counting",

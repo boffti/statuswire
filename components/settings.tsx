@@ -5,8 +5,9 @@
 import { CircleUserRoundIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { createContext, use, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
+import { CodeEntry } from "@/components/code-entry";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -16,7 +17,7 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
-import { type Answer, api, initials, keepReturnTo, type Me, type Organization, type Organizations, said } from "@/lib/accounts-api";
+import { type Answer, api, CODE_MS, initials, type Me, type Organization, type Organizations, said } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 import { ask, askAll, type Known, ME, ORGANIZATIONS, useAnswer } from "@/lib/answers";
 import { signInHref, useMeKnown } from "@/lib/use-me";
@@ -32,29 +33,11 @@ export const useAccount = () => use(AccountContext)!;
 
 // ---------- the frame ----------
 
-const still = () => () => {};
-const wantedOrganization = () => new URLSearchParams(location.search).get("organization");
-
 export function SettingsFrame({ children }: { children: ReactNode }) {
   const { data: me, problem } = useMeKnown();
   const organizations = useAnswer<Organizations>(hasOrganizations && me ? ORGANIZATIONS : null);
   const [deleted, setDeleted] = useState(false);
   const list = organizations.data?.organizations;
-
-  // Back from signing in again (see backHere): a new sign-in opens the person's first organization, so open the one they
-  // were working on before showing anything about it.
-  const wanted = useSyncExternalStore(still, wantedOrganization, () => null);
-  const [settled, setSettled] = useState(false);
-  const moving = useRef(false);
-  useEffect(() => {
-    if (!wanted || !list || moving.current) return;
-    moving.current = true;
-    void (async () => {
-      if (list.some((o) => o.id === wanted && !o.active)) await openOrganization(wanted);
-      history.replaceState(null, "", location.pathname);
-      setSettled(true);
-    })();
-  }, [wanted, list]);
 
   const body = deleted ? (
     <Notice title={S.goneTitle} text={S.gone} action={<Button variant="outline" size="sm" render={<Link href="/" />}>{T.backToWall}</Button>} />
@@ -62,7 +45,7 @@ export function SettingsFrame({ children }: { children: ReactNode }) {
     <AccountContext value={{ me, organizations, organization: list?.find((o) => o.active), onDeleted: () => setDeleted(true) }}>
       <div className="flex min-h-0 flex-1 gap-10 px-5 py-6 max-md:flex-col max-md:gap-6 sm:px-8 lg:overflow-y-auto">
         <SettingsNav organization={list?.find((o) => o.active)} />
-        <div className="min-w-0 max-w-3xl flex-1 space-y-10 pb-8">{hasOrganizations && wanted && !settled && !organizations.problem ? <Loading /> : children}</div>
+        <div className="min-w-0 max-w-3xl flex-1 space-y-10 pb-8">{children}</div>
       </div>
     </AccountContext>
   ) : me === null ? (
@@ -233,18 +216,24 @@ export const Problem = ({ text }: { text: string }) => (
 export const outdated = (r: Answer) => ["not_found", "changed_meanwhile", "not_allowed"].includes(r.data.error ?? "");
 
 // Asks before something is removed, and stays open with the reason when the server refuses. For what needs a recent
-// sign-in, the server's sign_in_again turns the dialog into the offer of a new link.
+// sign-in, the server's sign_in_again turns the dialog into signing in again, and then back into the question.
 export function Confirm({ trigger, title, text, go, keep, act, after }: { trigger: ReactElement; title: string; text: ReactNode; go: string; keep?: string; act: () => Promise<Answer>; after: () => unknown }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<Answer | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const stale = refused?.data.error === "sign_in_again";
+  const blocked = stale && !signedIn;
+  const reset = () => {
+    setRefused(null);
+    setSignedIn(false);
+  };
   return (
     <AlertDialog
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (o) setRefused(null);
+        if (o) reset();
       }}
     >
       <AlertDialogTrigger render={trigger} />
@@ -253,15 +242,16 @@ export function Confirm({ trigger, title, text, go, keep, act, after }: { trigge
           <AlertDialogTitle className="leading-snug break-words">{title}</AlertDialogTitle>
           <AlertDialogDescription render={<div />} className="space-y-2 break-words">{text}</AlertDialogDescription>
         </AlertDialogHeader>
-        {refused && <div className="px-6 pb-6">{stale ? <SignInAgain /> : <Problem text={said(refused)} />}</div>}
+        {refused && <div className="px-6 pb-6">{stale ? <SignInAgain onDone={() => setSignedIn(true)} /> : <Problem text={said(refused)} />}</div>}
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>{stale ? S.close : (keep ?? S.cancel)}</AlertDialogClose>
-          {!stale && (
+          <AlertDialogClose render={<Button variant="ghost" />}>{blocked ? S.close : (keep ?? S.cancel)}</AlertDialogClose>
+          {!blocked && (
             <Button
               variant="destructive"
               loading={busy}
               onClick={async () => {
                 setBusy(true);
+                reset();
                 const r = await act();
                 setBusy(false);
                 if (!r.ok) {
@@ -283,18 +273,46 @@ export function Confirm({ trigger, title, text, go, keep, act, after }: { trigge
 
 // ---------- signing in again ----------
 
-// This screen, for after the sign-in. With the organization it is about: a new sign-in opens the person's first one.
-const backHere = (organization: Organization | undefined) => location.pathname + (organization ? `?organization=${encodeURIComponent(organization.id)}` : "");
-
-export function SignInAgain() {
-  const { me, organization } = useAccount();
+// In place, so whatever was open stays as it was: a code by email, typed in here. onDone: the step that was refused can
+// be tried again. What was refused is not done by itself; the person presses for it once more.
+export function SignInAgain({ onDone }: { onDone?: () => void }) {
+  const { me } = useAccount();
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
-  if (answer?.ok)
+  const [since, setSince] = useState<number | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
+  const says = useRef<HTMLDivElement>(null);
+  const lead = useId();
+  const send = () => api("/api/account/fresh-code", {}, { giveUpMs: CODE_MS });
+  // The boxes are gone, so the focus goes to the words in their place, and not to a button: an Enter pressed after the
+  // last digit must not delete anything.
+  useEffect(() => {
+    if (signedIn) says.current?.focus();
+  }, [signedIn]);
+
+  if (signedIn)
     return (
-      <Alert variant="success">
-        <AlertDescription>{T.fresh.sent(me.user.email)}</AlertDescription>
+      <Alert ref={says} tabIndex={-1} role="status" variant="success" className="outline-none">
+        <AlertDescription>{T.fresh.done}</AlertDescription>
       </Alert>
+    );
+  if (since)
+    return (
+      <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 text-left">
+        <p id={lead} className="text-sm break-words text-muted-foreground">{T.fresh.sent(me.user.email)}</p>
+        <CodeEntry
+          since={since}
+          describedBy={lead}
+          resend={send}
+          onDone={() => {
+            setSignedIn(true);
+            onDone?.();
+            // The session this one took the place of ends 2 seconds from now (server/accounts.ts), and until then the list
+            // of devices would show both.
+            setTimeout(askAll, 3000);
+          }}
+        />
+      </div>
     );
   return (
     <Alert variant={answer ? "error" : "info"}>
@@ -306,9 +324,10 @@ export function SignInAgain() {
           loading={busy}
           onClick={async () => {
             setBusy(true);
-            keepReturnTo(backHere(organization));
-            setAnswer(await api("/api/account/fresh-link", {}));
+            const r = await send();
             setBusy(false);
+            if (r.ok) setSince(Date.now());
+            else setAnswer(r);
           }}
         >
           {T.fresh.send}

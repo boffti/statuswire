@@ -7,9 +7,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { turnstilePassed } from "../../server/turnstile.ts";
-import { askEnds, call, events, freshIp, mailCount, mailFor, portOffset, type Runtime, scratch, SECRET, seen, type Server, signIn, start, until } from "./harness.ts";
-
-const MAGIC = "/api/auth/sign-in/magic-link";
+import { ASK, askEnds, call, codeFor, events, freshIp, mailCount, portOffset, type Runtime, scratch, SECRET, seen, type Server, signIn, start, until } from "./harness.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
 const port = (runtime === "node" ? 3650 : 3670) + portOffset;
@@ -30,7 +28,7 @@ describe(`start-up on ${runtime}`, () => {
     running.push(s);
     assert.deepEqual((await call(s, "/api/health")).body, { ok: true, mode: "open" });
     for (const path of ["/api/me", "/api/auth/get-session", "/api/sign-in/options", "/api/openapi.json"]) assert.equal((await call(s, path)).status, 404, path);
-    assert.equal((await call(s, "/api/auth/sign-in/magic-link", { body: { email: "a@example.com" } })).status, 404);
+    assert.equal((await call(s, ASK, { body: { email: "a@example.com" } })).status, 404);
     if (runtime === "node") {
       const loaded = readFileSync(seen, "utf8");
       assert.match(loaded, /server\/app\.ts/, "the log saw the server start");
@@ -92,30 +90,30 @@ describe(`start-up on ${runtime}`, () => {
     const s = await start(runtime, "turnstile", port + 4, { MODE: "accounts", BETTER_AUTH_SECRET: SECRET, SIGNUP: "open", TURNSTILE_SITE_KEY: TURNSTILE.site, TURNSTILE_SECRET_KEY: TURNSTILE.pass });
     running.push(s);
     assert.equal((await call(s, "/api/sign-in/options")).body.turnstileSiteKey, TURNSTILE.site);
-    const without = await call(s, "/api/auth/sign-in/magic-link", { body: { email: "robot@example.com" }, ip: freshIp() });
+    const without = await call(s, ASK, { body: { email: "robot@example.com" }, ip: freshIp() });
     assert.equal(without.status, 403);
-    const res = await fetch(`${s.base}/api/auth/sign-in/magic-link`, {
+    const res = await fetch(`${s.base}${ASK}`, {
       method: "POST",
       headers: { origin: s.base, "content-type": "application/json", "x-captcha-response": TURNSTILE.token, "x-test-ip": freshIp() },
       body: JSON.stringify({ email: "human@example.com" }),
     });
     assert.equal(res.status, 200);
-    await mailFor(s, "human@example.com");
+    await codeFor(s, "human@example.com");
     assert.equal(mailCount(s, "robot@example.com"), 0);
     assert.equal(mailCount(s, "human@example.com"), 1);
   });
 
-  test("open sign-up, budget spent: people with an account still get links, a new address gets the same answer and no email", async () => {
+  test("open sign-up, budget spent: people with an account still get codes, a new address gets the same answer and no email", async () => {
     const s = await start(runtime, "budget-open", port + 6, { MODE: "accounts", BETTER_AUTH_SECRET: SECRET, SIGNUP: "open", EMAIL_DAILY_BUDGET: "2" });
     running.push(s);
     await signIn(s, "member@example.com"); // email 1 of 2
-    assert.equal((await call(s, MAGIC, { body: { email: "first-new@example.com" }, ip: freshIp() })).status, 200); // 2 of 2
-    await mailFor(s, "first-new@example.com"); // sent after the answer
-    const known = await call(s, MAGIC, { body: { email: "member@example.com" }, ip: freshIp() });
-    const unknown = await call(s, MAGIC, { body: { email: "newcomer@example.com" }, ip: freshIp() });
+    assert.equal((await call(s, ASK, { body: { email: "first-new@example.com" }, ip: freshIp() })).status, 200); // 2 of 2
+    await codeFor(s, "first-new@example.com"); // sent after the answer
+    const known = await call(s, ASK, { body: { email: "member@example.com" }, ip: freshIp() });
+    const unknown = await call(s, ASK, { body: { email: "newcomer@example.com" }, ip: freshIp() });
     assert.equal(known.status, 200);
     assert.deepEqual(seen(unknown), seen(known));
-    await mailFor(s, "member@example.com", 1);
+    await codeFor(s, "member@example.com", 1);
     await until(() => events(s).some((e) => e.event === "sign_in_email_skipped"));
     assert.equal(mailCount(s, "member@example.com"), 2);
     assert.equal(mailCount(s, "newcomer@example.com"), 0);
@@ -127,13 +125,13 @@ describe(`start-up on ${runtime}`, () => {
     const s = await start(runtime, "budget-ceiling", port + 10, { MODE: "accounts", BETTER_AUTH_SECRET: SECRET, SIGNUP: "open", EMAIL_DAILY_BUDGET: "2" });
     running.push(s);
     // Malformed addresses are refused at once and take nothing from the budget...
-    for (const email of ["not-an-email", "x@", "a@b@c"]) assert.equal((await call(s, MAGIC, { body: { email }, ip: freshIp() })).status, 400, email);
+    for (const email of ["not-an-email", "x@", "a@b@c"]) assert.equal((await call(s, ASK, { body: { email }, ip: freshIp() })).status, 400, email);
     // ...so it is still whole for two new people, who then have accounts.
     const people = ["ceiling-a@example.com", "ceiling-b@example.com"];
     for (const p of people) await signIn(s, p);
-    // The budget is spent. People with an account still get links, up to the ceiling, and no further.
+    // The budget is spent. People with an account still get codes, up to the ceiling, and no further.
     const ended = askEnds(s);
-    for (let i = 0; i < 3; i++) for (const p of people) assert.equal((await call(s, MAGIC, { body: { email: p }, ip: freshIp() })).status, 200);
+    for (let i = 0; i < 3; i++) for (const p of people) assert.equal((await call(s, ASK, { body: { email: p }, ip: freshIp() })).status, 200);
     await until(() => askEnds(s) >= ended + 6);
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(mailCount(s, people[0]) + mailCount(s, people[1]), 6, "2 within the budget, then 4 more to people with an account");
@@ -148,7 +146,7 @@ describe(`start-up on ${runtime}`, () => {
     for (const email of known) insert.run(crypto.randomUUID(), email);
     const ask = async (email: string) => {
       const t = performance.now();
-      assert.equal((await call(s, MAGIC, { body: { email }, ip: freshIp() })).status, 200);
+      assert.equal((await call(s, ASK, { body: { email }, ip: freshIp() })).status, 200);
       return performance.now() - t;
     };
     for (let i = 0; i < 5; i++) await ask(`timing-warm${i}@example.com`);
@@ -176,7 +174,7 @@ describe(`start-up on ${runtime}`, () => {
       // One visitor behind a proxy at 203.0.113.9, putting a new made-up address first each time.
       const codes = [];
       for (let i = 0; i < 21; i++) {
-        const r = await fetch(`${s.base}${MAGIC}`, {
+        const r = await fetch(`${s.base}${ASK}`, {
           method: "POST",
           headers: { origin: base, "content-type": "application/json", "x-forwarded-for": `198.51.100.${i + 1}, 203.0.113.9` },
           body: JSON.stringify({ email: `xff${i}@example.com` }),

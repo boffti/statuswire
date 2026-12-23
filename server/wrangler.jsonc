@@ -28,7 +28,7 @@
   "vars": {
     "MODE": "accounts",
     "BASE_URL": "https://statuswire.example",
-    // closed: only people who already have an account get sign-in links. "open" lets anyone make one.
+    // closed: only people who already have an account get sign-in codes. "open" lets anyone make one.
     "SIGNUP": "closed",
     "MAIL": "ses",
     "MAIL_FROM": "statuswire <sign-in@statuswire.example>",
