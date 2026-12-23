@@ -24,6 +24,14 @@ const nextConfig: NextConfig = {
   // Next cannot write plain files with Cache Components on. The wall is one client page, so it loses nothing.
   cacheComponents: !plain,
   partialPrefetching: !plain,
+  // Only /embed may be shown inside another site's page, as in public/_headers. That file is for the static build, whose
+  // host sends the headers: Next warns about headers() there.
+  ...(!plain && {
+    headers: async () => [
+      { source: "/((?!embed$).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+      { source: "/embed", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },
+    ],
+  }),
   turbopack: {
     rules: {
       "*.css": {

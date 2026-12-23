@@ -13,5 +13,5 @@ TRUST.md says what statuswire reads, stores and sends. Answer each question. If 
 
 ## Checks
 
-- [ ] `npx tsc --noEmit`
+- [ ] `npx next typegen`, then `npx tsc --noEmit`
 - [ ] `pnpm check`

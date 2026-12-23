@@ -75,7 +75,7 @@ A shared timeline lays every vendor's incidents on one track, so you can see whe
 
 **No account, no tracking**
 
-Your vendor list lives in your browser. There is nothing to sign up for and no server that knows what you watch. "Get view link" copies a link that shows your wall to someone else, read-only. The list of services is in the link itself, after the `#`, which browsers never send to a server. The hosted copies count page views, with no cookies; a copy you build yourself counts nothing.
+Your vendor list lives in your browser. There is nothing to sign up for, and no server keeps the list, unless you set up an alert: the feed service then keeps the services it covers. Accounts are optional: a copy you host can [turn them on](docs/self-host-accounts.md), and sign-up on the hosted wall is closed. "Get view link" copies a link that shows your wall to someone else, read-only. The list of services is in the link itself, after the `#`, which browsers never send to a server. The hosted copies count page views, with no cookies; a copy you build yourself counts nothing.
 
 </td>
 <td valign="top">
@@ -90,7 +90,7 @@ Each incident shows the latest update as the vendor wrote it, its stage (investi
 
 ## Quick start
 
-You need Node.js 20.9 or later and pnpm.
+You need Node.js 24 and pnpm.
 
 ```bash
 git clone https://github.com/boffti/statuswire.git
@@ -108,13 +108,15 @@ pnpm build
 pnpm start
 ```
 
+`pnpm start` prints a warning about `output: standalone` and serves the wall all the same. The build also writes the self-contained server that the Docker image runs.
+
 To run the wall with your own feed service on one machine, with Docker Compose and nothing sent to the hosted service, see [docs/self-host.md](docs/self-host.md). The wall alone in Docker: [docs/docker.md](docs/docker.md).
 
 To host the wall on a server with no Node process, run `pnpm build:static`. It writes the wall as plain files into `out/`. That build has no relay, so a pasted custom feed that refuses browsers shows as could not be read.
 
-`pnpm deploy:wall` deploys this project's hosted wall to Cloudflare from `wrangler.jsonc`. It builds with the hosted feed service, with accounts on and sign-up closed, applies the database migrations, and deploys `out/` as Workers static assets with the accounts Worker (`server/worker.ts`) answering `/api/*` only; it stops if a step fails, and before anything if `wrangler.jsonc` still has the placeholder database id. Wrangler needs Node.js 22.19 or newer, and asks you to sign in the first time. The Worker name, domain, database and sender in `wrangler.jsonc` are this project's own. For a copy of your own with accounts, use `server/wrangler.jsonc` ([docs/self-host-accounts.md](docs/self-host-accounts.md)). For one without accounts, remove `main`, `compatibility_flags`, `run_worker_first`, `d1_databases`, `ratelimits`, `vars` and `observability` from `wrangler.jsonc`, put in your own name and domain, then run `pnpm build:static` and `wrangler deploy`. `public/_headers` sets the security headers Cloudflare sends with each file. Every page is sent with `X-Frame-Options: DENY`, except `/embed`, which is sent with `Content-Security-Policy: frame-ancestors *` so other sites can frame it. Any static host works with the `out/` folder. The landing page deploys the same way with `pnpm deploy:site`, from `site/wrangler.jsonc` and `site/public/_headers`, to statuswire.foo.
+`pnpm deploy:wall` deploys this project's hosted wall to Cloudflare from `wrangler.jsonc`. It builds with the hosted feed service, with accounts on and sign-up closed, applies the database migrations, and deploys `out/` as Workers static assets with the accounts Worker (`server/worker.ts`) answering `/api/*` only; it stops if a step fails, and before anything if `wrangler.jsonc` still has the placeholder database id. Wrangler comes with `pnpm install` and asks you to sign in the first time. The Worker name, domain, database and sender in `wrangler.jsonc` are this project's own. For a copy of your own with accounts, use `server/wrangler.jsonc` ([docs/self-host-accounts.md](docs/self-host-accounts.md)). For one without accounts, remove `main`, `compatibility_flags`, `run_worker_first`, `d1_databases`, `ratelimits`, `vars` and `observability` from `wrangler.jsonc`, put in your own name and domain, then run `pnpm build:static` and `pnpm exec wrangler deploy`. `public/_headers` sets the security headers Cloudflare sends with each file. Every page is sent with `X-Frame-Options: DENY`, except `/embed`, which is sent with `Content-Security-Policy: frame-ancestors *` so other sites can frame it. Any static host works with the `out/` folder; one that does not read `_headers` sends those headers only if you set them there. The landing page deploys the same way with `pnpm deploy:site`, from `site/wrangler.jsonc` and `site/public/_headers`, to statuswire.foo.
 
-This repo's own hosted wall is deployed by `.github/workflows/ci.yml`: after the checks pass on a push to `main`, it runs `pnpm deploy:wall`, writes the deployed version id and the rollback command to the run's summary, and checks that app.statuswire.foo answers and that its accounts server is up with sign-up closed. It deploys only when the repo's `production` environment holds `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them, as on a fork, the deploy job does nothing. Merging to `main` also deploys the landing page to statuswire.foo with `pnpm deploy:site`, under the same conditions.
+This repo's own hosted wall and landing page are deployed by `.github/workflows/ci.yml` after the checks pass on a push to `main`. It deploys only when the repo's `production` environment holds `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them, as on a fork, the deploy jobs do nothing. [docs/deploy.md](docs/deploy.md) covers database changes, rolling back and restoring.
 
 ### Settings
 
@@ -122,7 +124,17 @@ This repo's own hosted wall is deployed by `.github/workflows/ci.yml`: after the
 
 `NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. It is empty by default, and the wall then reads every vendor from the browser. Set it to your own feed service, or to the hosted one at `https://feeds.statuswire.foo`. It is read at build time. The header says "Live" while the feed service is fresh. When it is more than 5 minutes old or cannot be reached, the header says so and the wall reads each vendor's own page instead. When the browser is offline, the wall keeps what it last read and says when that was.
 
-When it is set, the wall makes three kinds of request to it. One asks for the current state of every vendor. Another, `GET <address>/v1/vendors/<id>.json`, asks for one vendor's last 30 days. The second is made for a catalogue vendor whose status page refuses to be read by a browser, and for a catalogue vendor whose page the browser failed to read just now. It is never made for a pasted custom feed. It does tell the feed service that this vendor is on your wall, which the first request does not. The third, `GET <address>/v1/dependencies.json`, asks for the whole list of which vendors name a cloud or network provider. It is made at most once per page load, only when the wall could show it, and it does not say which services are on your wall. The Feed health page (`/health`) makes one more, `GET <address>/v1/health.json`: how well the feed service reads each vendor's page. Without a feed service that page says there is no record to show. The Map page (`/map`) asks for `GET <address>/v1/graph.json`, which vendors list which others as a provider, and for the current state of every vendor, once each when it opens. It needs a feed service that serves that file, and says so when it cannot be read. In the static build, a catalogue vendor that refuses browsers is read from the feed service when one is set.
+When it is set, the dashboard asks it for five kinds of data:
+
+- `GET <address>/v1/current.json`: the current state of every vendor.
+- `GET <address>/v1/vendors/<id>.json`: one vendor's last 30 days, for a catalogue vendor whose status page refuses to be read by a browser, or failed to be read just now. Never for a pasted custom feed. This tells the feed service that the vendor is on your wall.
+- `GET <address>/v1/dependencies.json`: which vendors name a cloud or network provider. At most once per page load, and only when the wall could show it.
+- `GET <address>/v1/health.json`: how well it reads each vendor's page, for the Feed health page (`/health`). Without a feed service that page says there is no record to show.
+- `GET <address>/v1/graph.json`: which vendors list which others as a provider, for the Map page (`/map`). The page says so when it cannot be read.
+
+It also asks for the logos of the services on your wall, one by one, and the Alerts page uses `/v1/alerts`. [TRUST.md](TRUST.md#what-it-sends-and-to-where) says when each request is made and what it tells the feed service.
+
+In the static build, a catalogue vendor that refuses browsers is read from the feed service when one is set.
 
 `NEXT_PUBLIC_CF_ANALYTICS_TOKEN` and `NEXT_PUBLIC_GOATCOUNTER_URL` turn on page-view counting, with Cloudflare Web Analytics and GoatCounter. Both are empty by default, and a build without them has no analytics script and sends nothing. Each one works without the other. The first is a site token from the Cloudflare dashboard, under **Web Analytics** > **Add a site** > **Manage site**. The second is a GoatCounter count address, such as `https://<code>.goatcounter.com/count`; anything other than an `https` address is ignored. Both are read at build time, by the wall and by the landing page. The wall's `/embed` page loads neither, even when they are set. Each site has its own values, so set them on the command line for each deploy:
 
@@ -172,7 +184,7 @@ The catalogue is built by a script, so adding a vendor is one line.
 3. Give each new vendor the next free number in [`lib/numbers.json`](lib/numbers.json). View links hold these numbers, so a number is never changed or given to another vendor, and a removed vendor keeps its line. `pnpm check` fails if a catalogue vendor has no number.
 4. Open a pull request with the three files. The hosted reader in [statuswire-feeds](https://github.com/boffti/statuswire-feeds) keeps its own copy of `lib/catalog.json`, so copy the new `lib/catalog.json` and `lib/numbers.json` there in a pull request of its own. Its copy of `lib/numbers.json` is the one that counts, and `pnpm check` here compares the two when that repo sits next to this one.
 
-5. In statuswire-feeds, run `pnpm logos` to collect the new vendor's logo (it reads only vendors that have none yet), look at the new file in `logos/`, and add `logos/` and `lib/logos.json` to that pull request. A vendor it finds nothing for shows letters on the wall.
+5. In statuswire-feeds, run `pnpm logos` to collect the new vendor's logo (it reads only vendors that have none yet), look at the new file in `logos/`, and add `logos/` and `lib/logos.json` to that pull request. A vendor it finds nothing for shows letters on the wall. The vendor needs a profile there too: [its CONTRIBUTING.md](https://github.com/boffti/statuswire-feeds/blob/main/CONTRIBUTING.md#add-a-vendor) has every step.
 
 To check a few rows without rewriting anything, name them: `node scripts/build-catalog.mjs "Name" "Other name"`.
 
@@ -186,21 +198,12 @@ There are two repos: this dashboard, and [statuswire-feeds](https://github.com/b
 
 `site/` is the project's own landing page, at statuswire.foo. It is a second Next.js app that reuses the dashboard's components, and it is not needed to run statuswire.
 
-A map of the stack as it is built today is in [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
-
 ## Contributing
 
-Pull requests are welcome, and a new vendor is the easiest place to start.
-
-Before you open one, run the checks:
-
-```bash
-npx tsc --noEmit
-pnpm check
-```
+Pull requests are welcome, and a new vendor is the easiest place to start. [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the project and what to check first.
 
 ## License
 
-[MIT](LICENSE). Use it, fork it, host it for your company.
+[MIT](LICENSE) covers this project's code. Use it, fork it, host it for your company. Code copied from other projects keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Vendor names and logos belong to their owners. statuswire is not affiliated with any of them. Each logo is the icon the vendor's own website gives browsers, collected into [statuswire-feeds](https://github.com/boffti/statuswire-feeds#logos) and shown only to say which service is which.
+The licence does not cover vendor names, logos, or text quoted from their status pages. Those belong to their owners. Showing them here does not mean a vendor endorses statuswire, and statuswire is not affiliated with any of them. Each logo is the icon the vendor's own website gives browsers, collected into [statuswire-feeds](https://github.com/boffti/statuswire-feeds#logos) and shown only to say which service is which. If something here is yours and you want it changed or removed, [open an issue](https://github.com/boffti/statuswire/issues/new/choose).
