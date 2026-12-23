@@ -173,7 +173,7 @@ describe(`account settings on ${runtime}`, () => {
     await pick(page, page.getByLabel("Category"), "All categories");
 
     // A pasted feed goes on the wall picked, not the active one.
-    const feed = "https://status.example.com/history.atom";
+    const feed = "https://statuswire.example/history.atom";
     await page.route(feed, (r) => r.fulfill({ contentType: "application/atom+xml", headers: { "access-control-allow-origin": "*" }, body: `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Example Status</title></feed>` }));
     const custom = async (name: string) => (await walls()).walls.find((w) => w.name === name)!.custom.map((c) => c.url);
     await button(page, "Paste a custom feed").click();
@@ -195,6 +195,7 @@ describe(`account settings on ${runtime}`, () => {
     await pickWall("Night shift").click();
     await page.keyboard.press("Escape");
     await page.getByText("No vendor matches").waitFor();
+    assert.ok((await page.getByLabel("Feed URL").boundingBox())!.width > 200, "room to paste an address");
     if (shots) await page.screenshot({ path: `${shots}/catalog-undo-dark-1280.png` });
     await button(page, "Undo").first().click();
     await button(page, /^Our own is on/).waitFor();

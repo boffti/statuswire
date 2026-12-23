@@ -339,7 +339,8 @@ function FeedDialog(to: FeedTo) {
 // The pasted-feed form where a search finds nothing. The header's "Paste a custom feed" opens the same form anywhere.
 function CustomFeed(to: FeedTo) {
   return (
-    <div className="flex items-center gap-4 border bg-background p-4 max-lg:flex-col max-lg:items-stretch">
+    // Choosing a wall needs the form's full width, so then it goes under the words.
+    <div className={cn("flex gap-4 border bg-background p-4 max-lg:flex-col", to.walls.length > 1 ? "flex-col" : "lg:items-center")}>
       <div className="flex shrink-0 items-center gap-3">
         <RssIcon className="size-5 text-muted-foreground" strokeWidth={1.5} />
         <div>
