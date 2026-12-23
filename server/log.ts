@@ -6,7 +6,9 @@ import { ConfigError } from "./config.ts";
 export type Level = "info" | "warn" | "error";
 
 export function log(level: Level, event: string, fields: Record<string, unknown> = {}) {
-  const line = JSON.stringify({ time: new Date().toISOString(), level, event, ...fields });
+  // `message` is the column the Workers Logs list shows, so it repeats the event's name and nothing else: no code,
+  // address or token. (The auth library's lines carry their own, already cleaned in auth.ts.)
+  const line = JSON.stringify({ time: new Date().toISOString(), level, event, message: event, ...fields });
   if (level === "error") console.error(line);
   else if (level === "warn") console.warn(line);
   else console.log(line);

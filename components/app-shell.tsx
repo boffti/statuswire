@@ -5,7 +5,7 @@
 // What it shows depends on MODE: one wall and no account parts when sign-in is off (the default); in Accounts mode
 // "Walls", Members, the organization and the signed-in person. The account parts load only when MODE is not open, so an
 // Open build has none of their code. With sign-up closed they show only in a browser that has used sign-in here
-// (lib/account-hint.ts); everyone else sees the sidebar as it is with sign-in off.
+// (lib/account-hint.ts); everyone else sees the sidebar as it is with sign-in off, plus "Sign in" at its foot.
 import { ActivityIcon, BellIcon, NetworkIcon, ChevronDownIcon, HeartPulseIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
@@ -250,14 +250,13 @@ function Nav({ here }: { here: Here }) {
               <Item key={item.here} item={item} here={here} />
             ))}
           </SidebarMenu>
-          {Person && parts ? (
+          {Person ? (
             <Suspense fallback={null}>
               <Person />
             </Suspense>
           ) : (
             <p className="border-t px-2 pt-3 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-              {/* With accounts but sign-up closed, sign-in is not off: it is for the people who already have an account. */}
-              {Person ? "Anyone who can open this address sees this wall." : "Sign-in is off. Anyone who can open this address sees this wall."}
+              Sign-in is off. Anyone who can open this address sees this wall.
             </p>
           )}
         </SidebarFooter>

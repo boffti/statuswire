@@ -30,7 +30,7 @@ docker run -d --name statuswire -p 127.0.0.1:3000:3000 -v statuswire-data:/data 
   statuswire-accounts
 ```
 
-Put a reverse proxy with TLS in front (Caddy, nginx), pointing at `127.0.0.1:3000`. The port is bound to 127.0.0.1 so the server can be reached only through the proxy; set `CLIENT_IP_HEADER` to the header the proxy fills in (below). Use `--build-arg MODE=owner` and leave out `SIGNUP` for Owner mode. To let anyone sign up in Accounts mode, build with `--build-arg SIGNUP=open`: it sets sign-up for both the pages (which then offer "Sign in" to visitors) and the server, so leave `SIGNUP` out of `docker run`. Keep the same `BETTER_AUTH_SECRET` across restarts: changing it signs everyone out. On `docker stop` (SIGTERM) the server stops taking requests and waits up to 10 seconds for sign-in emails it has started to go out.
+Put a reverse proxy with TLS in front (Caddy, nginx), pointing at `127.0.0.1:3000`. The port is bound to 127.0.0.1 so the server can be reached only through the proxy; set `CLIENT_IP_HEADER` to the header the proxy fills in (below). Use `--build-arg MODE=owner` and leave out `SIGNUP` for Owner mode. To let anyone sign up in Accounts mode, build with `--build-arg SIGNUP=open`: it sets sign-up for both the pages and the server, so leave `SIGNUP` out of `docker run`. Keep the same `BETTER_AUTH_SECRET` across restarts: changing it signs everyone out. On `docker stop` (SIGTERM) the server stops taking requests and waits up to 10 seconds for sign-in emails it has started to go out.
 
 The server keeps its database in `/data/statuswire.db` and sets up its tables when it starts. It serves the wall from `out/` and the API at `/api`.
 
@@ -41,10 +41,10 @@ Without Docker: `MODE=accounts pnpm build:static`, then `node server/node.ts` wi
 A new install has no admin, so the server prints a one-time setup code to its log when it starts:
 
 ```
-{"level":"warn","event":"setup_code","code":"ABCD-EFGH-JKLM","open":"https://status.example.com/setup",...}
+{"level":"warn","event":"setup_code","message":"setup_code","code":"ABCD-EFGH-JKLM","open":"https://status.example.com/setup",...}
 ```
 
-Open `/setup`, enter the code and your email address, and open the link that arrives. That makes you the instance admin. Use an address that has no account here yet: one that has is refused, since the admin role is given only when an account is made. Each code works for 24 hours, and every code stops working once an admin exists. On Cloudflare there is no start-up: each Worker instance prints a code on the first request it handles. A deploy prints one, and Cloudflare prints more whenever it starts another instance (after a quiet spell, or in another location). Any of them works; read them in Workers Logs.
+Open `/setup`, enter the code and your email address, and open the link that arrives. That makes you the instance admin. Use an address that has no account here yet: one that has is refused, since the admin role is given only when an account is made. Each code works for 24 hours, and every code stops working once an admin exists. On Cloudflare there is no start-up: each Worker instance prints a code on the first request it handles. A deploy prints one, and Cloudflare prints more whenever it starts another instance (after a quiet spell, or in another location). Any of them works. To find one, open your Worker in the Cloudflare dashboard, go to its Observability tab, open a row that says `setup_code`, and copy `code`.
 
 ## On Cloudflare (D1)
 
@@ -66,7 +66,7 @@ To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http:/
 | `MODE` | at build and start | `open`, `owner` or `accounts`. |
 | `BASE_URL` | yes | The address people use, origin only, `https://` (`http://` only for localhost). Sign-in links and cross-site checks use it. |
 | `BETTER_AUTH_SECRET` | yes | At least 32 characters; `openssl rand -base64 32` makes one. The server refuses to run with a missing, short or published example secret, or one that is not random (fewer than 8 different characters, or one part repeated). Spaces around it are ignored. |
-| `SIGNUP` | at build and start | `closed` (default) or `open`. Closed: only people with an account, and the first admin, can sign in, and the pages offer no "Sign in" to visitors: open `/sign-in` yourself. Give the build the same value as the server (`MODE=accounts SIGNUP=open pnpm build:static`). Not allowed in Owner mode. |
+| `SIGNUP` | at build and start | `closed` (default) or `open`. Closed: only people with an account, and the first admin, can sign in. The wall shows "Sign in" either way; closed, the sign-in page says new accounts are not open, and a visitor's browser asks the accounts server nothing until they press it. Give the build the same value as the server (`MODE=accounts SIGNUP=open pnpm build:static`). Not allowed in Owner mode. |
 | `MAIL` | no | `console` (default, localhost only: prints each email, link included, to the log), `smtp` (Node only) or `ses`. |
 | `MAIL_FROM` | with smtp or ses | The sender, for example `statuswire <status@example.com>`. |
 | `SMTP_URL` | with smtp | For example `smtps://user:pass@mail.example.com:465`. |

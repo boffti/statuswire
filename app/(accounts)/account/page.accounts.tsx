@@ -217,15 +217,20 @@ export default function Account() {
       <Card>
         <CardHeader>
           <CardTitle>{A.sessions}</CardTitle>
-          <CardDescription>{A.signOutEverywhereHint}</CardDescription>
         </CardHeader>
-        <CardPanel className="flex flex-wrap gap-2">
-          <Button variant="outline" loading={busy === "out"} disabled={!!busy} onClick={() => signOut(false)}>
-            {A.signOut}
-          </Button>
-          <Button variant="outline" loading={busy === "everywhere"} disabled={!!busy} onClick={() => signOut(true)}>
-            {A.signOutEverywhere}
-          </Button>
+        <CardPanel className="flex flex-col gap-3 text-sm text-muted-foreground">
+          <div className="flex items-center justify-between gap-4">
+            <p>{A.signOutHint}</p>
+            <Button variant="outline" loading={busy === "out"} disabled={!!busy} onClick={() => signOut(false)}>
+              {A.signOut}
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <p>{A.signOutEverywhereHint}</p>
+            <Button variant="outline" loading={busy === "everywhere"} disabled={!!busy} onClick={() => signOut(true)}>
+              {A.signOutEverywhere}
+            </Button>
+          </div>
         </CardPanel>
       </Card>
 

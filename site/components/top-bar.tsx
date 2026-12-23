@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 const GH = "https://github.com/boffti/statuswire";
 
 // Pinned to the top. Its own "Open the wall" shows only once the hero's buttons (#hero-actions) have scrolled away,
-// so the page never shows two at once.
+// so the page never shows two at once. Until then it takes no room, and "Sign in" sits at the edge.
 export function TopBar({ edge }: { edge: string }) {
   const [away, setAway] = useState(false);
   useEffect(() => {
@@ -43,13 +43,22 @@ export function TopBar({ edge }: { edge: string }) {
           </a>
         ))}
       </nav>
-      <Button
-        inert={!away}
-        className={cn("transition-opacity duration-200 max-md:ml-auto", away ? "opacity-100" : "opacity-0")}
-        render={<a href="https://app.statuswire.foo" />}
-      >
-        Open the wall
-      </Button>
+      <div className="flex items-center max-md:ml-auto">
+        <Button variant="ghost" render={<a href="https://app.statuswire.foo/sign-in" />}>
+          Sign in
+        </Button>
+        <div
+          inert={!away}
+          className={cn(
+            "grid transition-[grid-template-columns,opacity] duration-200 motion-reduce:transition-none",
+            away ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0",
+          )}
+        >
+          <div className="min-w-0 overflow-hidden py-1">
+            <Button className="ml-2" render={<a href="https://app.statuswire.foo" />}>Open the wall</Button>
+          </div>
+        </div>
+      </div>
     </header>
   );
 }

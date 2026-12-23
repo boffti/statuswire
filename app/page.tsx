@@ -828,11 +828,12 @@ export default function Home() {
               Your wall
             </Button>
           )}
-          {/* Alerts to Slack, Discord or a webhook, for this wall's services: only with a feed service to send them. */}
+          {/* Alerts to Slack, Discord or a webhook, for this wall's services: only with a feed service to send them.
+              A phone has no room for it beside "Sign in" (data-sign-in); there it is in the sidebar. */}
           {LIVE && mine && !viewing && !fullscreen && (
             <Hint
               render={
-                <Button variant="ghost" size="icon" aria-label="Alerts for this wall" render={<Link href={`/alerts?wall=${encodeURIComponent(mine.id)}`} />}>
+                <Button variant="ghost" size="icon" className="max-sm:[:has(>[data-sign-in])>&]:hidden" aria-label="Alerts for this wall" render={<Link href={`/alerts?wall=${encodeURIComponent(mine.id)}`} />}>
                   <BellIcon className="size-4" strokeWidth={1.5} />
                 </Button>
               }
@@ -852,10 +853,10 @@ export default function Home() {
               Add services
             </Hint>
           )}
-          {/* With the sidebar, the signed-in person is at its foot instead. */}
-          {AccountChip && saved && !fullscreen && !shell && (
+          {/* "Sign in" when signed out. With the sidebar, the signed-in person is at its foot instead. */}
+          {AccountChip && saved && !fullscreen && (
             <Suspense fallback={null}>
-              <AccountChip />
+              <AccountChip sidebar={shell} />
             </Suspense>
           )}
         </div>

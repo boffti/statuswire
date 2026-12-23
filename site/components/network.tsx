@@ -127,14 +127,14 @@ const SUMMARY = [
     [
       "Your walls, in your browser.",
       "No account and no cookie by default.",
-      "Accounts exist only on a copy someone runs with sign-in turned on, kept in that copy's own database.",
+      "A copy you run has accounts only if you turn sign-in on, kept in its own database. The hosted wall has sign-in, but takes no new accounts.",
     ],
   ],
   [
     "Sends",
     [
       "A copy you run sends nothing about you, and nothing to us, unless you turn something on.",
-      "Sign-in, sign-in emails and the bot check happen only where they're turned on. The hosted wall has none of them.",
+      "Sign-in, sign-in emails and the bot check happen only where they're turned on. On the hosted wall, only if you go to sign in.",
       "This site and the hosted wall count page views with GoatCounter, without cookies.",
     ],
   ],
