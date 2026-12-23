@@ -69,6 +69,19 @@ export const T = {
     deleteOwner: "You own an organization that has other members. Hand it over before you delete your data.",
     deleted: "Your data is deleted.",
     failed: "That did not work. Try again.",
+    methods: "Ways to sign in",
+    methodsHint: "Google and GitHub sign you in here only once connected, and only with this account's email address.",
+    emailLink: "Email link",
+    providers: { google: "Google", github: "GitHub" } as Record<string, string>,
+    connected: "Connected",
+    connect: "Connect",
+    connectFresh: "To connect a sign-in, sign in again: your sign-in is more than 5 minutes old. We email you a new link.",
+    linkErrors: {
+      email_does_not_match: "That account has a different email address from this one, so it was not connected.",
+      account_already_linked_to_different_user: "That account is already connected to someone else here.",
+      unable_to_link_account: "That account did not come with a verified email address, so it was not connected.",
+      email_not_verified: "That account did not come with a verified email address, so it was not connected.",
+    } as Record<string, string>,
   },
 
   welcome: {

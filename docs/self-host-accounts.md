@@ -30,7 +30,7 @@ docker run -d --name statuswire -p 127.0.0.1:3000:3000 -v statuswire-data:/data 
   statuswire-accounts
 ```
 
-Put a reverse proxy with TLS in front (Caddy, nginx), pointing at `127.0.0.1:3000`. The port is bound to 127.0.0.1 so the server can be reached only through the proxy; set `CLIENT_IP_HEADER` to the header the proxy fills in (below). Use `--build-arg MODE=owner` and leave out `SIGNUP` for Owner mode. Keep the same `BETTER_AUTH_SECRET` across restarts: changing it signs everyone out. On `docker stop` (SIGTERM) the server stops taking requests and waits up to 10 seconds for sign-in emails it has started to go out.
+Put a reverse proxy with TLS in front (Caddy, nginx), pointing at `127.0.0.1:3000`. The port is bound to 127.0.0.1 so the server can be reached only through the proxy; set `CLIENT_IP_HEADER` to the header the proxy fills in (below). Use `--build-arg MODE=owner` and leave out `SIGNUP` for Owner mode. To let anyone sign up in Accounts mode, build with `--build-arg SIGNUP=open`: it sets sign-up for both the pages (which then offer "Sign in" to visitors) and the server, so leave `SIGNUP` out of `docker run`. Keep the same `BETTER_AUTH_SECRET` across restarts: changing it signs everyone out. On `docker stop` (SIGTERM) the server stops taking requests and waits up to 10 seconds for sign-in emails it has started to go out.
 
 The server keeps its database in `/data/statuswire.db` and sets up its tables when it starts. It serves the wall from `out/` and the API at `/api`.
 
@@ -66,7 +66,7 @@ To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http:/
 | `MODE` | at build and start | `open`, `owner` or `accounts`. |
 | `BASE_URL` | yes | The address people use, origin only, `https://` (`http://` only for localhost). Sign-in links and cross-site checks use it. |
 | `BETTER_AUTH_SECRET` | yes | At least 32 characters; `openssl rand -base64 32` makes one. The server refuses to run with a missing, short or published example secret, or one that is not random (fewer than 8 different characters, or one part repeated). Spaces around it are ignored. |
-| `SIGNUP` | no | `closed` (default) or `open`. Closed: only people with an account, and the first admin, can sign in. Not allowed in Owner mode. |
+| `SIGNUP` | at build and start | `closed` (default) or `open`. Closed: only people with an account, and the first admin, can sign in, and the pages offer no "Sign in" to visitors: open `/sign-in` yourself. Give the build the same value as the server (`MODE=accounts SIGNUP=open pnpm build:static`). Not allowed in Owner mode. |
 | `MAIL` | no | `console` (default, localhost only: prints each email, link included, to the log), `smtp` (Node only) or `ses`. |
 | `MAIL_FROM` | with smtp or ses | The sender, for example `statuswire <status@example.com>`. |
 | `SMTP_URL` | with smtp | For example `smtps://user:pass@mail.example.com:465`. |
@@ -79,6 +79,8 @@ To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http:/
 | `DB_FILE` | Node only | The SQLite file. Default `data/statuswire.db`; `/data/statuswire.db` in the Docker image. |
 | `PORT` | Node only | Default 3000. |
 | `CLIENT_IP_HEADER` | Node only | Behind a reverse proxy, the header it puts the visitor's address in, for example `x-real-ip`. It must be a header the proxy always sets itself, replacing any the visitor sent; otherwise a visitor can write their own address and dodge the limits. For a list header such as `x-forwarded-for`, the right-most entry is used, the one the nearest proxy added. With more than one proxy in a row (a CDN, then your own), the right-most entry is the CDN's address, not the visitor's: have the last proxy work out the visitor's address itself, trusting only the proxies before it, and put that in a header it overwrites. For example nginx's realip module (`set_real_ip_from` with the CDN's ranges, `real_ip_header X-Forwarded-For`, `real_ip_recursive on`), then `proxy_set_header X-Real-IP $remote_addr`; or Caddy's `trusted_proxies` (with `trusted_proxies_strict`, which reads the list from the right), then `header_up X-Real-IP {client_ip}`; and `CLIENT_IP_HEADER=x-real-ip`. Only set it when the server cannot be reached except through the proxy (bind the port to 127.0.0.1, as above). Without it the connection's address is used, so every visitor behind the proxy shares one set of limits. |
+
+Google and GitHub never sign in to an account made another way just because the email address matches. Someone who signed up with an email link connects them on the account page first (Ways to sign in), within 5 minutes of signing in.
 
 Settings that come in pairs must be set together. The server lists every problem it finds and stops.
 

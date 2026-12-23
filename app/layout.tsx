@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Analytics } from "@/components/analytics";
+import { Analytics, NOT_COUNTED } from "@/components/analytics";
 import { ToastProvider } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
@@ -38,8 +38,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ToastProvider>{children}</ToastProvider>
         {/* No page views from /embed: an embedded wall sits on someone else's site, and must not count their visitors.
-            None at all in an Owner or Accounts build: its sign-in link page holds the link's token in its address. */}
-        {process.env.NEXT_PUBLIC_MODE === "open" && <Analytics skipPath={"/embed(/|\\.html)?$"} />}
+            None from the sign-in, welcome, account and setup pages either: they are about one person, and the sign-in
+            link page holds the link's token in its address. Links into them are full page loads, so a counter loaded on
+            another page is gone by then. With neither analytics variable set (any build of your own), nothing loads. */}
+        <Analytics skipPath={NOT_COUNTED} />
       </body>
     </html>
   );

@@ -1,7 +1,9 @@
 // The mail sender, chosen by MAIL: "console" prints each email to the log (local development), "smtp" sends through your
 // own mail server (Node only), "ses" sends through Amazon SES's v2 API (what an install on Cloudflare uses, since a
-// Worker cannot open SMTP connections), at https://email.us-east-1.amazonaws.com for SES_REGION=us-east-1. Templates
-// are in email-templates.ts.
+// Worker cannot open SMTP connections), at https://email.us-east-1.amazonaws.com for SES_REGION=us-east-1 (the hosted
+// wall uses us-east-2: https://email.us-east-2.amazonaws.com). One call per email, SES v2 SendEmail with simple content:
+// no configuration set and no template, so a key allowed only ses:SendEmail from the sending identity is enough.
+// Templates are in email-templates.ts.
 import { AwsClient } from "aws4fetch";
 import type { Config } from "./config.ts";
 import type { Email } from "./email-templates.ts";

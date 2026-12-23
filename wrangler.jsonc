@@ -1,15 +1,45 @@
-// The hosted wall on Cloudflare: the files from `pnpm build:static`, served as Workers static assets with no Worker script.
-// `pnpm deploy:wall` builds them and runs `wrangler deploy` with this file.
+// The hosted wall on Cloudflare: the files from `pnpm build:static`, served as Workers static assets, plus the accounts
+// Worker (server/worker.ts) on /api/* only, with sign-up closed. Every other path is a static file and never runs the
+// Worker, so the wall keeps working when a secret or the database is missing: then /api/* answers 500.
+// `pnpm deploy:wall` builds the files and runs `wrangler deploy` with this file. Self-hosting: use server/wrangler.jsonc.
 {
   "name": "statuswire-wall",
+  "main": "server/worker.ts",
   "compatibility_date": "2026-12-01",
+  // Better Auth needs node:crypto and AsyncLocalStorage.
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./out",
     // An address with no file gets out/404.html with status 404.
     "not_found_handling": "404-page",
-    "html_handling": "auto-trailing-slash"
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*"]
   },
-  // The hosted address. Self-hosting: put your own domain here, or delete this line to use workers.dev only.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "statuswire-accounts",
+      // Its own database, apart from the feed service's (which is named "statuswire").
+      "database_id": "143f78bd-be1e-4533-8c87-f7c84f6c8bd6",
+      "migrations_dir": "server/migrations"
+    }
+  ],
+  // Settings that are not secret. The secrets (BETTER_AUTH_SECRET, SES_ACCESS_KEY_ID, SES_SECRET_ACCESS_KEY, and the
+  // Google and GitHub pairs) go in with `wrangler secret put`. All of them are described in docs/self-host-accounts.md.
+  "vars": {
+    "MODE": "accounts",
+    "BASE_URL": "https://app.statuswire.foo",
+    // closed: only people who already have an account get sign-in links. Must match SIGNUP in `pnpm deploy:wall`.
+    "SIGNUP": "closed",
+    "MAIL": "ses",
+    "MAIL_FROM": "statuswire <sign-in@mail.statuswire.foo>",
+    // SES in Ohio. The sending key may only call ses:SendEmail from the identity mail.statuswire.foo (server/mail.ts
+    // sends with SES v2 SendEmail, simple content, no configuration set and no template).
+    "SES_REGION": "us-east-2"
+  },
+  // Workers Logs keeps the server's own log lines (server/log.ts: events and ids, no email addresses or tokens) for up to
+  // 7 days. Invocation logs are off: they would keep every request's headers, IP address included.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   "routes": [{ "pattern": "app.statuswire.foo", "custom_domain": true }],
   // The workers.dev and preview addresses are off: they sit outside the domain, so its protections would not cover them.
   "workers_dev": false,

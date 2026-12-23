@@ -4,7 +4,8 @@
 // embed, on a view link and in full screen (app/page.tsx), so those look exactly as they did before it existed.
 // What it shows depends on MODE: one wall and no account parts when sign-in is off (the default); in Accounts mode
 // "Walls", Members, the organization and the signed-in person. The account parts load only when MODE is not open, so an
-// Open build has none of their code.
+// Open build has none of their code. With sign-up closed they show only in a browser that has used sign-in here
+// (lib/account-hint.ts); everyone else sees the sidebar as it is with sign-in off.
 import { ActivityIcon, BellIcon, NetworkIcon, ChevronDownIcon, HeartPulseIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
@@ -29,6 +30,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { wallName } from "@/lib/wall-store";
 import { cn } from "@/lib/utils";
+import { useAccountHint } from "@/lib/account-hint";
 import { change, currentWall, load, onWalls, open as openWall, wallCount, wallsSnapshot } from "@/lib/walls";
 
 // Pages that work on one wall: with several walls their header leads with its name, as the wall page's does.
@@ -51,8 +53,10 @@ const keepSidebar = (open: boolean) => {
 };
 
 const mode = process.env.NEXT_PUBLIC_MODE;
-const accounts = mode === "accounts";
-const Org = accounts ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
+const accountsMode = mode === "accounts";
+// Whether this browser shows the account parts. Open builds never do, and leave out the code that asks.
+const useAccountParts = mode === "open" ? () => false : useAccountHint;
+const Org = accountsMode ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
 const Person = mode === "open" ? null : lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellPerson })));
 
 export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "map" | "members" | "settings";
@@ -60,17 +64,15 @@ export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "healt
 const main = [
   // The current wall; "Walls" (app/walls), their list, follows it (Nav). Accounts mode says "Walls" here instead, as it
   // always has.
-  { here: "wall", href: "/", label: accounts ? "Walls" : "Wall", icon: LayoutGridIcon },
+  { here: "wall", href: "/", label: "Wall", icon: LayoutGridIcon },
   { here: "catalog", href: "/catalog", label: "Catalog", icon: LibraryIcon },
   { here: "activity", href: "/activity", label: "Activity", icon: ActivityIcon },
   { here: "alerts", href: "/alerts", label: "Alerts", icon: BellIcon },
   { here: "health", href: "/health", label: "Feed health", icon: HeartPulseIcon },
   { here: "map", href: "/map", label: "Map", icon: NetworkIcon },
 ] as const;
-const bottom = [
-  ...(accounts ? [{ here: "members", href: "/members", label: "Members", icon: UsersIcon } as const] : []),
-  { here: "settings", href: "/settings", label: "Settings", icon: SlidersHorizontalIcon } as const,
-];
+const members = { here: "members", href: "/members", label: "Members", icon: UsersIcon } as const;
+const settings = { here: "settings", href: "/settings", label: "Settings", icon: SlidersHorizontalIcon } as const;
 
 // On a phone the sidebar is a menu over the page: close it on a choice, even one that stays on this page.
 const useClose = () => {
@@ -195,12 +197,17 @@ export function WallSwitch({ onSwitch }: { onSwitch?: () => void }) {
 
 function Nav({ here }: { here: Here }) {
   const close = useClose();
+  const parts = useAccountParts();
+  const accounts = accountsMode && parts;
+  const bottom: Entry[] = accounts ? [members, settings] : [settings];
   // How many walls this browser has. The page's first HTML is the same for everyone, so it says one until it has loaded.
   const walls = useSyncExternalStore(onWalls, wallCount, () => 1);
   // "Wall" stays one click from anywhere and opens the current one; "Walls" below it lists them all, and is where another
   // is made, so it shows even with one. It says how many once there are two. Accounts mode already says "Walls" for the
   // first entry and keeps it as it is, so its walls pages light that.
-  const items = main.flatMap<Entry>((item) => (item.here === "wall" && !accounts ? [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls > 1 ? walls : undefined }] : [item]));
+  const items = main.flatMap<Entry>((item) =>
+    item.here !== "wall" ? [item] : accounts ? [{ ...item, label: "Walls" }] : [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls > 1 ? walls : undefined }],
+  );
   const at: Here = here === "walls" && accounts ? "wall" : here;
   return (
       <Sidebar collapsible="icon">
@@ -210,7 +217,7 @@ function Nav({ here }: { here: Here }) {
                 toggle takes the dot's place. Phones keep the header's toggle, where the sidebar is a drawer. */}
             <SidebarMenuItem className="flex items-center gap-1">
               <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-              {Org ? (
+              {Org && parts ? (
                 <Suspense fallback={null}>
                   <Org />
                 </Suspense>
@@ -243,13 +250,14 @@ function Nav({ here }: { here: Here }) {
               <Item key={item.here} item={item} here={here} />
             ))}
           </SidebarMenu>
-          {Person ? (
+          {Person && parts ? (
             <Suspense fallback={null}>
               <Person />
             </Suspense>
           ) : (
             <p className="border-t px-2 pt-3 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-              Sign-in is off. Anyone who can open this address sees this wall.
+              {/* With accounts but sign-up closed, sign-in is not off: it is for the people who already have an account. */}
+              {Person ? "Anyone who can open this address sees this wall." : "Sign-in is off. Anyone who can open this address sees this wall."}
             </p>
           )}
         </SidebarFooter>

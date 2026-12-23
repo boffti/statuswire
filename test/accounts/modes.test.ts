@@ -60,6 +60,32 @@ describe(`start-up on ${runtime}`, () => {
       await new Promise((r) => setTimeout(r, 500)); // wrangler passes the log line on a moment later
       assert.ok(events(s).some((e) => e.event === "request_failed" && /BETTER_AUTH_SECRET/.test(String(e.error))));
     });
+
+    // The hosted wall's first deploy, or a secret or database gone wrong later: the wall's pages are static files that
+    // never run the Worker, so a visitor still gets them; only /api/* fails, and /api/health still answers.
+    for (const [why, vars, migrate] of [
+      ["no secret", { MODE: "accounts", SIGNUP: "closed" }, true],
+      ["a database with no tables", { MODE: "accounts", SIGNUP: "closed", BETTER_AUTH_SECRET: SECRET }, false],
+    ] as const)
+      test(`with ${why}, the wall still works and /api/* answers 500`, async () => {
+        const s = await start(runtime, `broken-${migrate ? "secret" : "db"}`, port + 6, vars, { migrate });
+        try {
+          for (const path of ["/", "/walls", "/catalog", "/map", "/activity", "/alerts", "/sign-in"]) {
+            const r = await fetch(`${s.base}${path}`);
+            assert.equal(r.status, 200, path);
+            assert.match(r.headers.get("content-type") ?? "", /text\/html/, path);
+            assert.match(await r.text(), /statuswire/, path);
+          }
+          assert.deepEqual((await call(s, "/api/health")).body, { ok: true, mode: "accounts" });
+          for (const path of ["/api/me", "/api/sign-in/options"]) {
+            const r = await call(s, path);
+            assert.equal(r.status, 500, path);
+            assert.deepEqual(Object.keys(r.body).sort(), ["error", "requestId"], path);
+          }
+        } finally {
+          await s.stop();
+        }
+      });
   }
 
   test("Turnstile: no token, no email; a passing token, an email", async () => {

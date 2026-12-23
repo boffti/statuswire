@@ -113,7 +113,11 @@ describe(`accounts on ${runtime}`, () => {
       // The signed-in person sits at the foot of the sidebar (components/shell-account.tsx), named by their email.
       await page.getByRole("button", { name: /browser@example\.com/ }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
-      await page.getByRole("link", { name: "Sign in" }).waitFor();
+      // The build has sign-up closed (pnpm test:accounts), as the hosted wall does: signed out, the sidebar goes back to
+      // the plain wall, with no "Sign in" a visitor could not use (lib/account-hint.ts).
+      // The sidebar footer holds it, hidden while the sidebar is collapsed, so wait for it in the page, not on screen.
+      await page.getByText("Anyone who can open this address sees this wall.").waitFor({ state: "attached" });
+      assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0);
       assert.equal((await call(open, "/api/me", { cookie: (await ctx.cookies()).map((c) => `${c.name}=${c.value}`).join("; ") })).status, 401);
       await ctx.close();
     });
@@ -331,6 +335,90 @@ describe(`accounts on ${runtime}`, () => {
       await page.waitForURL((u) => u.pathname === "/sign-in" && u.searchParams.has("error"));
       assert.equal((open.db().prepare("select count(*) as n from account where provider_id = 'google' and account_id = 'g-777'").get() as { n: number }).n, 0);
       await ctx.close();
+    });
+
+    test("with sign-up closed, a visitor gets the plain wall: no sign-in link, no account parts, no request to the server", async () => {
+      const ctx = await newContext(closed);
+      const page = await ctx.newPage();
+      const asked: string[] = [];
+      page.on("request", (r) => {
+        const u = new URL(r.url());
+        if (u.origin === closed.base && u.pathname.startsWith("/api/")) asked.push(u.pathname);
+      });
+      for (const path of ["/", "/walls", "/catalog", "/activity", "/alerts", "/map", "/settings"]) {
+        await page.goto(`${closed.base}${path}`);
+        await page.getByText("Anyone who can open this address sees this wall.").first().waitFor({ state: "attached" });
+        assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0, path);
+        assert.equal(await page.getByRole("link", { name: "Members" }).count(), 0, path);
+        assert.equal(await page.getByText("Sign-in is off").count(), 0, path);
+      }
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(asked, []);
+      // The owner opens /sign-in by hand. From then on this browser asks who is signed in; a 401 turns that off again.
+      await page.goto(`${closed.base}/sign-in`);
+      await page.getByLabel("Email address").waitFor();
+      // The sign-in page asks which ways to sign in exist; from here on only the wall's pages are counted.
+      assert.deepEqual(asked, ["/api/sign-in/options"]);
+      asked.length = 0;
+      await page.goto(`${closed.base}/`);
+      await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
+      await page.goto(`${closed.base}/catalog`);
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(asked, ["/api/me"]);
+      await ctx.close();
+    });
+
+    test("someone who signed up by email link connects Google on the account page, then signs in with it", async () => {
+      const email = "connects@example.com";
+      const ctx = await newContext(open);
+      const page = await ctx.newPage();
+      await browserSignIn(open, page, email);
+      await nextPerson({ id: "g-connect", email, verified: true, name: "Connie" });
+      await page.getByRole("button", { name: "Connect" }).first().click();
+      // The page starts on /account and comes back to it: wait for Google to show as connected (email link is the other).
+      await page.getByText("Connected", { exact: true }).nth(1).waitFor();
+      assert.equal(count(open, "select count(*) as n from account where provider_id = 'google' and account_id = 'g-connect' and user_id = ?", idOf(open, email)), 1);
+      // No token from Google is kept (auth.ts strips them).
+      assert.equal(count(open, "select count(*) as n from account where provider_id = 'google' and (access_token is not null or refresh_token is not null or id_token is not null)"), 0);
+      await nextPerson({ id: "g-connect", email, verified: true, name: "Connie" });
+      const later = await newContext(open);
+      const p2 = await later.newPage();
+      await p2.goto(`${open.base}/sign-in`);
+      await p2.getByRole("button", { name: "Continue with Google" }).click();
+      await p2.waitForURL((u) => u.pathname !== "/sign-in" && !u.pathname.startsWith("/api/"));
+      const me = await call(open, "/api/me", { cookie: await cookieOf(later) });
+      assert.equal((me.body.user as { email: string }).email, email);
+      assert.equal(userCount(open, email), 1);
+      await Promise.all([ctx.close(), later.close()]);
+    });
+
+    test("connecting Google with a different email address is refused, and says so", async () => {
+      const email = "keeps-own@example.com";
+      const ctx = await newContext(open);
+      const page = await ctx.newPage();
+      await browserSignIn(open, page, email);
+      await nextPerson({ id: "g-other", email: "someone-else@example.com", verified: true, name: "Other" });
+      await page.getByRole("button", { name: "Connect" }).first().click();
+      await page.waitForURL((u) => u.pathname === "/account" && u.searchParams.get("error") === "email_does_not_match");
+      await page.getByText("different email address").waitFor();
+      assert.equal(count(open, "select count(*) as n from account where account_id = 'g-other'"), 0);
+      await ctx.close();
+    });
+
+    test("connecting a sign-in needs a sign-in from the last 5 minutes, and only Google or GitHub", async () => {
+      const email = "stale-connect@example.com";
+      const cookie = await signIn(open, email);
+      assert.equal((await call(open, "/api/auth/link-social", { body: { provider: "twitter" }, cookie })).status, 400);
+      const fresh = await call(open, "/api/auth/link-social", { body: { provider: "github", callbackURL: "https://evil.example/", scopes: ["repo"], requestSignUp: true }, cookie });
+      assert.equal(fresh.status, 200);
+      const url = new URL(String(fresh.body.url));
+      assert.equal(url.origin + url.pathname, "https://github.com/login/oauth/authorize");
+      assert.doesNotMatch(url.searchParams.get("scope") ?? "", /repo/);
+      open.db().prepare("update session set created_at = ? where user_id = (select id from user where email = ?)").run(Date.now() - 6 * 60_000, email);
+      const stale = await call(open, "/api/auth/link-social", { body: { provider: "github" }, cookie });
+      assert.equal(stale.status, 403);
+      assert.equal(stale.body.error, "sign_in_again");
+      assert.equal((await call(open, "/api/auth/link-social", { body: { provider: "github" } })).status, 401);
     });
 
     test("a Google or GitHub sign-in that fails its state check comes back to the sign-in page, not Better Auth's error page", async () => {

@@ -1,5 +1,6 @@
-// Cloudflare entry, for Owner and Accounts modes (server/wrangler.jsonc). The wall's files are served as static assets
-// before this runs; only /api/* reaches it. Open mode needs no Worker: the root wrangler.jsonc deploys the files alone.
+// Cloudflare entry, for Owner and Accounts modes: server/wrangler.jsonc for a copy of your own, the root wrangler.jsonc
+// for the hosted wall. The wall's files are served as static assets before this runs; only /api/* reaches it. Open mode
+// needs no Worker: deploy the files alone (drop "main" and the database from the config).
 import { waitUntil } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQL } from "drizzle-orm";
