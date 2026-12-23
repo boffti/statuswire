@@ -17,3 +17,6 @@ minimumReleaseAgeExclude:
   - workerd@1.20261216.1
   - wrangler@4.176.0
   - playwright-core@1.66.1
+# Drizzle Kit's old loader asks for an esbuild with a known flaw (GHSA-67mh-4wv8-2f99). Remove this when Drizzle Kit drops @esbuild-kit.
+overrides:
+  '@esbuild-kit/core-utils>esbuild': ^0.25.0
