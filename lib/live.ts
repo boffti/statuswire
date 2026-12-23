@@ -51,7 +51,7 @@ export async function loadSeeds(): Promise<{ feeds: Record<string, Feed>; at?: n
   }
 }
 
-// The feed service's dependency map (HIG-423): for each provider, the catalogue vendors that list it, in their own words.
+// The feed service's dependency map: for each provider, the catalogue vendors that list it, in their own words.
 export type Link = { vendor: string; source: "list" | "prose"; url: string; checked: string; says: string };
 // The whole map in one request, so the address names no vendor. Never throws: null when there is no feed service or it
 // cannot be read, and the wall then leaves out the "your services" line.

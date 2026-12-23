@@ -95,7 +95,7 @@ export function togetherLine(t: Together): string {
   return `${t.count} of your services name ${t.upstream} in incidents that started within ${when} of each other`;
 }
 
-// ---------- many companies naming one provider (HIG-423) ----------
+// ---------- many companies naming one provider ----------
 // Several separate companies anywhere in the catalogue have open incidents whose own words name the same provider,
 // started within CROWD_MS of each other. The provider need not report anything itself. It says only who wrote what,
 // and when: never that the provider is down, that it caused anything, or that anyone else is affected.

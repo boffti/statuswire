@@ -31,7 +31,7 @@ In Open mode, the default, the dashboard has no login and takes no credentials.
 These rules hold for both repos.
 
 - **It says who it is.** The relay and the feed service send `user-agent: statuswire/0.1 (+status feed reader)`. On the wall, your own browser makes the request as itself. No request poses as a browser, and none goes through a proxy.
-- **It reads at a polite pace.** An open wall reads each vendor about every two minutes. The feed service reads a quiet vendor every four minutes, and one with an open incident every minute.
+- **It reads at a polite pace.** An open wall reads each vendor about every two minutes. The feed service reads a quiet vendor every few minutes, and one with an open incident every minute.
 - **It stops at any check for people.** statuswire does not get past a bot check, a CAPTCHA or a sign-in. A page that answers with one is shown as not read.
 - **It follows `robots.txt`.** The catalogue finder, `scripts/build-catalog.mjs`, checks each address against the site's `robots.txt` before it adds it. An address that `robots.txt` disallows is left out, and so is every address on a site that disallows everything.
 - **One exception.** An address that `robots.txt` disallows may be read when the vendor itself documents or links it for machine reading. There are two cases:

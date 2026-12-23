@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        If you speak for the vendor, say so. Issues are public, so leave out private details. To add a vendor, see [Add a vendor](https://github.com/boffti/statuswire#add-a-vendor).
+        If you speak for the vendor, say so. Issues are public, so leave out private details. To add a vendor, see [Add a vendor](https://github.com/boffti/statuswire/blob/main/CONTRIBUTING.md#add-a-vendor).
   - type: input
     id: vendor
     attributes:

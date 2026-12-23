@@ -550,7 +550,7 @@ import { appleItems, azureDevopsItems, m365Items, salesforceItems } from "./adap
   console.log("suite adapters: all checks passed");
 }
 // Pages with a data file of their own, each against a saved real answer (December 2026; Adobe's and Docusign's cut
-// to a few entries), then edited for what the day's sample can't show. HIG-333, HIG-363.
+// to a few entries), then edited for what the day's sample can't show.
 import { adobeItems, algoliaItems, amplitudeItems, docusignItems, zendeskItems } from "./adapters.ts";
 {
   const sample = (name: string) => readFileSync(new URL(`./samples/${name}`, import.meta.url), "utf8");

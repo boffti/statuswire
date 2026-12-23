@@ -111,7 +111,7 @@ const SOURCE_NOTE = "From each service's own status page. statuswire reports wha
 
 // On the provider's own card: every other service with an open incident naming it, on the wall or anywhere in the
 // catalogue (the feed service's snapshot, titles only). The number is how many; hovering lists them.
-// `listed`: the wall's services that list the provider (HIG-423), shown as one more line; empty when none or unknown.
+// `listed`: the wall's services that list the provider, shown as one more line; empty when none or unknown.
 export type Named = { upstream: string; services: Member[]; wall: Set<string>; listed?: Listed[] };
 const LIST_MAX = 12;
 export function NamedBy({ named }: { named: Named }) {
@@ -183,7 +183,7 @@ export function GroupCard({ t, host, tick, onOpen, crowd }: { t: Together<Source
   );
 }
 
-// ---------- many companies naming one provider (HIG-423) ----------
+// ---------- many companies naming one provider ----------
 
 // A service on the wall that lists the provider, from the feed service's dependency map: the vendor's own words, the
 // page they are on, and when statuswire read it.

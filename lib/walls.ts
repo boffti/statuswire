@@ -1,5 +1,5 @@
 // Several walls in one browser, in every mode. Everything that reads or writes them goes through this file.
-// HIG-401: when walls are saved on a server, this module is the one seam that changes; the pages call only what it exports.
+// When walls are saved on a server, this module is the one seam that changes; the pages call only what it exports.
 //
 // `statuswire:walls` holds every wall and which one the wall page shows. `statuswire:v1`, the single wall that came
 // before, is kept and rewritten with the current wall on every save, so an older copy of statuswire still opens the

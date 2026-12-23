@@ -6,8 +6,8 @@ There are four ways to run statuswire:
 | --- | --- | --- |
 | The hosted wall, [app.statuswire.foo](https://app.statuswire.foo) | Nothing | The hosted feed service |
 | The wall alone ([docker.md](docker.md)) | One container | Each visitor's browser, directly |
-| The wall with your own feed service (this page) | Two containers, with Docker Compose | Your feed service, once a minute |
-| The wall with your own feed service on Cloudflare | A Worker on your Cloudflare account ([statuswire-feeds README](https://github.com/boffti/statuswire-feeds#run-your-own)), and the wall built with its address | Your feed service, once a minute |
+| The wall with your own feed service (this page) | Two containers, with Docker Compose | Your feed service on a timer, and each visitor's browser |
+| The wall with your own feed service on Cloudflare | A Worker on your Cloudflare account ([how](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#on-cloudflare)), and the wall built with its address | Your feed service on a timer, and each visitor's browser |
 
 With your own feed service, nothing goes to the hosted service and nothing sends analytics. It also gives you badges, logos, the MCP server and, if you turn them on, alerts to Slack, Discord or any webhook. Sign-in accounts are a separate setup: [self-host-accounts.md](self-host-accounts.md).
 
@@ -30,7 +30,7 @@ The first build takes a few minutes. Then:
 - The wall: http://localhost:3080
 - The feed service: http://localhost:3081/v1/vendors.json
 
-The feed service reads every vendor once a minute, starting as soon as it is up; the first pass takes about 15 seconds. Until it has one, the wall reads each vendor from the browser, as it does without a feed service. `docker compose ps` shows both as `healthy` once they answer.
+The feed service starts a pass every minute, as soon as it is up, and reads up to 250 vendors in each, so the first full round takes about 4 minutes. Until its first pass is done, the wall reads each vendor from the browser, as it does without a feed service. `docker compose ps` shows both as `healthy` once they answer.
 
 Both ports are bound to 127.0.0.1, so only this machine can reach them. To change them, set `WALL_PORT` and `FEEDS_PORT` in `.env`, set `FEEDS_PUBLIC_URL` and `WALL_URL` to match, and run `docker compose up -d --build`.
 
@@ -46,11 +46,13 @@ Put a reverse proxy with TLS (Caddy, nginx, Traefik) in front of both ports, the
 Alerts are off until `ALERTS_KEY` is set. In `.env`:
 
 ```bash
-ALERTS_KEY=          # the output of: openssl rand -base64 32
-ALERTS_APP_URL=      # the wall's address as people open it, such as http://localhost:3080
+# the output of: openssl rand -base64 32
+ALERTS_KEY=
+# the wall's address as people open it, such as http://localhost:3080
+ALERTS_APP_URL=
 ```
 
-Then `docker compose up -d`. Open the wall's alerts page, paste a Slack, Discord or other webhook address, pick vendors, and it sends a test message before saving anything. Keep the key: changing or losing it makes the saved addresses unreadable.
+Keep comments on lines of their own: with no value before it, a comment after `=` becomes the value. Then `docker compose up -d`. Open the wall's alerts page, paste a Slack, Discord or other webhook address, pick vendors, and it sends a test message before saving anything. Keep the key: changing or losing it makes the saved addresses unreadable.
 
 - The feed service connects only to public addresses. A webhook address that resolves to a private, loopback or link-local address (such as another container or a machine on your network) is refused.
 - `ALERTS_LOGO_URL`: the feed service's public https address. Slack and Discord fetch vendor logos from it, so it only works once the feed service is reachable from the internet. Empty: messages carry no logos.
@@ -71,7 +73,7 @@ To update, run `git pull` in both folders, then `docker compose up -d --build`. 
 
 ## What runs where
 
-- `feeds`: the statuswire-feeds worker on Node 24 (`src/node.ts` there). Its database and the files it publishes are in the `feeds-data` volume, the only place it can write; the logos are in the image. It runs as a non-root user. Its other settings are in its README, "Run in Docker".
+- `feeds`: the statuswire-feeds worker on Node 24 (`src/node.ts` there). Its database and the files it publishes are in the `feeds-data` volume, the only place it can write; the logos are in the image. It runs as a non-root user. Its other settings are in [Run your own](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#in-docker).
 - `wall`: the dashboard, built with `FEEDS_PUBLIC_URL` and served by Next.js as in [docker.md](docker.md). It keeps nothing: each visitor's walls stay in their browser.
 
 What each one sends and keeps: [TRUST.md](../TRUST.md) here and TRUST.md in statuswire-feeds.

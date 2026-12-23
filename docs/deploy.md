@@ -1,6 +1,6 @@
 # How this project is deployed
 
-This is for the maintainer of the hosted wall (app.statuswire.foo) and landing page (statuswire.foo). To run your own copy, see [self-host.md](self-host.md) and [self-host-accounts.md](self-host-accounts.md).
+This is for the maintainer of the hosted wall (app.statuswire.foo) and landing page (statuswire.foo). To run your own copy, see [self-host.md](self-host.md), [self-host-accounts.md](self-host-accounts.md) and [build.md](build.md).
 
 ## A normal deploy
 
@@ -10,7 +10,10 @@ The wall and the landing page deploy in separate jobs, so one can fail while the
 
 Both jobs need `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the repo's `production` environment, which should allow the `main` branch only. Without them, as on a fork, they do nothing. The token is given only to the steps that run Wrangler, not to the install or the build.
 
-`pnpm deploy:wall` and `pnpm deploy:site` do the same from your own machine, without the checks before or after. Give them the page-view addresses too, as in the README's [Settings](../README.md#settings), or the new version counts no page views.
+`pnpm deploy:wall` and `pnpm deploy:site` do the same from your own machine, without the checks before or after. Give them the page-view addresses too, as in [Settings](settings.md#page-views), or the new version counts no page views.
+
+- `pnpm deploy:wall` builds from `wrangler.jsonc` with the hosted feed service, with accounts on and sign-up closed, applies the database migrations, then deploys `out/` as Workers static assets with the accounts Worker (`server/worker.ts`) answering `/api/*` only. It stops if a step fails, and before anything if `wrangler.jsonc` still has the placeholder database id.
+- `pnpm deploy:site` deploys the landing page from `site/wrangler.jsonc` and `site/public/_headers`, to statuswire.foo.
 
 ## Database changes
 
