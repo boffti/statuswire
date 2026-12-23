@@ -22,9 +22,10 @@ export function buildApp({ mode, load }: { mode: Mode; load?: () => Promise<Load
     c.header("referrer-policy", "strict-origin-when-cross-origin");
   });
 
-  // The flood limit, before anything that costs a database call. Cloudflare counts per location and lets some extra
-  // through, so it only takes the edge off a flood: the exact limits are the ones in limits.ts. A copy without the
-  // binding, Docker included, has only those.
+  // The flood limit, before anything that costs a database call. A weak first layer: each running copy of the Worker
+  // checks its own count and Cloudflare brings them together in the background, so a flood spread over several
+  // connections can pass it. The exact limits are the ones in limits.ts. A copy without the binding, Docker included,
+  // has only those.
   app.use("/api/*", async (c, next) => {
     const flood = (c.env as { API_LIMIT?: RateLimit } | undefined)?.API_LIMIT;
     if (flood && !(await flood.limit({ key: limitAddress(c.req.header("x-sw-client-ip") || "unknown") })).success) {

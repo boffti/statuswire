@@ -1,0 +1,30 @@
+name: Vendor or logo change
+description: Correct or remove a vendor, its name, its logo or its text.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If you speak for the vendor, say so. Issues are public, so leave out private details. To add a vendor, see [Add a vendor](https://github.com/boffti/statuswire/blob/main/CONTRIBUTING.md#add-a-vendor).
+  - type: input
+    id: vendor
+    attributes:
+      label: Vendor
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What do you want?
+      options:
+        - Change something
+        - Remove the logo
+        - Remove the vendor
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What is wrong now, what it should be, and a link that shows it, such as the vendor's status page or brand page.
+    validations:
+      required: true

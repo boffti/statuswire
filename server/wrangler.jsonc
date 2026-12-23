@@ -23,9 +23,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // The flood limit on /api: requests one IP address (one /64 for IPv6) may make a minute in each Cloudflare location,
-  // refused before the database is touched (server/app.ts). namespace_id must be a number no other Worker in your account
-  // uses for a different limit. Cloudflare allows a period of 10 or 60 seconds only.
+  // The flood limit on /api: requests one IP address (one /64 for IPv6) may make a minute, refused before the database is
+  // touched. Approximate, so do not rely on it alone (server/app.ts). namespace_id must be a number
+  // no other Worker in your account uses for a different limit. Cloudflare allows a period of 10 or 60 seconds only.
   "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } }],
   // Settings that are not secret. Secrets (BETTER_AUTH_SECRET, SES keys, Google, GitHub and Turnstile secrets) go in
   // with `wrangler secret put`, or .dev.vars locally. All of them are described in docs/self-host-accounts.md.

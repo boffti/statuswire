@@ -814,7 +814,9 @@ describe(`accounts on ${runtime}`, () => {
       const [known, unknown] = [await last("flood-known@example.com"), await last("flood-unknown@example.com")];
       const [a, b] = [known, unknown].map((r) => (r.body as { retryAfter: number }).retryAfter);
       assert.ok(a > 0 && Math.abs(a - b) <= 3, `${a} and ${b} seconds`);
-      const rest = (r: Reply) => ({ ...seen(r), body: { ...(r.body as object), retryAfter: 0 } });
+      // The wait is compared above: the two answers can fall either side of a second, in the body and in the header alike.
+      const rest = (r: Reply) => ({ ...seen(r), headers: seen(r).headers.filter(([name]) => name !== "retry-after"), body: { ...(r.body as object), retryAfter: 0 } });
+      for (const r of [known, unknown]) assert.equal(r.headers.get("retry-after"), String((r.body as { retryAfter: number }).retryAfter));
       assert.equal(known.status, 429);
       assert.deepEqual(rest(unknown), rest(known));
       // This server may send 6 emails a day, and a test further down counts them.

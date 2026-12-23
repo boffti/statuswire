@@ -1,4 +1,4 @@
-# Keeps the pinned action hashes in .github/workflows current: it opens a pull request when a new version ships.
+# Opens pull requests when new versions ship: for the pinned action hashes in .github/workflows, and for the npm packages.
 # Format: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 version: 2
 updates:
@@ -6,3 +6,14 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  # "npm" covers pnpm too. Minor and patch updates come in one pull request; each major update gets its own.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"

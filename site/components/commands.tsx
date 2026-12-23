@@ -137,7 +137,7 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
         <TabsPanel value="compose">
           <Steps of={COMPOSE} />
           <p className="border-t px-5 py-3 text-xs text-muted-foreground">
-            Your feed service reads every vendor once a minute, and nothing goes to ours. It also serves badges and logos, and alerts once you set a key.
+            Your feed service reads the vendors on a timer, and nothing goes to ours. It also serves badges and logos, and alerts once you set a key.
           </p>
         </TabsPanel>
 

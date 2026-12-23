@@ -1,4 +1,4 @@
-// The feed service's reading record (/v1/health.json, see the statuswire-feeds README): how well each vendor's status
+// The feed service's reading record (/v1/health.json, see docs/api.md in statuswire-feeds): how well each vendor's status
 // page is being read. Kept apart from React so the sorting can be checked.
 
 export type Status = "working" | "failing" | "stale";
