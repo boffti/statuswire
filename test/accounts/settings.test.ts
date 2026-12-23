@@ -124,6 +124,104 @@ describe(`account settings on ${runtime}`, () => {
     await ctx.close();
   });
 
+  test("the catalog adds to the only wall in one press, and with several walls to the ones picked", async () => {
+    const ctx = await visitor({ dark: true });
+    const page = await ctx.newPage();
+    const walls = () => page.evaluate(() => JSON.parse(localStorage.getItem("statuswire:walls")!) as { current: string; walls: { id: string; name: string; ids: string[]; custom: { url: string }[] }[] });
+    const on = async (name: string) => (await walls()).walls.find((w) => w.name === name)!.ids;
+    await page.goto(`${s.base}/`);
+    await page.locator("header").getByRole("link", { name: "Sign in" }).waitFor(); // the header's buttons are there
+    assert.equal(await page.locator("header").getByRole("link", { name: "Add services" }).count(), 0, "no + button on the wall");
+
+    // One wall: no menu.
+    await page.goto(`${s.base}/catalog`);
+    await page.getByLabel("Search vendors").fill("netlify");
+    await button(page, "Add Netlify to your wall").click();
+    await button(page, "Netlify is on your wall. Remove it").waitFor();
+    assert.ok((await on("My wall")).includes("netlify"));
+
+    // A second wall, which becomes the active one; the catalog can still change the first.
+    await page.goto(`${s.base}/walls`);
+    await button(page, "New wall").click();
+    await dialog(page).getByLabel("Name").fill("Night shift");
+    await button(page, "Create and open").click();
+    await page.waitForURL(`${s.base}/`);
+    const before = (await walls()).current;
+    await page.goto(`${s.base}/catalog`);
+    await page.getByLabel("Search vendors").fill("linear");
+    await button(page, "Add Linear to a wall").click();
+    const pickWall = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
+    await pickWall("My wall").click();
+    await button(page, "Linear is on My wall. Choose walls").waitFor({ state: "attached" });
+    assert.ok((await on("My wall")).includes("linear"));
+    assert.deepEqual(await on("Night shift"), []);
+    assert.equal((await walls()).current, before, "the active wall stays active");
+    // The list is still open: a second wall, then off the first.
+    await pickWall("Night shift").click();
+    if (shots) await page.screenshot({ path: `${shots}/catalog-pick-wall-dark-1280.png` });
+    await pickWall("My wall").click();
+    await page.keyboard.press("Escape");
+    await button(page, "Linear is on Night shift. Choose walls").waitFor();
+    assert.deepEqual(await on("Night shift"), ["linear"]);
+    assert.ok(!(await on("My wall")).includes("linear"));
+
+    // Only one wall's services.
+    await page.getByLabel("Search vendors").fill("");
+    await pick(page, page.getByLabel("Category"), /On Night shift/);
+    await page.getByText("Showing 1 of 1").waitFor();
+    await page.getByRole("heading", { name: "Linear", exact: true }).waitFor();
+    await pick(page, page.getByLabel("Category"), "All categories");
+
+    // A pasted feed goes on the wall picked, not the active one.
+    const feed = "https://statuswire.example/history.atom";
+    await page.route(feed, (r) => r.fulfill({ contentType: "application/atom+xml", headers: { "access-control-allow-origin": "*" }, body: `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Example Status</title></feed>` }));
+    const custom = async (name: string) => (await walls()).walls.find((w) => w.name === name)!.custom.map((c) => c.url);
+    await button(page, "Paste a custom feed").click();
+    await dialog(page).getByLabel("Feed URL").fill(feed);
+    await dialog(page).getByLabel("Name (optional)").fill("Our own");
+    await pick(page, dialog(page).getByLabel("Wall"), "My wall");
+    await button(page, "Check and add").click();
+    await dialog(page).filter({ hasText: "Paste a custom feed" }).waitFor({ state: "detached" });
+    assert.deepEqual([await custom("My wall"), await custom("Night shift")], [[feed], []]);
+
+    // Moved to the other wall by unticking first: its card and list stay while the list is open, so it is not lost.
+    await page.getByLabel("Search vendors").fill("our own");
+    await button(page, "Our own is on My wall. Choose walls").click();
+    await pickWall("My wall").click();
+    assert.deepEqual([await custom("My wall"), await custom("Night shift")], [[], []]);
+    await pickWall("Night shift").click();
+    assert.deepEqual([await custom("My wall"), await custom("Night shift")], [[], [feed]]);
+    // Taken off everywhere and the list closed: the card is gone, and Undo brings it back.
+    await pickWall("Night shift").click();
+    await page.keyboard.press("Escape");
+    await page.getByText("No vendor matches").waitFor();
+    assert.ok((await page.getByLabel("Feed URL").boundingBox())!.width > 200, "room to paste an address");
+    if (shots) await page.screenshot({ path: `${shots}/catalog-undo-dark-1280.png` });
+    await button(page, "Undo").first().click();
+    await button(page, /^Our own is on/).waitFor();
+    assert.equal([...(await custom("My wall")), ...(await custom("Night shift"))].length, 1);
+
+    if (shots) {
+      await page.goto(`${s.base}/catalog`);
+      await button(page, /^Linear is on|^Add .* to a wall/).first().waitFor();
+      await page.screenshot({ path: `${shots}/catalog-dark-1280.png` });
+      await button(page, "Paste a custom feed").click();
+      await dialog(page).getByLabel("Wall").waitFor();
+      await page.waitForTimeout(400); // the dialog fades in
+      await page.screenshot({ path: `${shots}/catalog-paste-dark-1280.png` });
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await button(page, /^Add .* to a wall/).first().click();
+      await pickWall("My wall").waitFor();
+      await page.screenshot({ path: `${shots}/catalog-pick-wall-dark-390.png` });
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await page.goto(`${s.base}/`);
+      await page.getByText("This wall has no services yet").or(page.getByText("Linear")).first().waitFor();
+      await page.screenshot({ path: `${shots}/wall-no-plus-dark-1280.png` });
+    }
+    await ctx.close();
+  });
+
   test("make an organization, invite, sign in from the invitation, join, switch, change a role, hand over, remove, leave, delete", async () => {
     const maya = person("Maya Chen", "maya.story@example.com", "Maya's own");
     const sam = person("Sam Rivera", "sam.story@example.com", "Sam's own");

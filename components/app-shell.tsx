@@ -34,7 +34,7 @@ import { useAccountHint } from "@/lib/account-hint";
 import { change, currentWall, load, onWalls, open as openWall, wallCount, wallsSnapshot } from "@/lib/walls";
 
 // Pages that work on one wall: with several walls their header leads with its name, as the wall page's does.
-const ON_WALL: Here[] = ["catalog", "activity", "alerts"];
+const ON_WALL: Here[] = ["activity", "alerts"];
 
 // Whether the sidebar is open or collapsed, as last chosen, so it stays that way from page to page. Each page mounts its
 // own frame, so without this every page would start from its own default. Stored in this browser only (TRUST.md).

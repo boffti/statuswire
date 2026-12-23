@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRightIcon, BellIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, BellIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -839,18 +839,6 @@ export default function Home() {
               }
             >
               Post this wall&apos;s incidents to Slack, Discord or a webhook
-            </Hint>
-          )}
-          {/* Services are added on the catalog page, the one place to browse, add and remove them. */}
-          {saved && !viewing && !fullscreen && (
-            <Hint
-              render={
-                <Button variant="ghost" size="icon" aria-label="Add services" render={<Link href="/catalog" />}>
-                  <PlusIcon className="size-4" strokeWidth={1.5} />
-                </Button>
-              }
-            >
-              Add services
             </Hint>
           )}
           {/* "Sign in" when signed out. With the sidebar, the signed-in person is at its foot instead. */}
