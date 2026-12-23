@@ -59,6 +59,28 @@ describe(`start-up on ${runtime}`, () => {
       assert.ok(events(s).some((e) => e.event === "request_failed" && /BETTER_AUTH_SECRET/.test(String(e.error))));
     });
 
+    // With no secret, every request that gets as far as the account code answers 500. So a 429 here was given before
+    // that code, and the database behind it, were touched.
+    test("a flood from one address is refused before the database is touched", async () => {
+      const s = await start(runtime, "flood", port + 14, { MODE: "accounts" });
+      running.push(s);
+      // Each request also claims another address in the server's own header, which the Worker overwrites.
+      let claims = 0;
+      const from = (ip: string) => fetch(`${s.base}/api/me`, { headers: { "x-test-ip": ip, "x-test-flood": "1", "x-sw-client-ip": `192.0.2.${++claims}` } });
+      // The name server/app.ts looks for, in the two settings files that are deployed: a misspelt one means no limit.
+      for (const f of ["wrangler.jsonc", "server/wrangler.jsonc"]) assert.match(readFileSync(join(root, f), "utf8"), /^ *"ratelimits": \[\{ "name": "API_LIMIT"/m, f);
+      const seen: Response[] = [];
+      // 45 is over twice the test's limit of 20, so one of two windows passes it wherever the minute turns.
+      for (let i = 0; i < 45; i++) seen.push(await from(`2001:db8:77:1:${(i + 1).toString(16)}::1`)); // one /64
+      assert.equal(seen[0].status, 500);
+      const refused = seen.find((r) => r.status === 429);
+      assert.ok(refused, "the flood is refused");
+      assert.deepEqual(await refused.json(), { error: "too_many_requests", retryAfter: 60 });
+      assert.equal(refused.headers.get("retry-after"), "60");
+      assert.equal(refused.headers.get("cache-control"), "no-store");
+      assert.equal((await from("2001:db8:77:2::1")).status, 500, "someone else is not refused");
+    });
+
     // The hosted wall's first deploy, or a secret or database gone wrong later: the wall's pages are static files that
     // never run the Worker, so a visitor still gets them; only /api/* fails, and /api/health still answers.
     for (const [why, vars, migrate] of [
@@ -185,6 +207,12 @@ describe(`start-up on ${runtime}`, () => {
       const page = await fetch(`${s.base}/`);
       assert.equal(page.headers.get("strict-transport-security"), "max-age=31536000");
       assert.equal((await fetch(`${s.base}/api/health`)).headers.get("strict-transport-security"), "max-age=31536000");
+      // Built files have a hash in their name and are kept for a year; a missing one is not.
+      const file = /\/_next\/static\/[^"\\ ]+\.css/.exec(await page.text())?.[0];
+      assert.match((await fetch(`${s.base}${file}`)).headers.get("cache-control") ?? "", /immutable/);
+      const missing = await fetch(`${s.base}/_next/static/missing.css`);
+      assert.equal(missing.status, 404);
+      assert.doesNotMatch(missing.headers.get("cache-control") ?? "", /immutable/);
     });
 
   test("Turnstile: a failing answer from Cloudflare is a no", { skip: runtime !== "node" && "same code as on Node" }, async () => {

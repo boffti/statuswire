@@ -11,9 +11,9 @@ import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuRadioGroup, MenuRadioItem,
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Named } from "@/components/app-shell";
 import { BrandMark } from "@/components/brand-mark";
+import { signOut } from "@/components/sign-out";
 import { api, initials, type Organizations, said } from "@/lib/accounts-api";
 import { ask, ME, ORGANIZATIONS, useAnswer } from "@/lib/answers";
-import { hintAccount } from "@/lib/account-hint";
 import { T } from "@/lib/accounts-text";
 import { toastManager } from "@/components/ui/toast";
 import { signInHref, useMe } from "@/lib/use-me";
@@ -113,7 +113,7 @@ export function ShellPerson() {
           </MenuTrigger>
           <MenuPopup side="top" align="start" className="min-w-56">
             <MenuLinkItem href="/settings/profile">{T.chip.account}</MenuLinkItem>
-            <MenuItem onClick={() => api("/api/auth/sign-out", {}).then(() => (hintAccount(false), location.reload()))}>{T.chip.signOut}</MenuItem>
+            <MenuItem onClick={signOut}>{T.chip.signOut}</MenuItem>
           </MenuPopup>
         </Menu>
       </SidebarMenuItem>

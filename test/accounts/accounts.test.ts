@@ -115,6 +115,12 @@ describe(`accounts on ${runtime}`, () => {
       // The signed-in person sits at the foot of the sidebar (components/shell-account.tsx), named by their email.
       await page.getByRole("button", { name: /browser@example\.com/ }).waitFor();
       assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0, "signed in, nothing offers Sign in");
+      // A refused sign-out says so, and still shows them as signed in: they are.
+      await page.route("**/api/auth/sign-out", (r) => r.fulfill({ status: 429, json: { error: "too_many_requests", retryAfter: 60 } }), { times: 1 });
+      await page.getByRole("button", { name: /browser@example\.com/ }).click();
+      await page.getByRole("menuitem", { name: "Sign out" }).click();
+      await page.getByText("Try again in a minute").first().waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem("statuswire:used-sign-in")), "1");
       await page.getByRole("button", { name: /browser@example\.com/ }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
       // The build has sign-up closed (pnpm test:accounts), as the hosted wall does. Signed out, "Sign in" is back in the
@@ -196,6 +202,14 @@ describe(`accounts on ${runtime}`, () => {
       const ctx = await newContext(open);
       const page = await ctx.newPage();
       assert.equal((await codeSignIn(open, page, email)).pathname, "/welcome");
+      await page.getByLabel("Organization name").waitFor(); // its own /api/me has been answered
+      // Refused for too many requests, the page says so and stays, with where they were going still in its address.
+      await page.route("**/api/me", (r) => r.fulfill({ status: 429, json: { error: "too_many_requests", retryAfter: 60 } }), { times: 1 });
+      await page.goto(`${open.base}/welcome?next=%2F`);
+      await page.getByText("Try again in a minute").waitFor();
+      assert.equal(page.url(), `${open.base}/welcome?next=%2F`);
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByLabel("Organization name").waitFor();
       const before = orgOf(open, email);
       assert.equal(await page.getByLabel("Organization name").inputValue(), "first-time", "pre-filled with the name it was given");
       await page.getByLabel("Organization name").fill("  Acme Ops  ");

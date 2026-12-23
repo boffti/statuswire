@@ -3,12 +3,12 @@
 // The account button in the wall's header: "Sign in" for anyone signed out, whether sign-up is open or closed. Signed in,
 // the person, but only where there is no sidebar to show them at its foot. Rendered only when MODE is not open
 // (app/page.tsx), so an Open build leaves it out.
+import { signOut } from "@/components/sign-out";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
-import { api, initials } from "@/lib/accounts-api";
+import { initials } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
-import { hintAccount } from "@/lib/account-hint";
 import { signInHref, useMe } from "@/lib/use-me";
 
 export function AccountChip({ sidebar }: { sidebar: boolean }) {
@@ -31,7 +31,7 @@ export function AccountChip({ sidebar }: { sidebar: boolean }) {
       <MenuPopup align="end" className="min-w-48">
         <div className="truncate px-2 py-1.5 text-xs text-muted-foreground">{me.user.email}</div>
         <MenuLinkItem href="/settings/profile">{T.chip.account}</MenuLinkItem>
-        <MenuItem onClick={() => api("/api/auth/sign-out", {}).then(() => (hintAccount(false), location.reload()))}>{T.chip.signOut}</MenuItem>
+        <MenuItem onClick={signOut}>{T.chip.signOut}</MenuItem>
       </MenuPopup>
     </Menu>
   );

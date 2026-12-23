@@ -8,7 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { cleanOrgName, createAuth, forgetPerson, hasRole, pendingAdmin } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { makeCounters, type Hit } from "./counters.ts";
-import { LIMITS, type Rule } from "./limits.ts";
+import { LIMITS, type Rule, limitAddress } from "./limits.ts";
 import { type CodeFor, type Email, signInCode } from "./email-templates.ts";
 import { errorFields, log } from "./log.ts";
 import { returnTo } from "./return-to.ts";
@@ -191,23 +191,6 @@ const routes = {
     },
   }),
 };
-
-// The address limits count per. IPv4 addresses one by one; IPv6 by /64, since one home or server usually holds a whole
-// /64 and could otherwise use a new address for each request.
-export function limitAddress(raw: string): string {
-  const a = raw.trim().replace(/%.*$/, "").replace(/^\[|\]$/g, "");
-  if (!a.includes(":")) return a || "unknown";
-  const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (mapped) return mapped[1];
-  const [head, tail] = a.split("::");
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
-  return `${groups
-    .slice(0, 4)
-    .map((g) => (parseInt(g, 16) || 0).toString(16))
-    .join(":")}::/64`;
-}
 
 export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg: Config; smtp?: SmtpFactory; bg: (p: Promise<unknown>) => void }) {
   const { db } = store;

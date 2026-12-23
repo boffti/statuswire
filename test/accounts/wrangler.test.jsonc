@@ -13,6 +13,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "statuswire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../../server/migrations" }
   ],
+  // The limit is low so the test is quick. worker-test.ts turns it on only for requests that send x-test-flood.
+  "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "1003", "simple": { "limit": 20, "period": 60 } }],
   "workers_dev": false,
   "preview_urls": false,
   "dependencies_instrumentation": { "enabled": false }
