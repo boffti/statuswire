@@ -11,7 +11,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { api, type Me, nextFromUrl } from "@/lib/accounts-api";
+import { api, type Me, nextFromUrl, said } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 
 const W = T.welcome;
@@ -25,7 +25,8 @@ export default function Welcome() {
 
   useEffect(() => {
     api<Me>("/api/me").then((r) => {
-      if (!r.ok) return void location.replace("/sign-in");
+      if (r.status === 401) return void location.replace("/sign-in");
+      if (!r.ok) return setError(said(r)); // too many requests, or no answer: they may well be signed in
       const org = r.data.organization;
       if (!org || org.named || !org.role.split(",").includes("owner")) return void location.replace(nextFromUrl() ?? "/");
       setName(org.name);
@@ -42,6 +43,15 @@ export default function Welcome() {
     setError(r.status === 400 ? W.invalid : r.status === 403 ? W.notOwner : W.failed);
   }
 
+  if (!ready && error)
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <Alert variant="error">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+        <Button variant="outline" onClick={() => location.reload()}>{T.settings.tryAgain}</Button>
+      </div>
+    );
   if (!ready)
     return (
       <div className="flex justify-center py-10 text-muted-foreground" aria-label={T.loading}>

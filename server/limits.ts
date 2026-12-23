@@ -52,3 +52,20 @@ export const LIMITS = {
 } as const;
 
 export type Rule = { max: number; window: number };
+
+// The address limits count per. IPv4 addresses one by one; IPv6 by /64, since one home or server usually holds a whole
+// /64 and could otherwise use a new address for each request.
+export function limitAddress(raw: string): string {
+  const a = raw.trim().replace(/%.*$/, "").replace(/^\[|\]$/g, "");
+  if (!a.includes(":")) return a || "unknown";
+  const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mapped) return mapped[1];
+  const [head, tail] = a.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (parseInt(g, 16) || 0).toString(16))
+    .join(":")}::/64`;
+}

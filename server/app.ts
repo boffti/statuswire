@@ -3,9 +3,11 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Mode } from "./config.ts";
-import { LIMITS } from "./limits.ts";
+import { LIMITS, limitAddress } from "./limits.ts";
 import { errorFields, log } from "./log.ts";
 
+// Cloudflare's rate limit binding (`ratelimits` in the two wrangler.jsonc files). Node has none.
+type RateLimit = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Loaded = { app: { fetch: (req: Request, env?: object) => Response | Promise<Response> } };
 
 export function buildApp({ mode, load }: { mode: Mode; load?: () => Promise<Loaded> }) {
@@ -18,6 +20,18 @@ export function buildApp({ mode, load }: { mode: Mode; load?: () => Promise<Load
     c.header("x-content-type-options", "nosniff");
     c.header("x-frame-options", "DENY");
     c.header("referrer-policy", "strict-origin-when-cross-origin");
+  });
+
+  // The flood limit, before anything that costs a database call. Cloudflare counts per location and lets some extra
+  // through, so it only takes the edge off a flood: the exact limits are the ones in limits.ts. A copy without the
+  // binding, Docker included, has only those.
+  app.use("/api/*", async (c, next) => {
+    const flood = (c.env as { API_LIMIT?: RateLimit } | undefined)?.API_LIMIT;
+    if (flood && !(await flood.limit({ key: limitAddress(c.req.header("x-sw-client-ip") || "unknown") })).success) {
+      c.header("retry-after", "60");
+      return c.json({ error: "too_many_requests", retryAfter: 60 }, 429);
+    }
+    await next();
   });
 
   // No route needs a big body. One that says it is too big (Content-Length) is refused before any of it is read; one
