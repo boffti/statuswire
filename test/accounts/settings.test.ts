@@ -130,7 +130,7 @@ describe(`account settings on ${runtime}`, () => {
     const walls = () => page.evaluate(() => JSON.parse(localStorage.getItem("statuswire:walls")!) as { current: string; walls: { id: string; name: string; ids: string[]; custom: { url: string }[] }[] });
     const on = async (name: string) => (await walls()).walls.find((w) => w.name === name)!.ids;
     await page.goto(`${s.base}/`);
-    await page.getByRole("link", { name: "Alerts for this wall" }).waitFor(); // the header's buttons are there
+    await page.locator("header").getByRole("link", { name: "Sign in" }).waitFor(); // the header's buttons are there
     assert.equal(await page.locator("header").getByRole("link", { name: "Add services" }).count(), 0, "no + button on the wall");
 
     // One wall: no menu.
