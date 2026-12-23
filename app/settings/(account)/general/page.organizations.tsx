@@ -86,13 +86,16 @@ function HandOver({ organization: o, path }: { organization: Organization; path:
   const members = useAnswer<{ members: Member[] }>(open ? `${path}/members` : null);
   const others = members.data?.members.filter((m) => !m.you) ?? [];
   const person = others.find((m) => m.id === to);
+  const [signedIn, setSignedIn] = useState(false);
   const stale = refused?.data.error === "sign_in_again";
+  const blocked = stale && !signedIn;
   return (
     <Dialog
       open={open}
       onOpenChange={(x) => {
         setOpen(x);
         setRefused(null);
+        setSignedIn(false);
         setTo(null);
       }}
     >
@@ -103,7 +106,7 @@ function HandOver({ organization: o, path }: { organization: Organization; path:
           <DialogDescription>{person ? G.handOverWhat(called(person)) : G.handOverHint}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-4">
-          {refused && (stale ? <SignInAgain /> : <Problem text={said(refused)} />)}
+          {refused && (stale ? <SignInAgain onDone={() => setSignedIn(true)} /> : <Problem text={said(refused)} />)}
           {!members.data ? (
             <Pending known={members} path={`${path}/members`} />
           ) : (
@@ -126,8 +129,8 @@ function HandOver({ organization: o, path }: { organization: Organization; path:
           )}
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>{stale ? T.settings.close : T.settings.cancel}</DialogClose>
-          {!stale && (
+          <DialogClose render={<Button variant="ghost" />}>{blocked ? T.settings.close : T.settings.cancel}</DialogClose>
+          {!blocked && (
             <Button
               variant="destructive"
               loading={busy}
@@ -135,6 +138,8 @@ function HandOver({ organization: o, path }: { organization: Organization; path:
               onClick={async () => {
                 if (!person) return;
                 setBusy(true);
+                setRefused(null);
+                setSignedIn(false);
                 const r = await api(`${path}/owner`, { memberId: person.id });
                 setBusy(false);
                 if (!r.ok) {

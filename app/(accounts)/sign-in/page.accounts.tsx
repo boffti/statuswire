@@ -1,10 +1,12 @@
 "use client";
 
-// Sign in with an email link, Google or GitHub. No passwords.
+// Sign in with a code by email, Google or GitHub. No passwords.
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { CodeEntry } from "@/components/code-entry";
 import { GitHubLogo, GoogleLogo } from "@/components/provider-logos";
+import { Turnstile } from "@/components/turnstile";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFrame, CardFrameFooter, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
@@ -13,11 +15,10 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
-import { api, keepReturnTo, type Me, nextFromUrl } from "@/lib/accounts-api";
+import { api, CODE_MS, type CodeStep, keepStep, keptStep, type Me, nextFromUrl, said } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 
 type Options = { google: boolean; github: boolean; turnstileSiteKey: string | null; signUp: "open" | "closed" };
-type Turnstile = { render: (el: HTMLElement, o: { sitekey: string; callback: (t: string) => void; "expired-callback": () => void }) => string; reset: (id?: string) => void };
 
 // Google's colours for a button of one's own: white or #131314, its border and its text. GitHub's button wears the same,
 // since Google asks that no other sign-in button stand out more (developers.google.com/identity/branding-guidelines).
@@ -25,7 +26,8 @@ type Turnstile = { render: (el: HTMLElement, o: { sitekey: string; callback: (t:
 const providerButton =
   "gap-2.5 border-[#747775] bg-white text-sm text-[#1f1f1f] hover:bg-[#f2f2f2] sm:text-sm dark:border-[#8e918f] dark:bg-[#131314] dark:text-[#e3e3e3] dark:hover:bg-[#1f1f20] data-loading:text-transparent dark:data-loading:text-transparent [&_svg]:mx-0";
 
-// What to show when the server does not answer: the email form, whose own error then says so.
+// What to show when the server does not answer, or not in time: the email form, whose own error then says so.
+const WAIT_MS = 5000;
 const emailOnly: Options = { google: false, github: false, turnstileSiteKey: null, signUp: "open" };
 
 const noChange = () => () => {};
@@ -33,76 +35,87 @@ function urlError() {
   const e = new URLSearchParams(location.search).get("error");
   return e ? (T.signIn.errors[e.toLowerCase()] ?? T.signIn.errorFallback) : null;
 }
-// Google or GitHub was tried first, on an account made by email link: after the link, the page that connects them.
+// Google or GitHub was tried first, on an account made with a code by email: after the code, the page that connects them.
 const notConnected = () => new URLSearchParams(location.search).get("error")?.toLowerCase() === "account_not_linked";
 
 export default function SignIn() {
   const [options, setOptions] = useState<Options | null>(null);
   const [email, setEmail] = useState("");
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  // Errors come back from Google, GitHub or the link page as ?error=, and show until the next try.
+  // Set once a code is asked for: the card then takes the code.
+  const [step, setStep] = useState<CodeStep | null>(null);
+  // Came back from it: the address is what they want to change, so it gets the focus.
+  const [back, setBack] = useState(false);
+  // Errors come back from Google or GitHub as ?error=, and show until the next try.
   const fromUrl = useSyncExternalStore(noChange, urlError, () => null);
   const [tried, setError] = useState<string | null | undefined>(undefined);
   const error = tried === undefined ? fromUrl : tried;
   const [busy, setBusy] = useState<string | null>(null);
   const [captcha, setCaptcha] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const [asked, setAsked] = useState(0);
 
   useEffect(() => {
+    let known = emailOnly;
+    const show = () => {
+      setOptions(known);
+      const kept = keptStep("sign-in");
+      if (!kept) return;
+      setEmail((typed) => typed || kept.to);
+      setStep(kept.step);
+    };
+    const late = setTimeout(show, WAIT_MS);
     void (async () => {
-      const [me, r] = await Promise.all([api<Me>("/api/me"), api<Options>("/api/sign-in/options")]);
+      const options = api<Options>("/api/sign-in/options").then((r) => void (r.ok && (known = r.data)));
+      const [me] = await Promise.all([api<Me>("/api/me"), options]);
+      clearTimeout(late);
       // Signed in already: on to where they were going. An error still shows.
       if (me.ok && !urlError()) return void location.replace(nextFromUrl() ?? "/");
-      setOptions(r.ok ? r.data : emailOnly);
+      show();
     })();
+    return () => clearTimeout(late);
   }, []);
 
-  // Turnstile, only when the install has a key: Cloudflare's script draws the check, and its token goes with the email.
-  useEffect(() => {
-    const key = options?.turnstileSiteKey;
-    if (!key || !box.current) return;
-    const el = box.current;
-    const draw = () => (window as unknown as { turnstile: Turnstile }).turnstile.render(el, { sitekey: key, callback: setCaptcha, "expired-callback": () => setCaptcha(null) });
-    if ((window as unknown as { turnstile?: Turnstile }).turnstile) return void draw();
-    const s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    s.async = true;
-    s.onload = () => draw();
-    document.head.append(s);
-  }, [options?.turnstileSiteKey, sentTo]);
+  // Another way in, for whoever has to wait for a code.
+  const providers = [options?.google && "Google", options?.github && "GitHub"].filter(Boolean).join(" or ");
 
-  async function sendLink(e: React.FormEvent) {
+  // An answer from Turnstile, when the install uses it, goes with each email asked for.
+  async function ask(to: string, answer?: string | null) {
+    const r = await api("/api/sign-in/code", { email: to }, { headers: answer ? { "x-captcha-response": answer } : undefined, giveUpMs: CODE_MS });
+    if (r.ok) keepStep("sign-in", { to, at: Date.now() });
+    return r;
+  }
+
+  async function sendCode(e: React.FormEvent) {
     e.preventDefault();
     setBusy("email");
     setError(null);
-    // The emailed link opens in a new tab; this lets it come back to the page that sent the person here.
-    keepReturnTo(nextFromUrl() ?? (notConnected() ? "/account" : null));
-    const res = await fetch("/api/auth/sign-in/magic-link", {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(captcha && { "x-captcha-response": captcha }) },
-      body: JSON.stringify({ email: email.trim() }),
-    }).catch(() => null);
+    const to = email.trim();
+    const r = await ask(to, captcha);
     setBusy(null);
-    if (res?.ok) return setSentTo(email.trim());
-    setError(res?.status === 429 ? T.signIn.tooMany : T.signIn.failed);
+    // Turnstile's answer went with that email: the box is drawn again for a new one.
+    setCaptcha(null);
+    setAsked((n) => n + 1);
+    if (r.ok) return setStep({ to, at: Date.now() });
+    setError(said(r, providers && T.signIn.use(providers)));
   }
 
-  // Back to the form, address kept. Turnstile's answer went with the last email, so the box is drawn again for a new one.
-  function again() {
-    setCaptcha(null);
-    setSentTo(null);
+  // Back to the form, address kept.
+  function otherEmail() {
+    keepStep("sign-in", null);
+    setStep(null);
+    setBack(true);
   }
 
   async function social(provider: "google" | "github") {
     setBusy(provider);
     setError(null);
-    // The provider sends the browser back to /api/sign-in/next, which picks the page by the same rule as an email link.
+    // The provider sends the browser back to /api/sign-in/next, which picks the page by the same rule as a code.
+    keepStep("sign-in", null);
     const back = nextFromUrl();
     const callbackURL = back ? `/api/sign-in/next?next=${encodeURIComponent(back)}` : "/api/sign-in/next";
     const r = await api<{ url?: string }>("/api/auth/sign-in/social", { provider, callbackURL, errorCallbackURL: "/sign-in" });
     if (r.ok && r.data.url) return void (location.href = r.data.url);
     setBusy(null);
-    setError(r.status === 429 ? T.signIn.tooMany : T.signIn.failed);
+    setError(said(r));
   }
 
   // Everything on the card shows at once, when the server has said what it offers, so nothing moves under the pointer.
@@ -117,22 +130,30 @@ export default function SignIn() {
     <div className="mx-auto flex max-w-sm flex-col items-center gap-5 sm:pt-[6vh]">
       <CardFrame className="w-full">
         <Card>
-          {sentTo ? (
+          {step ? (
             <>
               <CardHeader className="max-sm:px-5">
                 <CardTitle render={<h1 />} className="text-xl">{T.signIn.sentTitle}</CardTitle>
-                <CardDescription>
-                  {T.signIn.sentBefore} <strong className="font-medium break-all text-foreground">{sentTo}</strong> {T.signIn.sentAfter}
+                <CardDescription id="code-sent-to">
+                  {T.signIn.sentBefore} <strong className="font-medium break-all text-foreground">{step.to}</strong> {T.signIn.sentAfter}
                 </CardDescription>
-              </CardHeader>
-              <CardPanel className="flex flex-col gap-5 max-sm:px-5">
-                <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-                  <p>{T.signIn.sentLasts}</p>
-                  <p>{T.signIn.sentMissing}</p>
-                </div>
-                <Button variant="outline" size="lg" onClick={again}>
-                  {T.signIn.again}
+                <Button variant="link" className="h-auto justify-self-start px-0 underline sm:h-auto" onClick={otherEmail}>
+                  {T.signIn.otherEmail}
                 </Button>
+              </CardHeader>
+              <CardPanel className="max-sm:px-5">
+                <CodeEntry
+                  since={step.at}
+                  describedBy="code-sent-to"
+                  siteKey={options.turnstileSiteKey}
+                  instead={providers && T.signIn.goBackAndUse(providers)}
+                  next={nextFromUrl() ?? (notConnected() ? "/account" : undefined)}
+                  resend={(answer) => ask(step.to, answer)}
+                  onDone={(next) => {
+                    keepStep("sign-in", null);
+                    location.assign(next);
+                  }}
+                />
               </CardPanel>
             </>
           ) : (
@@ -172,12 +193,12 @@ export default function SignIn() {
                     </div>
                   </>
                 )}
-                <Form onSubmit={sendLink} className="flex flex-col gap-4">
+                <Form onSubmit={sendCode} className="flex flex-col gap-4">
                   <Field>
                     <FieldLabel>{T.signIn.email}</FieldLabel>
-                    <Input size="lg" type="email" name="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                    <Input size="lg" type="email" name="email" autoComplete="email" autoFocus={back} required value={email} onChange={(e) => setEmail(e.target.value)} />
                   </Field>
-                  {options.turnstileSiteKey && <div ref={box} className="min-h-[65px]" />}
+                  {options.turnstileSiteKey && <Turnstile key={asked} siteKey={options.turnstileSiteKey} onAnswer={setCaptcha} />}
                   <Button type="submit" size="xl" className="text-sm sm:text-sm" loading={busy === "email"} disabled={!!busy || (!!options.turnstileSiteKey && !captcha)}>
                     {T.signIn.send}
                   </Button>

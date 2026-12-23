@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import type { Server as HttpServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { type ContextOptions, linkSignIn, makeContext } from "./browser.ts";
-import { mailCount, mailFor, portOffset, type Runtime, SECRET, type Server, signIn, start, until } from "./harness.ts";
+import { codeSignIn, type ContextOptions, makeContext, typeCode } from "./browser.ts";
+import { codeFor, mailCount, mailFor, portOffset, type Runtime, SECRET, type Server, signIn, start, until } from "./harness.ts";
 import { startStub } from "./stub-oauth.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
@@ -69,6 +69,12 @@ async function signedIn(email: string, path: string, opts?: ContextOptions, cook
   const page = await ctx.newPage();
   await page.goto(s.base + path);
   return { ctx, page };
+}
+// Signed in, with this organization open.
+async function openedIn(email: string, org: string) {
+  const cookie = await signIn(s, email);
+  run("update session set active_organization_id = ? where id = (select id from session where user_id = ? order by created_at desc limit 1)", org, idOf(email));
+  return cookie;
 }
 const inviteLink = async (email: string, had: number) => `${s.base}/invitation#token=${await mailFor(s, email, had)}`;
 // By slot: a toast has the role of a dialog too.
@@ -264,7 +270,7 @@ describe(`account settings on ${runtime}`, () => {
     assert.equal(await k.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).then((x) => x.includes(link.split("token=")[1])), false, "the secret is not stored");
     await k.getByRole("button", { name: "Sign in to join" }).or(k.getByRole("link", { name: "Sign in to join" })).click();
     await k.waitForURL((u) => u.pathname === "/sign-in");
-    assert.equal((await linkSignIn(s, k, kim, "here")).pathname, "/welcome");
+    assert.equal((await codeSignIn(s, k, kim, "here")).pathname, "/welcome");
     await button(k, "Skip for now").click();
     // Back at the invitation, signed in and still not a member until the button is pressed.
     await see(k, `You are signed in as ${kim}.`);
@@ -304,32 +310,35 @@ describe(`account settings on ${runtime}`, () => {
     await see(a.page, `${kim}: Admin`);
     assert.equal(roleIn(org, kim), "admin");
 
-    // Hand over with an old sign-in: a fresh link in place, which comes back to this screen with this organization open,
-    // though a new sign-in opens the first one.
+    // Hand over with an old sign-in: a code typed into the same dialog, which then can hand over. The person picked and
+    // the organization stay as they were.
     makeOld(maya);
     await a.page.getByRole("link", { name: "General" }).click();
-    const handOver = async () => {
-      await button(a.page, "Choose a person").click();
-      await pick(a.page, dialog(a.page).getByRole("combobox"), new RegExp(kim));
-      await dialog(a.page).getByText(`${kim} becomes the Owner and you become an Admin.`).waitFor();
-      await button(a.page, "Hand over").click();
-    };
-    await handOver();
+    await button(a.page, "Choose a person").click();
+    await pick(a.page, dialog(a.page).getByRole("combobox"), new RegExp(kim));
+    await dialog(a.page).getByText(`${kim} becomes the Owner and you become an Admin.`).waitFor();
+    await button(a.page, "Hand over").click();
     await dialog(a.page).getByText("this step needs a new one").waitFor();
+    assert.equal(await button(a.page, "Hand over").count(), 0);
     const before = mailCount(s, maya);
-    await button(a.page, "Email me a link").click();
-    await dialog(a.page).getByText(`A link is on its way to ${maya}`).waitFor();
-    assert.equal(roleIn(org, maya), "owner");
-    await a.page.goto(`${s.base}/sign-in/link#token=${await mailFor(s, maya, before)}`);
-    await button(a.page, "Sign in").click();
-    await a.page.waitForURL((u) => u.pathname === "/settings/general");
-    await switcher(a.page, "Northwind Story").waitFor();
-    assert.equal(await a.page.getByLabel("Organization name").inputValue(), "Northwind Story");
-    await a.page.waitForURL(`${s.base}/settings/general`); // the organization is out of the address again
-    await handOver();
+    const sessions = () => one<{ n: number }>("select count(*) as n from session where user_id = ?", idOf(maya)).n;
+    const had2 = sessions();
+    await button(a.page, "Email me a code").click();
+    await dialog(a.page).getByText(`A code is on its way to ${maya}`).waitFor();
+    await typeCode(a.page, await codeFor(s, maya, before));
+    await dialog(a.page).getByText("You are signed in again").waitFor();
+    assert.equal(roleIn(org, maya), "owner", "nothing has changed yet");
+    assert.equal(a.ctx.pages().length, 1);
+    await button(a.page, "Hand over").click();
     await see(a.page, `${kim} is now the Owner`);
     assert.deepEqual([roleIn(org, maya), roleIn(org, kim)], ["admin", "owner"]);
     await gone(a.page, "Delete organization");
+    // The list of devices, opened straight after, does not keep the session that was replaced.
+    await a.page.getByRole("link", { name: "Sign-in and devices" }).click();
+    await see(a.page, "This device");
+    await gone(a.page, /Sign out: Another device/);
+    assert.equal(sessions(), had2, "the new sign-in took the place of the old one");
+    await a.page.getByRole("link", { name: "General" }).click();
 
     // Kim, now the Owner, removes Sam.
     await switcher(k, own).click();
@@ -383,7 +392,7 @@ describe(`account settings on ${runtime}`, () => {
     await b.page.goto(await inviteLink(ari, had));
     await button(b.page, "Sign out and sign in again").click();
     await b.page.waitForURL((u) => u.pathname === "/sign-in");
-    await linkSignIn(s, b.page, ari, "here");
+    await codeSignIn(s, b.page, ari, "here");
     await button(b.page, "Decline").click();
     await see(b.page, "Invitation declined");
     await l.page.reload();
@@ -475,7 +484,7 @@ describe(`account settings on ${runtime}`, () => {
     run("insert into account (id, account_id, provider_id, user_id, created_at, updated_at) values (?, 'g-maya', 'google', ?, ?, ?)", crypto.randomUUID(), idOf(maya), Date.now(), Date.now());
     const send = async (email: string, organization: string, role: string, by: string) => {
       const had = mailCount(s, email);
-      const { ctx, page } = await signedIn(by, `/settings/members?organization=${orgId(organization)}`);
+      const { ctx, page } = await signedIn(by, "/settings/members", undefined, await openedIn(by, orgId(organization)!));
       await button(page, "Invite people").click();
       await dialog(page).getByLabel("Email address").fill(email);
       await pick(page, dialog(page).getByRole("combobox"), role);
@@ -490,13 +499,12 @@ describe(`account settings on ${runtime}`, () => {
     run("delete from session");
     await signIn(s, maya);
     run("update session set created_at = ?, updated_at = ? where user_id = ?", Date.now() - 3 * DAY, Date.now() - DAY, idOf(maya));
-    const cookie = await signIn(s, maya);
+    const cookie = await openedIn(maya, org);
 
     for (const dark of [true, false])
       for (const width of [1280, 390]) {
         const tag = `${dark ? "dark" : "light"}-${width}`;
-        const { ctx, page } = await signedIn(maya, `/settings/general?organization=${org}`, { dark, width, height: width === 390 ? 844 : 800 }, cookie);
-        await page.waitForURL(`${s.base}/settings/general`);
+        const { ctx, page } = await signedIn(maya, "/settings/general", { dark, width, height: width === 390 ? 844 : 800 }, cookie);
         for (const screen of ["profile", "devices", "organizations", "general", "members"]) {
           await page.goto(`${s.base}/settings/${screen}`);
           await page.locator("section li").first().waitFor();

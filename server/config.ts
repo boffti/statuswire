@@ -78,8 +78,8 @@ export function readConfig(env: Env): Config {
   else if (kind === "ses")
     mail = { kind, from: need("MAIL_FROM"), region: need("SES_REGION"), accessKeyId: need("SES_ACCESS_KEY_ID"), secretAccessKey: need("SES_SECRET_ACCESS_KEY") };
   else if (kind !== "console") problems.push("MAIL must be console, smtp or ses");
-  // The console sender prints sign-in links to the log, where anyone who can read the log could use them.
-  if (kind === "console" && baseURL && !local) problems.push("MAIL=console prints sign-in links to the log, so it works only on localhost. Set MAIL=smtp or MAIL=ses");
+  // The console sender prints sign-in codes to the log, where anyone who can read the log could sign in as anyone.
+  if (kind === "console" && baseURL && !local) problems.push("MAIL=console prints sign-in codes to the log, so it works only on localhost. Set MAIL=smtp or MAIL=ses");
 
   const pair = (id: string, secretKey: string) => {
     const a = env[id]?.trim();

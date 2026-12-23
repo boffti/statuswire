@@ -54,7 +54,18 @@ export function makeCounters(db: DB, secret: string) {
       .where(and(eq(limitCounter.key, k), eq(limitCounter.windowStart, window), gt(limitCounter.count, 0)));
   }
 
-  // What has run out is dead weight: counter windows older than two days, and expired sign-in links, setup codes,
+  // Count one more, with no window that ends and starts the count over: for tries at one sign-in code, which lives
+  // minutes. The time it started is kept only so that sweep() can tell when the row is old.
+  async function tally(k: string): Promise<number> {
+    const rows = await db
+      .insert(limitCounter)
+      .values({ key: k, windowStart: Math.floor(Date.now() / 1000), count: 1 })
+      .onConflictDoUpdate({ target: limitCounter.key, set: { count: sql`${limitCounter.count} + 1` } })
+      .returning({ count: limitCounter.count });
+    return rows[0].count;
+  }
+
+  // What has run out is dead weight: counter windows older than two days, and expired sign-in codes, setup codes,
   // Google and GitHub sign-in states (Better Auth writes one for every start of a sign-in, signed in or not),
   // sessions and invitations. Run from hit(), so every limited request can clear them, and nothing has to be scheduled.
   async function sweep() {
@@ -65,7 +76,7 @@ export function makeCounters(db: DB, secret: string) {
     await db.delete(invitation).where(lt(invitation.expiresAt, new Date(now)));
   }
 
-  return { key, hit, unhit };
+  return { key, hit, unhit, tally };
 }
 
 export type Counters = ReturnType<typeof makeCounters>;

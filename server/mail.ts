@@ -15,7 +15,7 @@ export type SmtpFactory = (cfg: { from: string; url: string }) => Promise<Send>;
 
 export async function makeSender(mail: Config["mail"], smtp?: SmtpFactory): Promise<Send> {
   if (mail.kind === "console")
-    // For local development only: the link is printed in full so it can be opened from the terminal.
+    // For local development only: the text is printed in full, so its code or link can be used from the terminal.
     return async (to, email) => log("info", "mail_console", { to, subject: email.subject, text: email.text });
   if (mail.kind === "smtp") {
     if (!smtp) throw new Error("MAIL=smtp needs the Node server (Docker); a Cloudflare Worker cannot open SMTP connections");

@@ -52,7 +52,7 @@ const skip = (pathname: string, props: { cfToken?: string; goatcounterUrl?: stri
   new Function("location", "document", m[1])({ pathname }, document);
   return added;
 };
-for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed", "/sign-in", "/sign-in/link", "/sign-in/link.html", "/welcome", "/account/", "/members", "/setup", "/invitation", "/invitation/", "/invitation.html", "/settings/profile", "/settings/devices", "/settings/organizations", "/settings/general", "/settings/members", "/settings/members/", "/settings/profile.html"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
+for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed", "/sign-in", "/sign-in.html", "/welcome", "/account/", "/members", "/setup", "/invitation", "/invitation/", "/invitation.html", "/settings/profile", "/settings/devices", "/settings/organizations", "/settings/general", "/settings/members", "/settings/members/", "/settings/profile.html"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
 const onWall = skip("/", { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" });
 assert.deepEqual(onWall[0], { type: "module", src: `https://${CF}`, "data-cf-beacon": '{"token":"abc123"}' });
 assert.equal(onWall[1].src, `https://${GC}`);

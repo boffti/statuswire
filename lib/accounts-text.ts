@@ -10,40 +10,43 @@ export const T = {
     lead: "There is no password to remember.",
     loading: "Loading",
     email: "Email address",
-    send: "Email me a link",
+    send: "Email me a code",
     google: "Continue with Google",
     github: "Continue with GitHub",
     or: "or",
     sentTitle: "Check your email",
     sentBefore: "If",
-    sentAfter: "can sign in here, a link is on its way.",
-    sentLasts: "The link lasts 5 minutes and works once.",
-    sentMissing: "Not there? Look in your spam folder.",
-    again: "Use another address",
+    sentAfter: "can sign in here, a code is on its way.",
+    otherEmail: "Use a different email",
     closedTitle: "No account?",
     closed: "New accounts are not open. The wall works without one.",
-    tooMany: "Too many tries. Wait a few minutes and try again.",
-    failed: "That did not work. Try again in a moment.",
+    // Ends "Too many tries. Try again tomorrow, or": on the form, and from the code step.
+    use: (providers: string) => `use ${providers}`,
+    goBackAndUse: (providers: string) => `go back and use ${providers}`,
     errors: {
-      invalid_token: "That link is used up or wrong. Ask for a new one.",
-      expired_token: "That link has expired. Ask for a new one.",
+      banned_user: "This account is blocked here. Only the person who runs this site can change that.",
       sign_up_closed: "This install does not take new accounts.",
       email_not_verified: "That account did not come with a verified email address.",
-      email_not_found: "That account gave no email address that can be used here. Sign in with an email link instead.",
-      account_not_linked: "That email already has an account here. Sign in with an email link this once. Settings opens next, where you can connect Google or GitHub.",
+      email_not_found: "That account gave no email address that can be used here. Sign in with a code by email instead.",
+      account_not_linked: "That email already has an account here. Sign in with a code by email this once. Settings opens next, where you can connect Google or GitHub.",
     } as Record<string, string>,
     errorFallback: "Sign-in did not work. Try again.",
   },
 
-  link: {
-    title: "Finish signing in",
-    lead: "Press the button to sign in on this device.",
-    why: "The extra step stops email scanners from using the link before you do.",
-    go: "Sign in",
-    missing: "This page needs the link from your email. Open the link again, or ask for a new one.",
-    newLink: "Ask for a new link",
-    signsInAs: "This link signs in as",
-    notYours: "If that is not your address, do not press the button: someone may have sent you their link to sign you in to their account.",
+  // Typing in the code from the email (components/code-entry.tsx).
+  code: {
+    label: "Six-digit code",
+    digit: (n: number) => `Digit ${n} of 6`,
+    go: "Continue",
+    hint: "It lasts 5 minutes, and only the newest code works. Not there? Look in your spam folder.",
+    again: "Send a new code",
+    againIn: (seconds: number) => `Send a new code in ${seconds} s`,
+    sentAgain: "You asked for a new code, so earlier ones no longer work. Not there? Look in your spam folder.",
+    wrong: (left: number) => `That code is not right, or it is from an older email. ${left === 1 ? "One try" : `${left} tries`} left.`,
+    errors: {
+      too_many_tries: "Too many wrong tries, so that code no longer works. Send a new one.",
+      expired: "That code has run out, or a different browser asked for it. Send a new one.",
+    } as Record<string, string>,
   },
 
   settings: {
@@ -92,14 +95,14 @@ export const T = {
   devices: {
     ways: "Ways to sign in",
     waysHint: (email: string) => `Each one must use ${email}`,
-    emailLink: "Email link",
+    emailCode: "Code by email",
     always: "Always on",
     providers: { google: "Google", github: "GitHub" } as Record<string, string>,
     connected: "Connected",
     connect: "Connect",
     disconnect: "Disconnect",
     disconnectTitle: (provider: string) => `Disconnect ${provider}?`,
-    disconnectWhat: (provider: string) => `You can no longer sign in here with ${provider}. The email link keeps working.`,
+    disconnectWhat: (provider: string) => `You can no longer sign in here with ${provider}. A code by email keeps working.`,
     where: "Where you are signed in",
     whereHint: "We keep no IP address or browser name, so only dates are shown",
     thisDevice: "This device",
@@ -226,8 +229,9 @@ roleHint: "An Admin can also invite, change and remove Members and Viewers.",
   // For what cannot be undone: the server wants a sign-in from the last 5 minutes.
   fresh: {
     why: "Your sign-in is more than 5 minutes old, and this step needs a new one.",
-    send: "Email me a link",
-    sent: (email: string) => `A link is on its way to ${email}. It brings you back to this page, and nothing has changed yet.`,
+    send: "Email me a code",
+    sent: (email: string) => `A code is on its way to ${email}. Nothing has changed yet.`,
+    done: "You are signed in again. Nothing has changed yet.",
   },
 
   // What to say about each error the accounts server answers with (server/organization-routes.ts, server/accounts.ts).
@@ -247,7 +251,6 @@ roleHint: "An Admin can also invite, change and remove Members and Viewers.",
     too_many_waiting: "Too many invitations are waiting. Cancel some first.",
     invalid_email: "That email address cannot be used here.",
     invalid_name: "Use 1 to 100 characters, with no line breaks or control characters.",
-    too_many_requests: "Too many tries. Wait a while and try again.",
     owner_only: "Only the Owner can do that.",
     owner_of_shared_organization: "You own an organization that has other members. Hand it over or delete it first.",
     unknown_provider: "This install does not offer that way to sign in.",
@@ -256,6 +259,8 @@ roleHint: "An Admin can also invite, change and remove Members and Viewers.",
     offline: "The server could not be reached. Check your connection and try again.",
   } as Record<string, string>,
   errorFallback: "That did not work. Try again.",
+  tooMany: (when: string | null, instead?: string) => `Too many tries. ${when ? `Try again ${when}` : "Wait a little and try again"}${instead ? `, or ${instead}` : ""}.`,
+  robotFailed: "The check that you are a person did not load. A content blocker may be stopping it.",
 
   welcome: {
     title: "Welcome to statuswire",
@@ -273,12 +278,11 @@ roleHint: "An Admin can also invite, change and remove Members and Viewers.",
     lead: "The server printed a setup code in its log when it started. Enter it with the email address of the first instance admin.",
     code: "Setup code",
     email: "Your email address",
-    go: "Email me a link",
-    sent: "A sign-in link is on its way. Open it to finish.",
+    go: "Email me a code",
+    sent: (email: string) => `A code is on its way to ${email}. Enter it to finish.`,
     wrong: "That code is wrong or has expired. Restart the server for a new one.",
     done: "This install already has an admin.",
     taken: "That address already has an account here. Use an address with no account yet.",
-    tooMany: "Too many tries. Wait and try again.",
   },
 
   chip: {
@@ -289,3 +293,13 @@ roleHint: "An Admin can also invite, change and remove Members and Viewers.",
     settings: "Organization settings",
   },
 };
+
+// How long to wait. Rounded up, so that it is never too early: "in a minute", "in 14 minutes", "in about 3 hours", "tomorrow".
+export function inAbout(seconds: number) {
+  const minutes = Math.ceil(seconds / 60);
+  const hours = Math.ceil(minutes / 60);
+  if (minutes <= 1) return "in a minute";
+  if (minutes < 60) return `in ${minutes} minutes`;
+  if (hours === 1) return "in an hour";
+  return hours <= 12 ? `in about ${hours} hours` : "tomorrow";
+}

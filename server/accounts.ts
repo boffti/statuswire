@@ -3,11 +3,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq, gt, like, sql } from "drizzle-orm";
 import type { Context } from "hono";
+import { getCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { cleanOrgName, createAuth, forgetPerson, hasRole, pendingAdmin } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { makeCounters, type Hit } from "./counters.ts";
 import { LIMITS, type Rule } from "./limits.ts";
+import { type CodeFor, type Email, signInCode } from "./email-templates.ts";
 import { errorFields, log } from "./log.ts";
 import { returnTo } from "./return-to.ts";
 import { makeSender, type SmtpFactory } from "./mail.ts";
@@ -19,19 +21,36 @@ import { turnstilePassed } from "./turnstile.ts";
 
 const SESSION_COOKIE = "__Host-sw_session";
 const CLEAR_COOKIE = `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
+// The ticket: a random value given to the browser that asks for a sign-in code. The code works only with it, so a code
+// alone is no use in another browser, and someone else asking for the same address does not touch it.
+const ASK_COOKIE = "__Host-sw_ask";
+const askCookie = (ticket: string, seconds: number) => `${ASK_COOKIE}=${ticket}; Max-Age=${seconds}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+const TICKET = /^[\w-]{43}$/;
+const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// Six digits, every one of the million equally likely: a draw past the last whole million is thrown away and drawn again.
+export function randomCode() {
+  const draw = new Uint32Array(1);
+  do crypto.getRandomValues(draw);
+  while (draw[0] >= 4_294_000_000);
+  return String(draw[0] % 1_000_000).padStart(6, "0");
+}
 const setupCodeId = (hash: string) => `instance-setup:${hash}`;
 const normalCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ content: { "application/json": { schema } }, description });
 const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "application/json": { schema } }, required: true } });
-// The address check Better Auth's magic-link route makes, run first here so a malformed address is refused the same
-// way whether or not it has an account, and costs nothing from the budget.
+// Checked before anything else about an address, so a malformed one is refused the same way every time and costs nothing
+// from the budget.
 const EMAIL = z.email().max(254);
 // Work done after the answer has gone, started at a random moment in the next quarter second. Put off, so that on
 // Node (where SQLite calls do not yield) none of it runs before the answer is written; at a random moment, so that it
 // does not land on whatever request comes next either, where it would slow that one instead.
 const AFTER_ANSWER_MS = 250;
-const afterAnswer = (work: () => Promise<void>) => new Promise<void>((r) => setTimeout(r, Math.random() * AFTER_ANSWER_MS)).then(work);
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const afterAnswer = (work: () => Promise<void>) => wait(Math.random() * AFTER_ANSWER_MS).then(work);
+// How long a session works after a new one has taken its place. A request sent with the old cookie just before the new
+// one arrived would otherwise be answered with "clear the cookie", and that would sign the person out.
+const REPLACED_MS = 2000;
 
 const routes = {
   options: createRoute({
@@ -42,24 +61,36 @@ const routes = {
       200: json(z.object({ google: z.boolean(), github: z.boolean(), turnstileSiteKey: z.string().nullable(), signUp: z.enum(["open", "closed"]) }), "Sign-in options"),
     },
   }),
-  confirmLink: createRoute({
+  askCode: createRoute({
     method: "post",
-    path: "/api/sign-in/link",
-    summary: "Use a sign-in link. Called by the page the emailed link opens, after a button press.",
-    request: body(z.object({ token: z.string().min(1).max(200), next: z.string().max(2048).optional() })),
+    path: "/api/sign-in/code",
+    summary: "Ask for a sign-in code by email. With Turnstile on, its answer goes in the x-captcha-response header.",
+    request: body(z.object({ email: z.string() })),
+    responses: {
+      200: json(z.object({ ok: z.literal(true) }), "Asked for. The same answer whether or not an email goes out. Sets the cookie the code works with; an older code stops working in this browser."),
+      400: json(Problem, "Not an email address"),
+      403: json(Problem, "The Turnstile check failed"),
+      429: json(Problem, "Too many sign-in emails for this address or from this IP"),
+    },
+  }),
+  checkCode: createRoute({
+    method: "post",
+    path: "/api/sign-in/code/check",
+    summary: "Sign in with the code from the email, in the browser that asked for it",
+    request: body(z.object({ code: z.string().regex(/^\d{6}$/), next: z.string().max(2048).optional() })),
     responses: {
       200: json(
         z.object({ ok: z.literal(true), next: z.string() }),
         "Signed in; the session cookie is set. next is where to go: the welcome page the first time, then the page in the request's next if it is a path on this site, else the wall.",
       ),
-      400: json(Problem, "The link is used up, expired or wrong"),
-      429: json(Problem, "Too many tries from this address"),
+      400: json(Problem.extend({ triesLeft: z.number().optional() }), "wrong_code (with triesLeft), too_many_tries, expired (or asked for in another browser), banned_user (only after the right code), or why the sign-in was refused"),
+      429: json(Problem, "Too many tries from this IP"),
     },
   }),
   afterProvider: createRoute({
     method: "get",
     path: "/api/sign-in/next",
-    summary: "Where Google and GitHub sign-in come back to (their callbackURL). Sends the browser on, by the same rule as /api/sign-in/link.",
+    summary: "Where Google and GitHub sign-in come back to (their callbackURL). Sends the browser on, by the same rule as /api/sign-in/code/check.",
     request: { query: z.object({ next: z.string().max(2048).optional() }) },
     responses: { 302: { description: "To the welcome page, the page in next, the wall, or /sign-in when not signed in" } },
   }),
@@ -78,10 +109,10 @@ const routes = {
   setup: createRoute({
     method: "post",
     path: "/api/setup",
-    summary: "Claim a new install with the setup code from the server log. Emails a sign-in link to the first instance admin.",
+    summary: "Claim a new install with the setup code from the server log. Emails a sign-in code to the first instance admin.",
     request: body(z.object({ code: z.string().min(1).max(40), email: z.email().max(254) })),
     responses: {
-      200: json(z.object({ ok: z.literal(true) }), "A sign-in link was sent"),
+      200: json(z.object({ ok: z.literal(true) }), "A sign-in code was sent; the cookie that goes with it is set"),
       403: json(Problem, "Wrong or expired code"),
       409: json(Problem, "This install already has an admin (already_set_up), or the address already has an account (account_exists)"),
       429: json(Problem, "Too many tries"),
@@ -104,24 +135,13 @@ const routes = {
       401: json(Problem, "Not signed in"),
     },
   }),
-  linkAddress: createRoute({
+  freshCode: createRoute({
     method: "post",
-    path: "/api/sign-in/link/address",
-    summary: "Which address a sign-in link is for, so the page can show it before the button. Does not use the link up.",
-    request: body(z.object({ token: z.string().min(1).max(200) })),
-    responses: {
-      200: json(z.object({ email: z.string() }), "The address the link signs in as"),
-      400: json(Problem, "The link is used up, expired or wrong"),
-      429: json(Problem, "Too many tries from this address"),
-    },
-  }),
-  freshLink: createRoute({
-    method: "post",
-    path: "/api/account/fresh-link",
-    summary: "Email the signed-in person a new sign-in link, for an action that needs a recent sign-in. Needs no Turnstile answer.",
+    path: "/api/account/fresh-code",
+    summary: "Email the signed-in person a sign-in code, for an action that needs a recent sign-in. Needs no Turnstile answer.",
     request: body(z.object({}).strict()),
     responses: {
-      200: json(z.object({ ok: z.literal(true) }), "Asked for; the email goes out after the answer, as for the sign-in page"),
+      200: json(z.object({ ok: z.literal(true) }), "Asked for, as on the sign-in page: the cookie is set and the email goes out after the answer"),
       401: json(Problem, "Not signed in"),
       429: json(Problem, "Too many sign-in emails for this address or from this IP"),
     },
@@ -149,7 +169,7 @@ const routes = {
   disconnect: createRoute({
     method: "post",
     path: "/api/account/providers/{provider}/disconnect",
-    summary: "Disconnect Google or GitHub. The email link always works, so this never locks anyone out.",
+    summary: "Disconnect Google or GitHub. A code by email always works, so this never locks anyone out.",
     request: { params: z.object({ provider: z.enum(["google", "github"]) }), ...body(z.object({}).strict()) },
     responses: {
       200: json(z.object({ ok: z.literal(true) }), "Disconnected"),
@@ -193,7 +213,7 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   const { db } = store;
   const counters = makeCounters(db, cfg.secret);
   const send = await makeSender(cfg.mail, smtp);
-  const auth = createAuth({ store, cfg, send, bg, counters });
+  const auth = createAuth({ store, cfg, bg, counters });
   const app = new OpenAPIHono();
   const orgs = makeOrganizations(store);
 
@@ -208,19 +228,25 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     return h;
   };
 
-  // Asking for a sign-in email, counted per IP, then per address; the first stops the second.
-  async function allowAsk(c: Context, email: string) {
-    const h = await limit("signInEmailsPerIp", await counters.key("ip", ip(c)), LIMITS.signInEmailsPerIp);
+  // Asking for a sign-in email, counted per IP, then per address (in 15 minutes, then in the day); one that is reached
+  // stops the ones after it.
+  const allowIp = async (c: Context) => limit("signInEmailsPerIp", await counters.key("ip", ip(c)), LIMITS.signInEmailsPerIp);
+  async function allowAddress(email: string) {
+    const h = await limit("signInEmailsPerAddress", await counters.key("email", email), LIMITS.signInEmailsPerAddress);
     if (!h.allowed) return h;
-    return limit("signInEmailsPerAddress", await counters.key("email", email), LIMITS.signInEmailsPerAddress);
+    return limit("signInEmailsPerAddressPerDay", await counters.key("email-day", email), LIMITS.signInEmailsPerAddressPerDay);
+  }
+  async function allowAsk(c: Context, email: string) {
+    const h = await allowIp(c);
+    return h.allowed ? allowAddress(email) : h;
   }
 
   const isFresh = (s: { session: { createdAt: Date | string } }) => Date.now() - new Date(s.session.createdAt).getTime() <= LIMITS.freshSignInSeconds * 1000;
   // SHA-256, base64url without padding: how Better Auth's magic link stores its token, and how invitations do.
-  const hashToken = async (token: string) => {
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
-    return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  };
+  const hashToken = async (token: string) => base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
+  // Sends after the answer, so an answer takes the same time whether or not an email goes out.
+  const post = (to: string, message: Email) =>
+    bg(send(to, message).then(() => log("info", "mail_sent", { template: message.template }), (e) => log("error", "mail_failed", { template: message.template, ...errorFields(e) })));
 
   // The install's daily email budget and its ceiling, one count of the emails the install tries to send today. An
   // email may go while the budget lasts, or, once it is spent, to an address with an account (known), up to the
@@ -300,28 +326,58 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     c.json({ google: !!cfg.google, github: !!cfg.github, turnstileSiteKey: cfg.turnstile?.siteKey ?? null, signUp: cfg.signUp }, 200),
   );
 
-  app.openapi(routes.confirmLink, async (c) => {
-    const h = await limit("linkConfirmsPerIp", await counters.key("link", ip(c)), LIMITS.linkConfirmsPerIp);
+  // Signing in with the code. A try is counted before the code is looked at, in one statement, so tries sent at the same
+  // moment get no more than the limit between them. It is counted for the ticket, whether or not there is a code to
+  // guess: an address that got no email gives the same three answers as one that did, so this does not tell anyone which
+  // addresses have accounts either.
+  app.openapi(routes.checkCode, async (c) => {
+    const h = await limit("codeChecksPerIp", await counters.key("code", ip(c)), LIMITS.codeChecksPerIp);
     if (!h.allowed) return tooMany(c, h.retryAfter);
-    const { token, next } = c.req.valid("json");
+    const { code, next } = c.req.valid("json");
+    const refuse = (error: string, triesLeft?: number) => {
+      log("info", "sign_in_code_refused", { reason: error });
+      return c.json({ error, triesLeft }, 400);
+    };
+    const ticket = getCookie(c, ASK_COOKIE);
+    if (!ticket || !TICKET.test(ticket)) return refuse("expired");
+    const left = LIMITS.triesPerCode - (await counters.tally(await counters.key("try", ticket)));
+    if (left < 0) return refuse("too_many_tries");
+    const before = await auth.api.getSession({ headers: c.req.raw.headers });
     const res = await auth.api.magicLinkVerify({
-      query: { token, callbackURL: "/", errorCallbackURL: "/sign-in" },
+      query: { token: `${ticket}.${code}`, callbackURL: "/", errorCallbackURL: "/sign-in" },
       headers: c.req.raw.headers,
       asResponse: true,
     });
-    const to = new URL(res.headers.get("location") ?? "/sign-in?error=invalid", cfg.baseURL);
-    const error = to.searchParams.get("error");
-    if (error || res.status >= 400) {
-      log("info", "sign_in_link_refused", { reason: error ?? String(res.status) });
-      return c.json({ error: (error ?? "invalid").toLowerCase() }, 400);
+    // Refused with a redirect, or with JSON when the session itself was: BANNED_USER, and so only after the right code.
+    const location = res.headers.get("location");
+    const error = location ? new URL(location, cfg.baseURL).searchParams.get("error") : (((await res.json().catch(() => null)) as { code?: string } | null)?.code ?? "invalid");
+    if (error === "INVALID_TOKEN" && left > 0) return refuse("wrong_code", left);
+    if (error === "INVALID_TOKEN") {
+      // The count above already keeps the code from working. The row goes after the answer, so that the time it takes
+      // does not say there was one.
+      bg(afterAnswer(async () => void (await db.delete(verification).where(eq(verification.id, await hashToken(ticket))))));
+      return refuse("too_many_tries");
     }
+    if (error) return refuse(error.toLowerCase());
     const cookies = res.headers.getSetCookie();
-    for (const cookie of cookies) c.header("set-cookie", cookie, { append: true });
+    for (const cookie of [...cookies, askCookie("", 0)]) c.header("set-cookie", cookie, { append: true });
     // The new session is in the cookie just set; read it back to know who this is.
-    const session = cookies.find((k) => k.startsWith(`${SESSION_COOKIE}=`))?.split(";")[0];
-    const s = session ? await auth.api.getSession({ headers: new Headers({ cookie: session }) }) : null;
-    log("info", "signed_in", { method: "email-link" });
-    return c.json({ ok: true as const, next: s ? await landing(s.user.id, s.session.activeOrganizationId as string | null, next) : "/" }, 200);
+    const mine = cookies.find((k) => k.startsWith(`${SESSION_COOKIE}=`))?.split(";")[0];
+    const s = mine ? await auth.api.getSession({ headers: new Headers({ cookie: mine }) }) : null;
+    log("info", "signed_in", { method: "email-code" });
+    if (!s) return c.json({ ok: true as const, next: "/" }, 200);
+    let active = s.session.activeOrganizationId as string | null | undefined;
+    // The same person signing in again (Settings asks for it): the new session takes the place of the one this browser
+    // had, with the same organization open, so the list of devices does not fill up with this one.
+    const replaced = before && before.user.id === s.user.id && before.session.id !== s.session.id ? before.session : null;
+    if (replaced) {
+      const was = await orgs.enter(s.user.id, replaced.activeOrganizationId as string | null | undefined, "open");
+      if (was.ok && (await was.org.open(s.session.id)).ok) active = was.org.id;
+    }
+    const to = await landing(s.user.id, active, next);
+    // Last, and after the answer: nothing that fails above ends the session this browser still has.
+    if (replaced) bg(wait(REPLACED_MS).then(async () => void (await db.delete(session).where(eq(session.id, replaced.id)))));
+    return c.json({ ok: true as const, next: to }, 200);
   });
 
   app.openapi(routes.afterProvider, async (c) => {
@@ -348,7 +404,7 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
 
   app.openapi(routes.setup, async (c) => {
     const { code, email } = c.req.valid("json");
-    const tries = await limit("linkConfirmsPerIp", await counters.key("link", ip(c)), LIMITS.linkConfirmsPerIp);
+    const tries = await limit("codeChecksPerIp", await counters.key("code", ip(c)), LIMITS.codeChecksPerIp);
     if (!tries.allowed) return tooMany(c, tries.retryAfter);
     if (await adminExists()) return c.json({ error: "already_set_up" }, 409);
     const ctx = await auth.$context;
@@ -358,7 +414,7 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
       return c.json({ error: "wrong_code" }, 403);
     }
     // The admin role is given only when the account is made (auth.ts, user.create.before), so an address that already
-    // has an account would get a link and no role.
+    // has an account would get a code and no role.
     if (await db.query.user.findFirst({ where: sql`lower(${user.email}) = ${email.toLowerCase()}`, columns: { id: true } })) {
       log("info", "setup_refused", { reason: "account_exists" });
       return c.json({ error: "account_exists" }, 409);
@@ -370,9 +426,9 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     const go = await spend(true);
     if (!go.go) return tooMany(c, go.retryAfter);
     await ctx.internalAdapter.deleteVerificationByIdentifier(pendingAdmin(email));
-    await ctx.internalAdapter.createVerificationValue({ identifier: pendingAdmin(email), value: "pending", expiresAt: new Date(Date.now() + LIMITS.signInLinkSeconds * 1000) });
-    await auth.api.signInMagicLink({ body: { email }, headers: c.req.raw.headers });
-    log("info", "setup_link_sent");
+    await ctx.internalAdapter.createVerificationValue({ identifier: pendingAdmin(email), value: "pending", expiresAt: new Date(Date.now() + LIMITS.signInCodeSeconds * 1000) });
+    await makeCode(giveTicket(c), email.toLowerCase(), "setup");
+    log("info", "setup_email_queued");
     return c.json({ ok: true as const }, 200);
   });
 
@@ -398,8 +454,8 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     if (!s) return c.json({ error: "signed_out" }, 401);
     if (!isFresh(s)) return c.json({ error: "sign_in_again" }, 403);
     const userId = s.user.id;
-    const email = s.user.email.toLowerCase();
-    if (!(await forgetPerson(store, userId, email, await counters.key("email", email)))) return c.json({ error: "owner_of_shared_organization" }, 409);
+    const email = s.user.email;
+    if (!(await forgetPerson(store, userId, email, counters))) return c.json({ error: "owner_of_shared_organization" }, 409);
     c.header("set-cookie", CLEAR_COOKIE);
     log("info", "account_deleted", { userId });
     return c.json({ ok: true as const }, 200);
@@ -452,97 +508,89 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
       },
       hashToken,
       spendInvitation,
-      limitLook: async (c) => limit("linkLookupsPerIp", await counters.key("invitation", ip(c)), LIMITS.linkLookupsPerIp),
-      post: (to, message) =>
-        bg(send(to, message).then(() => log("info", "mail_sent", { template: message.template }), (e) => log("error", "mail_failed", { template: message.template, ...errorFields(e) }))),
+      limitLook: async (c) => limit("invitationLooksPerIp", await counters.key("invitation", ip(c)), LIMITS.invitationLooksPerIp),
+      post,
     });
 
-  // The link page shows whose link it is before the button, so a link someone forwards (to sign the reader in to the
-  // sender's account) says so. The token itself is the secret: without it this tells nothing.
-  app.openapi(routes.linkAddress, async (c) => {
-    const h = await limit("linkLookupsPerIp", await counters.key("lookup", ip(c)), LIMITS.linkLookupsPerIp);
-    if (!h.allowed) return tooMany(c, h.retryAfter);
-    // The same row Better Auth's magic link reads (storeToken "hashed": SHA-256, base64url without padding).
-    const row = await db.query.verification.findFirst({ where: eq(verification.identifier, `magic-link:${await hashToken(c.req.valid("json").token)}`) });
-    let email: unknown;
-    try {
-      email = row && row.expiresAt > new Date() ? (JSON.parse(row.value) as { email?: unknown }).email : undefined;
-    } catch {
-      email = undefined;
-    }
-    if (typeof email !== "string") return c.json({ error: "invalid_token" }, 400);
-    return c.json({ email }, 200);
-  });
-
-  // The emailed link opens a page, never this path. Off in the auth config too; this keeps the answer a plain 404.
-  app.get("/api/auth/magic-link/verify", (c) => c.json({ error: "not_found" }, 404));
-
-  // Sign-in emails. The answer depends only on what the request itself says: the per-IP limit (429) first, so a
-  // malformed address or a failed Turnstile check costs a try too and no IP makes the install call Cloudflare more
+  // Asking for a sign-in code. The answer depends only on what the request itself says: the per-IP limit (429) first, so
+  // a malformed address or a failed Turnstile check costs a try too and no IP makes the install call Cloudflare more
   // often than the limit; then a malformed address is refused (400), then Turnstile (when on), then the per-address
-  // limit (429). The limits count the IP and the address as typed, known or not. Anything else gets this route's own answer, the same every time (status, headers, body), and goes
-  // out before anything about the address is looked up. Then, after the answer: no email for an address with no
-  // account when sign-up is closed, or past the budget or ceiling; otherwise the address, and only the address, goes on
-  // to Better Auth. So neither the answer nor its timing tells anyone which addresses have accounts, and a name in the
-  // request cannot name the account the link makes (the one asking need not be the one who reads the email).
-  app.post("/api/auth/sign-in/magic-link", async (c) => {
-    const perIp = await limit("signInEmailsPerIp", await counters.key("ip", ip(c)), LIMITS.signInEmailsPerIp);
+  // limits (429). The limits count the IP and the address as typed, known or not. Anything else gets the same answer
+  // every time (status, headers, body, and a cookie with a new ticket), and it goes out before anything about the address
+  // is looked up. Then, after the answer: no email for an address with no account when sign-up is closed, or past the
+  // budget or ceiling; otherwise a code is made and sent. So neither the answer nor its timing tells anyone which
+  // addresses have accounts. Only the address is read, so a name in the request cannot name the account the code makes
+  // (the one asking need not be the one who reads the email).
+  app.openapi(routes.askCode, async (c) => {
+    const perIp = await allowIp(c);
     if (!perIp.allowed) return tooMany(c, perIp.retryAfter);
-    const payload = (await c.req.json().catch(() => null)) as { email?: unknown } | null;
-    const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+    const email = c.req.valid("json").email.trim().toLowerCase();
     if (!EMAIL.safeParse(email).success) return c.json({ error: "invalid_email" }, 400);
     if (cfg.turnstile && !(await turnstilePassed(cfg.turnstile.secretKey, c.req.header("x-captcha-response")))) return c.json({ error: "turnstile_failed" }, 403);
-    const h = await limit("signInEmailsPerAddress", await counters.key("email", email), LIMITS.signInEmailsPerAddress);
+    const h = await allowAddress(email);
     if (!h.allowed) return tooMany(c, h.retryAfter);
-    queueLink(c, email);
-    return c.json({ status: true }, 200);
+    const ticket = giveTicket(c);
+    bg(afterAnswer(() => sendCode(ticket, email, "sign-in")));
+    return c.json({ ok: true as const }, 200);
   });
 
-  // A new sign-in link for the signed-in person, for what needs a recent sign-in, once theirs is too old. No
-  // Turnstile: the session already shows a person signed in. Counted like asking on the sign-in page, and the rest is
-  // the same too.
-  app.openapi(routes.freshLink, async (c) => {
+  // A code for the signed-in person, for what needs a recent sign-in, once theirs is too old. No Turnstile: the session
+  // already shows a person signed in. Counted like asking on the sign-in page, and the rest is the same too.
+  app.openapi(routes.freshCode, async (c) => {
     const s = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!s) return c.json({ error: "signed_out" }, 401);
     const email = s.user.email.toLowerCase();
     const h = await allowAsk(c, email);
     if (!h.allowed) return tooMany(c, h.retryAfter);
-    queueLink(c, email);
+    const ticket = giveTicket(c);
+    bg(afterAnswer(() => sendCode(ticket, email, "confirm")));
     return c.json({ ok: true as const }, 200);
   });
 
-  // Hands the address to sendSignInLink, after the answer, as a request to Better Auth's own sign-in email path.
-  function queueLink(c: Context, email: string) {
-    const headers = new Headers(c.req.raw.headers);
-    headers.delete("content-length");
-    headers.set("content-type", "application/json");
-    bg(afterAnswer(() => sendSignInLink(new URL("/api/auth/sign-in/magic-link", c.req.url).href, headers, email)));
+  // A new ticket for this browser, in place of any it had.
+  function giveTicket(c: Context) {
+    const ticket = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    c.header("set-cookie", askCookie(ticket, LIMITS.signInCodeSeconds), { append: true });
+    return ticket;
   }
 
-  // The part of asking for a sign-in email that happens after the answer. It ends with one log line: the email was
-  // skipped (and why), handed to the mail sender (mail_sent or mail_failed follows), or failed.
-  async function sendSignInLink(url: string, headers: Headers, email: string) {
+  // Makes a code for this ticket and sends it. The row is the one Better Auth's magic link would write for the token
+  // "ticket.code", which checkCode hands it. What is stored is a hash of the two together, so someone with a copy of the
+  // database cannot find the code by trying all million. The row's id comes from the ticket alone, so that the row can
+  // be removed without the code.
+  async function makeCode(ticket: string, email: string, why: CodeFor) {
+    const code = randomCode();
+    await db.insert(verification).values({
+      id: await hashToken(ticket),
+      identifier: `magic-link:${await hashToken(`${ticket}.${code}`)}`,
+      value: JSON.stringify({ type: "magic-link", email }),
+      expiresAt: new Date(Date.now() + LIMITS.signInCodeSeconds * 1000),
+    });
+    post(email, signInCode({ code, minutes: LIMITS.signInCodeSeconds / 60, why, host: new URL(cfg.baseURL).host }));
+  }
+
+  // The part of asking for a code that happens after the answer. It ends with one log line: the email was skipped (and
+  // why), handed to the mail sender (mail_sent or mail_failed follows), or failed.
+  async function sendCode(ticket: string, email: string, why: CodeFor) {
     let spent: Hit | undefined;
     try {
       const known = await hasAccount(email);
-      // While sign-up is closed, an address with an invitation that works gets a link too, inside the budget only.
+      // While sign-up is closed, an address with an invitation that works gets a code too, inside the budget only.
       if (!known && cfg.signUp === "closed" && !(cfg.mode === "accounts" && (await orgs.hasInvitation(email)))) return log("info", "sign_in_email_skipped", { reason: "no_account" });
       const go = await spend(known);
       if (!go.go) return log("info", "sign_in_email_skipped", { reason: go.reason });
       spent = go.hit;
-      const res = await auth.handler(new Request(url, { method: "POST", headers, body: JSON.stringify({ email }) }));
-      if (res.ok) return log("info", "sign_in_email_queued");
-      // Better Auth stores the link before it sends, so a refusal means no email went out: take it off the count.
-      const answer = (await res.json().catch(() => ({}))) as { code?: unknown };
-      log("error", "sign_in_email_failed", { status: res.status, code: typeof answer.code === "string" ? answer.code.slice(0, 60) : null });
+      await makeCode(ticket, email, why);
+      log("info", "sign_in_email_queued");
     } catch (e) {
       log("error", "sign_in_email_failed", errorFields(e));
+      // Nothing went out: take it off the count.
+      if (spent) await counters.unhit("day", spent).catch(() => {});
     }
-    if (spent) await counters.unhit("day", spent).catch(() => {});
   }
 
   // Connecting Google or GitHub to the signed-in account (Settings). Sign-in never joins accounts by matching email
-  // (auth.ts), so this is the one way a person who signed up by email link can use those buttons too. Better Auth's
+  // (auth.ts), so this is the one way a person who signed up with a code by email can use those buttons too. Better Auth's
   // own route needs only a session; here it also needs a sign-in from the last few minutes, as deleting does, so a
   // session left open on a shared computer cannot add a way back in. Only the provider is passed on: no ID token, no
   // extra scopes, no sign-up. Better Auth then checks that the provider's verified address is this account's, and that

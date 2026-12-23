@@ -119,17 +119,19 @@ export function events(s: Server): Record<string, unknown>[] {
     });
 }
 
-export async function mailFor(s: Server, email: string, after = 0): Promise<string> {
+// What `find` picks out of the newest email to this address, once there are more than `after` of them.
+async function mailed(s: Server, email: string, after: number, find: RegExp): Promise<string> {
   for (let i = 0; i < 40; i++) {
     const mails = events(s).filter((e) => e.event === "mail_console" && e.to === email);
-    if (mails.length > after) {
-      const m = /#token=([^\s]+)/.exec(String(mails[mails.length - 1].text));
-      if (m) return decodeURIComponent(m[1]);
-    }
+    const m = mails.length > after && find.exec(String(mails[mails.length - 1].text));
+    if (m) return m[1];
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`no sign-in email for ${email}`);
+  throw new Error(`no email with ${find} for ${email}`);
 }
+// The secret in an invitation's link, and the code in a sign-in email: six digits on a line of their own.
+export const mailFor = async (s: Server, email: string, after = 0) => decodeURIComponent(await mailed(s, email, after, /#token=([^\s]+)/));
+export const codeFor = (s: Server, email: string, after = 0) => mailed(s, email, after, /^(\d{6})$/m);
 
 export const mailCount = (s: Server, email: string) => events(s).filter((e) => e.event === "mail_console" && e.to === email).length;
 
@@ -151,7 +153,8 @@ export async function until(check: () => boolean, ms = 6000): Promise<boolean> {
 let ipSeq = 0;
 export const freshIp = () => `10.9.${Math.floor(++ipSeq / 250)}.${(ipSeq % 250) + 1}`;
 
-export type Reply = { status: number; body: Record<string, unknown>; cookie: string | null; headers: Headers };
+// cookie: the session it set, if any. ask: the ticket it set, which a sign-in code works with.
+export type Reply = { status: number; body: Record<string, unknown>; cookie: string | null; ask: string | null; headers: Headers };
 
 // A request as one visitor: a fixed IP, an optional session cookie, and this site's Origin unless told otherwise.
 export async function call(
@@ -173,25 +176,44 @@ export async function call(
   try {
     body = JSON.parse(text);
   } catch {}
-  const session = res.headers.getSetCookie().find((c) => c.startsWith("__Host-sw_session="));
-  return { status: res.status, body, cookie: session ? session.split(";")[0] : null, headers: res.headers };
+  const set = (name: string) => res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))?.split(";")[0] ?? null;
+  return { status: res.status, body, cookie: set("__Host-sw_session"), ask: set("__Host-sw_ask"), headers: res.headers };
 }
 
-// Ask for a link and use it, as a person would: returns the session cookie and where the server says to go next.
-export async function signInTo(s: Server, email: string, next?: string, ip = freshIp()): Promise<{ cookie: string; next: string }> {
+export const ASK = "/api/sign-in/code";
+export const CHECK = "/api/sign-in/code/check";
+
+// Asked for a code as one browser: the ticket it now holds, and the code, once the email has gone. cookie: what the
+// browser held before.
+export type Asked = { ask: string; code: string };
+export async function askFor(s: Server, email: string, o: { ip?: string; cookie?: string; path?: string } = {}): Promise<Asked> {
   const before = mailCount(s, email);
-  const sent = await call(s, "/api/auth/sign-in/magic-link", { body: { email }, ip });
-  if (sent.status !== 200) throw new Error(`sign-in email refused: ${sent.status} ${JSON.stringify(sent.body)}`);
-  const token = await mailFor(s, email, before);
-  const used = await call(s, "/api/sign-in/link", { body: { token, ...(next !== undefined && { next }) }, ip });
-  if (used.status !== 200 || !used.cookie) throw new Error(`link refused: ${used.status} ${JSON.stringify(used.body)}`);
+  const r = await call(s, o.path ?? ASK, { body: o.path ? {} : { email }, ip: o.ip ?? freshIp(), cookie: o.cookie });
+  if (r.status !== 200 || !r.ask) throw new Error(`sign-in email refused: ${r.status} ${JSON.stringify(r.body)}`);
+  return { ask: r.ask, code: await codeFor(s, email, before) };
+}
+// Types a code in, in the browser that holds that ticket. cookie: the session it has, if any.
+export const enter = (s: Server, { ask, code }: { ask: string | null; code: string }, o: { next?: string; cookie?: string; ip?: string } = {}) =>
+  call(s, CHECK, { body: { code, ...(o.next !== undefined && { next: o.next }) }, cookie: [ask, o.cookie].filter(Boolean).join("; "), ip: o.ip ?? freshIp() });
+// A code that is not this one.
+export const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
+
+// Ask for a code and type it in, as a person would: returns the session cookie and where the server says to go next.
+export async function signInTo(s: Server, email: string, next?: string, ip = freshIp()): Promise<{ cookie: string; next: string }> {
+  const used = await enter(s, await askFor(s, email, { ip }), { next, ip });
+  if (used.status !== 200 || !used.cookie) throw new Error(`code refused: ${used.status} ${JSON.stringify(used.body)}`);
   return { cookie: used.cookie, next: String(used.body.next) };
 }
 
 export const signIn = async (s: Server, email: string, ip = freshIp()) => (await signInTo(s, email, undefined, ip)).cookie;
 
-// Everything a visitor can see of an answer: status, headers (but the date) and body.
-export const seen = (r: Reply) => ({ status: r.status, headers: [...r.headers].filter(([k]) => k !== "date"), body: r.body });
+// Everything a visitor can see of an answer: status, headers (but the date) and body. A ticket is random, so only its
+// length is compared.
+export const seen = (r: Reply) => ({
+  status: r.status,
+  headers: [...r.headers].filter(([k]) => k !== "date").map(([k, v]) => [k, v.replace(/(__Host-sw_ask=)([\w-]*)/, (_, name, ticket) => `${name}<${ticket.length}>`)]),
+  body: r.body,
+});
 
 // The log lines written after `from` characters, for checking what one request wrote.
 export const logSince = (s: Server, from: number) => s.log().slice(from);
