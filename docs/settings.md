@@ -1,13 +1,27 @@
 # Settings
 
-These are read when the wall is built. Set them on the command line or in the environment, then build again. For Docker, see [docker.md](docker.md); for the wall with its own feed service, [self-host.md](self-host.md).
+For the wall with its own feed service, the settings are in [self-host.md](self-host.md#settings). Each of them reaches the containers through `compose.yaml`.
+
+## When the wall starts
+
+The Docker image and `pnpm start` read these each time they start.
 
 | Setting | Without it | What it is |
 | --- | --- | --- |
-| `WALL_URL` | `https://app.statuswire.foo` (in the Docker image, `http://localhost:3000`) | The address the wall is served from |
-| `NEXT_PUBLIC_FEEDS_URL` | The wall reads every vendor from the browser | The address of a feed service |
+| `WALL_URL` | Link previews name no address and have no picture | The address people open the wall at |
+| `FEEDS_URL` | No feed service: the wall reads every vendor from the browser | The address of a feed service the wall's server can reach, such as `http://feeds:8787`. Browsers get it at `/feeds` under the wall's own address |
+| `RELAY_CLIENT_IP_HEADER` | Limits count all visitors as one behind a proxy | The header your reverse proxy sets to the visitor's address |
+
+## When the wall is built
+
+These are fixed in the pages. Set them on the command line or in the environment, then build again.
+
+| Setting | Without it | What it is |
+| --- | --- | --- |
+| `NEXT_PUBLIC_FEEDS_URL` | `FEEDS_URL` decides, or there is no feed service | The public address of a feed service, which browsers read directly |
 | `NEXT_PUBLIC_CF_ANALYTICS_TOKEN` | No Cloudflare script | A Cloudflare Web Analytics site token |
 | `NEXT_PUBLIC_GOATCOUNTER_URL` | No GoatCounter script | A GoatCounter count address |
+| `WALL_URL` | `https://app.statuswire.foo` | The address people open the wall at. Read at this point only by `pnpm build:static`, which has no server |
 
 ## The wall's address
 
@@ -15,11 +29,11 @@ These are read when the wall is built. Set them on the command line or in the en
 
 ## A feed service
 
-`NEXT_PUBLIC_FEEDS_URL` is the address of a feed service the wall paints from first. Set it to your own, or to the hosted one at `https://feeds.statuswire.foo`.
+The wall paints from a feed service first when it has one, through `FEEDS_URL` or `NEXT_PUBLIC_FEEDS_URL`. Set the second to your own, or to the hosted one at `https://feeds.statuswire.foo`.
 
 The header says "Live" while the feed service is fresh. When it is more than 5 minutes old or cannot be reached, the header says so and the wall reads each vendor's own page instead. When the browser is offline, the wall keeps what it last read and says when that was.
 
-When it is set, the dashboard asks it for five kinds of data:
+The dashboard asks it for five kinds of data:
 
 - `GET <address>/v1/current.json`: the current state of every vendor.
 - `GET <address>/v1/vendors/<id>.json`: one vendor's last 30 days, for a catalogue vendor whose status page refuses to be read by a browser, or failed to be read just now. Never for a pasted custom feed. This tells the feed service that the vendor is on your wall.

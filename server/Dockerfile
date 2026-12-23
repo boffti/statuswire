@@ -13,8 +13,13 @@ COPY . .
 ARG MODE=accounts
 # open or closed. The pages offer visitors "Sign in" only when it is open, so it is set here, at build time.
 ARG SIGNUP=closed
-# Optional, as in the root Dockerfile: inlined into the page at build time.
+# Both are fixed in the pages at build time (docs/self-host-accounts.md).
+# The public address of a feed service, which browsers read directly. Without it, services whose pages a browser cannot
+# read show "Couldn't read this feed": this server has no relay.
 ARG NEXT_PUBLIC_FEEDS_URL
+# The address people open, the same as BASE_URL, for the preview chat apps show for a shared link. The default is a local
+# one, so an image never names the hosted wall.
+ARG WALL_URL=http://localhost:3000
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN MODE=$MODE SIGNUP=$SIGNUP pnpm build:static && CI=1 pnpm prune --prod
 
@@ -28,6 +33,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server ./server
 COPY --from=build /app/out ./out
+# Each npm package in node_modules carries its own licence.
+COPY --from=build /app/LICENSE /app/THIRD_PARTY_NOTICES.md ./
 RUN mkdir /data && chown node:node /data
 VOLUME /data
 USER node

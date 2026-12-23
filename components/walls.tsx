@@ -381,7 +381,7 @@ export async function copyBadge(source: Source) {
   const md = `[![${source.name} status](${LIVE}/v1/badge/${source.id}.svg)](${source.page || source.url})`;
   try {
     await navigator.clipboard.writeText(md);
-    toastManager.add({ title: "Badge copied as Markdown", description: "It shows this service’s state from the feed service, and updates about once a minute.", type: "success" });
+    toastManager.add({ title: "Badge copied as Markdown", description: "It shows this service’s state from the feed service, read every few minutes, or every minute in an incident.", type: "success" });
   } catch {
     toastManager.add({ title: "The badge could not be copied", description: md, type: "error" });
   }

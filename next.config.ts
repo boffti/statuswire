@@ -21,12 +21,11 @@ const nextConfig: NextConfig = {
   output: plain ? "export" : "standalone",
   pageExtensions: plain ? [...accountPages, "tsx", "ts"] : ["server.ts", "tsx", "ts"],
   env: { NEXT_PUBLIC_NO_RELAY: plain ? "1" : "", NEXT_PUBLIC_MODE: mode, NEXT_PUBLIC_SIGNUP: mode === "open" ? "closed" : signUp },
-  // Next cannot write plain files with Cache Components on. The wall is one client page, so it loses nothing.
-  cacheComponents: !plain,
-  partialPrefetching: !plain,
   // Only /embed may be shown inside another site's page, as in public/_headers. That file is for the static build, whose
   // host sends the headers: Next warns about headers() there.
   ...(!plain && {
+    // No page uses next/image: with this, /_next/image answers 404 and the Docker image can leave out what it would need.
+    images: { unoptimized: true },
     headers: async () => [
       { source: "/((?!embed$).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
       { source: "/embed", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },

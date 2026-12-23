@@ -75,7 +75,9 @@ export function VendorMap() {
   if (!LIVE)
     return (
       <Notice title="No feed service on this copy">
-        The map is drawn from the feed service&rsquo;s vendor graph. A copy built with NEXT_PUBLIC_FEEDS_URL shows it here.
+        {process.env.NEXT_PUBLIC_NO_RELAY
+          ? "The map is drawn from the feed service’s vendor graph. A copy built with NEXT_PUBLIC_FEEDS_URL shows it here."
+          : "The map is drawn from the feed service’s vendor graph. A copy started with FEEDS_URL shows it here."}
       </Notice>
     );
   if (error) return <Notice title="The vendor graph could not be loaded">{error}</Notice>;

@@ -19,6 +19,10 @@ export type SortKey = "name" | "status" | "failing" | "failure" | "readable";
 export const STOPPED_MS = 15 * 60_000;
 export const stopped = (h: Health, now: number) => !h.published || now - Date.parse(h.published) > STOPPED_MS;
 
+// Not tried yet, as on every copy's first minutes and for a vendor just added: the service counts it as stale, but no
+// read of it has failed.
+export const untried = (v: VendorHealth) => !!v.never_read && !v.last_failure;
+
 const RANK: Record<Status, number> = { stale: 0, failing: 1, working: 2 };
 const time = (s?: string) => (s ? Date.parse(s) : undefined);
 // Missing values sort last whichever way, so a blank never leads the table.

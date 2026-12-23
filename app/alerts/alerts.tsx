@@ -168,7 +168,11 @@ export function Alerts() {
   if (!LIVE || (service && "off" in service))
     return (
       <Off heading={service && "off" in service ? service.off : "Alerts are off on this copy"}>
-        {LIVE ? "Whoever runs this copy has not turned alerts on in its feed service." : "Alerts are sent by a feed service, and this copy was built without one (NEXT_PUBLIC_FEEDS_URL)."} The wall can still notify this browser about incidents while it is open: turn it on in the wall&apos;s menu.
+        {LIVE
+          ? "Whoever runs this copy has not turned alerts on in its feed service."
+          : process.env.NEXT_PUBLIC_NO_RELAY
+            ? "Alerts are sent by a feed service, and this copy was built without one (NEXT_PUBLIC_FEEDS_URL)."
+            : "Alerts are sent by a feed service, and this copy was started without one (FEEDS_URL)."} The wall can still notify this browser about incidents while it is open: turn it on in the wall&apos;s menu.
       </Off>
     );
   if (service && "unreachable" in service)

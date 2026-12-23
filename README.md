@@ -57,21 +57,18 @@ It is not a monitor for your own sites, and it never checks whether your app is 
 
 ## Quick start
 
-To use it now, [open the wall](https://app.statuswire.foo). There is nothing to sign up for.
+**Use it now.** [Open the wall](https://app.statuswire.foo). There is nothing to sign up for.
 
-To run your own, with its own feed service, you need Docker with Compose, and git:
+**Run your own.** You need Docker with Compose. In an empty folder:
 
 ```bash
-git clone https://github.com/boffti/statuswire.git
-git clone https://github.com/boffti/statuswire-feeds.git
-cd statuswire
-cp .env.example .env
-docker compose up -d --build
+curl -fO https://statuswire.foo/compose.yaml
+docker compose up -d
 ```
 
-The first build takes a few minutes. Then open http://localhost:3080.
+Then open http://localhost:3080. That is the wall and its own feed service, with badges, logos, the map and an MCP server at one address. There is no account, database or settings file to set up, and nothing is sent to us.
 
-[Run statuswire yourself](docs/self-host.md) covers other machines, alerts, updates and backups. To work on the code instead, see [Build it from source](docs/build.md).
+Next: [give it a web address](docs/self-host.md#give-it-a-web-address) · [turn on alerts](docs/self-host.md#alerts) · [back up](docs/self-host.md#back-up-and-restore) · [update](docs/self-host.md#update-it) · [run the wall alone](docs/self-host.md#the-wall-alone) · [build from source](docs/build.md)
 
 ## How it works
 
@@ -91,7 +88,7 @@ The wall reads most status pages straight from your browser. The feed service, [
 - **Reads** public status pages, and nothing in your accounts with those vendors.
 - **Stores** your list in your own browser. No account is needed, and a wall sets no cookies. If you add an alert, the feed service keeps its webhook address, encrypted, and the services it covers.
 - **Sends** nothing to this project from a copy you host, unless you point it at the hosted feed service. That service can see which vendors your wall asks about.
-- **Counts** page views on the hosted sites, without cookies. A copy you build counts nothing unless you turn it on.
+- **Counts** page views on the hosted sites, without cookies. A copy you run counts nothing unless you turn it on.
 
 [TRUST.md](TRUST.md) lists every connection, every stored key and how long it is kept. It is written for the person who has to approve it.
 
@@ -100,7 +97,7 @@ The wall reads most status pages straight from your browser. The feed service, [
 | | |
 | --- | --- |
 | **Use it** | [What the wall shows](docs/wall.md) · [On a TV](docs/wall-on-a-tv.md) · [Inside other tools](docs/embed-anywhere.md) · [Alerts](docs/alerts.md) · [From an AI assistant](https://github.com/boffti/statuswire-feeds/blob/main/docs/mcp.md) |
-| **Host it** | [With its own feed service](docs/self-host.md) · [The wall alone](docs/docker.md) · [Settings](docs/settings.md) · [Accounts](docs/self-host-accounts.md) |
+| **Host it** | [With its own feed service](docs/self-host.md) · [The wall alone](docs/self-host.md#the-wall-alone) · [Settings](docs/settings.md) · [Accounts](docs/self-host-accounts.md) |
 | **Build on it** | [From source](docs/build.md) · [How it is deployed](docs/deploy.md) · [The open data](https://github.com/boffti/statuswire-feeds/blob/main/docs/api.md) |
 | **Check it** | [Trust](TRUST.md) · [Accounts and threats](docs/accounts-threats.md) · [Security](SECURITY.md) |
 

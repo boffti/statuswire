@@ -4,9 +4,22 @@
 import type { Graph } from "./graph.ts";
 import { currentState, type Feed, type Item, type Kind, type State } from "./parse.ts";
 
-// Where the snapshot lives. Off unless NEXT_PUBLIC_FEEDS_URL is set at build time: a build that sets nothing
-// contacts nobody but the vendors on the wall.
-export const LIVE = process.env.NEXT_PUBLIC_FEEDS_URL ?? "";
+// Where the snapshot lives, off unless one of two things is set; with neither, the wall contacts nobody but its vendors.
+// NEXT_PUBLIC_FEEDS_URL, at build time: a feed service at an address of its own, which browsers read directly.
+// FEEDS_URL, when the server starts: the wall's own server passes /feeds on to it (app/feeds), and the page is told so by
+// data-feeds on <html> (app/layout.tsx). In a browser it is a full address, so a copied badge works anywhere.
+// One expression, so that a build with the address fixed keeps none of the rest.
+export const LIVE: string =
+  process.env.NEXT_PUBLIC_FEEDS_URL ||
+  (process.env.NEXT_PUBLIC_NO_RELAY
+    ? ""
+    : typeof document === "undefined"
+      ? process.env.FEEDS_URL
+        ? "/feeds"
+        : ""
+      : document.documentElement?.dataset.feeds
+        ? location.origin + document.documentElement.dataset.feeds
+        : "");
 const FRESH_MS = 5 * 60_000; // the reader writes every minute; older than this and it has stopped, so it is not used
 const fresh = (at: string | number, now: number) => Math.abs(now - new Date(at).getTime()) < FRESH_MS;
 
