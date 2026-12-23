@@ -81,7 +81,7 @@ export function WallEmpty({ mode }: { mode: "own" | "tv" | "link" }) {
       {mode === "own" && (
         <EmptyContent className="flex-row flex-wrap justify-center gap-2">
           <Button size="sm" render={<Link href="/catalog" />}>
-            <PlusIcon strokeWidth={1.5} /> Add services
+            Browse the catalog
           </Button>
         </EmptyContent>
       )}
@@ -236,7 +236,7 @@ export function WallsList() {
         open={naming.open}
         initial={naming.wall?.name ?? ""}
         title={naming.wall ? "Rename wall" : "New wall"}
-        description={naming.wall ? undefined : "It starts empty. Add services to it on the wall."}
+        description={naming.wall ? undefined : "It starts empty. Add services to it from the catalog."}
         go={naming.wall ? "Rename" : "Create and open"}
         onClose={() => setNaming((x) => ({ ...x, open: false }))}
         onName={(name) => {
@@ -514,10 +514,10 @@ export function WallSettings() {
               </ul>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button variant="outline" size="sm" onClick={() => show(wall.id)}>
-                <PlusIcon strokeWidth={1.5} /> Add services
+              <Button variant="outline" size="sm" render={<Link href="/catalog" />}>
+                Browse the catalog
               </Button>
-              <span className="text-xs text-muted-foreground">Opens the wall. Add services there lists every vendor, and takes any RSS or Atom feed. The parts of a service are chosen in its detail on the wall.</span>
+              <span className="text-xs text-muted-foreground">Lists every vendor, takes any RSS or Atom feed, and adds each to the wall you pick. The parts of a service are chosen in its detail on the wall.</span>
             </div>
           </Section>
 
