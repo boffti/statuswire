@@ -369,21 +369,67 @@ describe(`accounts on ${runtime}`, () => {
       }
       assert.deepEqual(asked, []);
       // Pressed, it opens the sign-in page, which says new accounts are not open. From then on this browser asks who is
-      // signed in; a 401 turns that off again.
+      // signed in, and hides the account parts when the answer is nobody.
       await page.goto(`${closed.base}/`);
       await page.locator("header").getByRole("link", { name: "Sign in" }).click();
       await page.waitForURL(`${closed.base}/sign-in`);
       await page.getByLabel("Email address").waitFor();
       await page.getByText("New accounts are not open. The wall works without one.").waitFor();
-      // The sign-in page asks which ways to sign in exist; from here on only the wall's pages are counted.
-      assert.deepEqual(asked, ["/api/sign-in/options"]);
+      // The sign-in page asks who is signed in (to send them on) and which ways to sign in exist; from here on only the
+      // wall's pages are counted.
+      assert.deepEqual(asked.sort(), ["/api/me", "/api/sign-in/options"]);
       asked.length = 0;
+      const once = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
       await page.goto(`${closed.base}/`);
-      await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
+      await once;
+      await page.locator("header").getByRole("link", { name: "Sign in" }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Members" }).count(), 0);
+      const again = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
       await page.goto(`${closed.base}/catalog`);
+      await again;
       await page.waitForLoadState("networkidle");
-      assert.deepEqual(asked, ["/api/me"]);
+      assert.deepEqual(asked, ["/api/me", "/api/me"], "once per page load");
       await ctx.close();
+    });
+
+    test("Google first, refused, then an email link, with a wall tab open that already heard nobody is signed in", async () => {
+      const email = "refused-first@example.com";
+      const first = await newContext(open);
+      await browserSignIn(open, await first.newPage(), email);
+      const ctx = await newContext(open);
+      // This browser has seen the sign-in page before, so its wall asks the server, hears 401, and stays open.
+      const wall = await ctx.newPage();
+      await wall.goto(`${open.base}/sign-in`);
+      await wall.getByLabel("Email address").waitFor();
+      const heard = wall.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
+      await wall.goto(`${open.base}/`);
+      assert.equal((await heard).status(), 401);
+      await wall.locator("header").getByRole("link", { name: "Sign in" }).waitFor();
+
+      const page = await ctx.newPage();
+      await page.goto(`${open.base}/sign-in`);
+      await nextPerson({ id: "g-refused", email, verified: true, name: "" });
+      await page.getByRole("button", { name: "Continue with Google" }).click();
+      await page.getByText("already has an account here").waitFor();
+      // The emailed link opens a new tab, and ends on the account page, where Google can be connected.
+      const before = mailCount(open, email);
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Email me a link" }).click();
+      await page.getByText("Check your email").waitFor();
+      const token = await mailFor(open, email, before);
+      const link = await ctx.newPage();
+      await link.goto(`${open.base}/sign-in/link#token=${encodeURIComponent(token)}`);
+      await link.getByText(email).waitFor();
+      await link.getByRole("button", { name: "Sign in" }).click();
+      await link.waitForURL(`${open.base}/account`);
+      await link.goto(`${open.base}/`);
+      await link.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
+      assert.equal(await link.getByRole("link", { name: "Sign in" }).count(), 0);
+      // The tab left open still offers Sign in; pressed, it finds the session and comes straight back signed in.
+      await wall.locator("header").getByRole("link", { name: "Sign in" }).click();
+      await wall.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
+      assert.equal(new URL(wall.url()).pathname, "/");
+      await Promise.all([first.close(), ctx.close()]);
     });
 
     test("signing in while another tab has the wall open: the wall then shows the person, not Sign in", async () => {

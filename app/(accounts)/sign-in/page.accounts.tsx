@@ -13,7 +13,7 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
-import { api, keepReturnTo, nextFromUrl } from "@/lib/accounts-api";
+import { api, keepReturnTo, type Me, nextFromUrl } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 
 type Options = { google: boolean; github: boolean; turnstileSiteKey: string | null; signUp: "open" | "closed" };
@@ -33,6 +33,8 @@ function urlError() {
   const e = new URLSearchParams(location.search).get("error");
   return e ? (T.signIn.errors[e.toLowerCase()] ?? T.signIn.errorFallback) : null;
 }
+// Google or GitHub was tried first, on an account made by email link: after the link, the page that connects them.
+const notConnected = () => new URLSearchParams(location.search).get("error")?.toLowerCase() === "account_not_linked";
 
 export default function SignIn() {
   const [options, setOptions] = useState<Options | null>(null);
@@ -47,7 +49,12 @@ export default function SignIn() {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    api<Options>("/api/sign-in/options").then((r) => setOptions(r.ok ? r.data : emailOnly));
+    void (async () => {
+      const [me, r] = await Promise.all([api<Me>("/api/me"), api<Options>("/api/sign-in/options")]);
+      // Signed in already: on to where they were going. An error still shows.
+      if (me.ok && !urlError()) return void location.replace(nextFromUrl() ?? "/");
+      setOptions(r.ok ? r.data : emailOnly);
+    })();
   }, []);
 
   // Turnstile, only when the install has a key: Cloudflare's script draws the check, and its token goes with the email.
@@ -69,7 +76,7 @@ export default function SignIn() {
     setBusy("email");
     setError(null);
     // The emailed link opens in a new tab; this lets it come back to the page that sent the person here.
-    keepReturnTo(nextFromUrl());
+    keepReturnTo(nextFromUrl() ?? (notConnected() ? "/account" : null));
     const res = await fetch("/api/auth/sign-in/magic-link", {
       method: "POST",
       headers: { "content-type": "application/json", ...(captcha && { "x-captcha-response": captcha }) },
