@@ -6,12 +6,10 @@
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
-import { api, type Me } from "@/lib/accounts-api";
+import { api, initials } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 import { hintAccount } from "@/lib/account-hint";
 import { signInHref, useMe } from "@/lib/use-me";
-
-const initials = (me: Me) => (me.user.name || me.user.email).trim().slice(0, 2).toUpperCase();
 
 export function AccountChip({ sidebar }: { sidebar: boolean }) {
   const me = useMe();
@@ -27,12 +25,12 @@ export function AccountChip({ sidebar }: { sidebar: boolean }) {
     <Menu>
       <MenuTrigger render={<Button variant="ghost" size="icon" aria-label={T.chip.account} />}>
         <Avatar className="size-6 text-[10px]">
-          <AvatarFallback>{initials(me)}</AvatarFallback>
+          <AvatarFallback>{initials(me.user.name || me.user.email)}</AvatarFallback>
         </Avatar>
       </MenuTrigger>
       <MenuPopup align="end" className="min-w-48">
         <div className="truncate px-2 py-1.5 text-xs text-muted-foreground">{me.user.email}</div>
-        <MenuLinkItem href="/account">{T.chip.account}</MenuLinkItem>
+        <MenuLinkItem href="/settings/profile">{T.chip.account}</MenuLinkItem>
         <MenuItem onClick={() => api("/api/auth/sign-out", {}).then(() => (hintAccount(false), location.reload()))}>{T.chip.signOut}</MenuItem>
       </MenuPopup>
     </Menu>

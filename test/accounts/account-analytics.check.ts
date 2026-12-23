@@ -1,6 +1,6 @@
 // Builds MODE=accounts into out/ with both analytics variables set, then runs each page's own analytics script at that
 // page's address: no account page may load either page-view script, and the wall's pages still load both. The sign-in
-// link page holds the link's token in its address until its button is pressed.
+// link page holds the link's token in its address until its button is pressed, and an invitation is opened with one too.
 // Run: pnpm test:account-analytics (leaves that build in out/).
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -35,7 +35,7 @@ function added(page: string, path: string) {
 }
 
 const problems: string[] = [];
-for (const [page, path] of [["sign-in.html", "/sign-in"], ["sign-in/link.html", "/sign-in/link"], ["welcome.html", "/welcome"], ["account.html", "/account"], ["setup.html", "/setup"]]) {
+for (const [page, path] of [["sign-in.html", "/sign-in"], ["sign-in/link.html", "/sign-in/link"], ["welcome.html", "/welcome"], ["account.html", "/account"], ["members.html", "/members"], ["setup.html", "/setup"], ["invitation.html", "/invitation"], ...["profile", "devices", "organizations", "general", "members"].map((s) => [`settings/${s}.html`, `/settings/${s}`])]) {
   const got = added(page, path);
   if (got.length) problems.push(`${path} loads ${got.join(", ")}`);
 }

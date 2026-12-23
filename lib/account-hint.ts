@@ -1,8 +1,8 @@
 "use client";
 
-// Whether this browser asks the accounts server who is signed in, and shows the account parts (Members, the organization,
-// the person). With sign-up open, every browser does: anyone can make an account. With sign-up closed
-// (NEXT_PUBLIC_SIGNUP, fixed at build time), only one that has opened a sign-in or account page, or been signed in, here.
+// Whether this browser asks the accounts server who is signed in, and shows the account parts (the organization, the
+// person, their settings). With sign-up open, every browser does: anyone can make an account. With sign-up closed
+// (NEXT_PUBLIC_SIGNUP, fixed at build time), only one that has opened a sign-in, welcome or setup page, or been signed in, here.
 // Any other is shown the plain wall with a "Sign in" link (lib/use-me.ts), and asks the server nothing until it is used.
 // Stored in this browser only (TRUST.md); it holds "1", nothing about the person. A wrong value shows or hides a menu,
 // never grants anything.
@@ -49,7 +49,7 @@ export const subscribeHint = (f: () => void) => {
 // The page's first HTML is the same for everyone, so it starts without the account parts unless sign-up is open.
 export const useAccountHint = () => useSyncExternalStore(subscribeHint, () => signUpOpen || (readHint() && !signedOut), () => signUpOpen);
 
-// On the sign-in, welcome, account and setup pages (app/(accounts)/layout.accounts.tsx): whoever opens one is signing in
+// On the sign-in, welcome and setup pages (app/(accounts)/layout.accounts.tsx): whoever opens one is signing in
 // here, so the wall asks /api/me from then on, until they sign out or delete their data.
 export function KeepAccountHint() {
   useEffect(() => hintAccount(true), []);

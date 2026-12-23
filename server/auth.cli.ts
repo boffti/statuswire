@@ -9,7 +9,7 @@ import type { DB } from "./store.ts";
 const db = drizzle(new Database(":memory:")) as unknown as DB;
 const secret = "x".repeat(32);
 export const auth = createAuth({
-  store: { db, atomic: async () => {} },
+  store: { db, atomic: async () => [] },
   cfg: { mode: "accounts", baseURL: "http://localhost", origin: "http://localhost", secret, signUp: "closed", mail: { kind: "console" }, emailsPerDay: 1, emailCeiling: 3 },
   send: async () => {},
   bg: () => {},

@@ -18,6 +18,10 @@ export type Server = {
 const root = new URL("../..", import.meta.url).pathname;
 export const scratch = process.env.TEST_SCRATCH || join(root, ".test-accounts");
 
+// Added to every port the suites use, so two checkouts can run them at the same time: TEST_PORT_OFFSET=200. Each file
+// has its own ports for each runtime, the sign-in stub's included, so RUNTIME=node and RUNTIME=worker can run at once.
+export const portOffset = Number(process.env.TEST_PORT_OFFSET ?? 0);
+
 // A new one each run: a fixed secret in the repo would be public, and the server refuses public secrets.
 export const SECRET = randomBytes(32).toString("base64");
 

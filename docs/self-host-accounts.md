@@ -10,6 +10,18 @@ statuswire runs in one of three modes, set with `MODE` when the wall is built an
 
 In Owner and Accounts modes people sign in with an email link, and with Google or GitHub if you set them up. There are no passwords. Each person gets a personal organization and is its Owner. Organization roles are Owner, Admin, Member and Viewer; each organization has exactly one Owner.
 
+In Accounts mode people can make more organizations and invite others:
+
+| Who | What they can do in an organization |
+| --- | --- |
+| Owner | Everything: rename it, hand it over to another member, delete it, and invite, change and remove Admins, Members and Viewers. The Owner cannot leave without handing over first. |
+| Admin | Invite, change and remove Members and Viewers. Not other Admins, and not the Owner. |
+| Member, Viewer | See who is in it, and leave. |
+
+Nobody can change their own role. An organization cannot be left or deleted by someone who has no other. Handing over makes the old Owner an Admin.
+
+An invitation goes to an email address, with a role. The person signs in with that address (by email link, Google or GitHub) and accepts. **With `SIGNUP=closed`, an invitation lets that one address make an account while it is waiting**, so in Accounts mode everyone with an account can bring people onto the install, whatever their role elsewhere: everyone is the Owner of their personal organization. Owner mode has no invitations and no further organizations.
+
 After signing in, a person lands on the wall. The first time, the Owner of the personal organization sees a welcome page first: one field to name the organization (it starts as the person's name, or the part of their email address before the @), Continue, or Skip for now. Either choice is kept with the organization, so the page does not show again; someone who is not the Owner of their active organization never sees it. Someone sent to sign in from another page goes back to that page, after the welcome page the first time. Only a path on the same site is followed; anything else goes to the wall. This is the same for an email link, Google and GitHub, and for the first admin after `/setup`.
 
 The first person is the **instance admin**. That role is for running the install and is separate from any organization role. The instance admin cannot sign in as anyone else.
@@ -59,6 +71,18 @@ Set `WRANGLER_SEND_METRICS=false` for every `wrangler` command (see [TRUST.md](.
 
 To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http://localhost:8787` in `server/.dev.vars` (they replace the `vars` in the config), run `wrangler d1 migrations apply DB --local -c server/wrangler.jsonc`, then `pnpm accounts:worker`. It passes `--local-upstream localhost:8787` so that Wrangler does not present requests as coming from the configured domain.
 
+## Upgrading an install that already has accounts
+
+Migration `0002_one_owner` makes the database refuse a second Owner in an organization and a second membership of one person in it. It fails if there is one already: on Node the server then does not start, and on Cloudflare `wrangler d1 migrations apply` stops. Look for them first. This should list nothing:
+
+```sql
+SELECT 'two Owners' AS problem, organization_id, NULL AS user_id FROM member WHERE role = 'owner' GROUP BY organization_id HAVING count(*) > 1
+UNION ALL
+SELECT 'member twice', organization_id, user_id FROM member GROUP BY organization_id, user_id HAVING count(*) > 1;
+```
+
+Run it with `sqlite3 data/statuswire.db` (your `DB_FILE`), or with `wrangler d1 execute DB --remote -c server/wrangler.jsonc --command "..."`. For anything it lists, set all but one Owner's `role` to `admin`, or delete the extra `member` row, then upgrade.
+
 ## Settings
 
 | Setting | Needed | What it does |
@@ -66,7 +90,7 @@ To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http:/
 | `MODE` | at build and start | `open`, `owner` or `accounts`. |
 | `BASE_URL` | yes | The address people use, origin only, `https://` (`http://` only for localhost). Sign-in links and cross-site checks use it. |
 | `BETTER_AUTH_SECRET` | yes | At least 32 characters; `openssl rand -base64 32` makes one. The server refuses to run with a missing, short or published example secret, or one that is not random (fewer than 8 different characters, or one part repeated). Spaces around it are ignored. |
-| `SIGNUP` | at build and start | `closed` (default) or `open`. Closed: only people with an account, and the first admin, can sign in. The wall shows "Sign in" either way; closed, the sign-in page says new accounts are not open, and a visitor's browser asks the accounts server nothing until they press it. Give the build the same value as the server (`MODE=accounts SIGNUP=open pnpm build:static`). Not allowed in Owner mode. |
+| `SIGNUP` | at build and start | `closed` (default) or `open`. Closed: only people with an account, the first admin and, in Accounts mode, an invited address while its invitation works can sign in. The wall shows "Sign in" either way; closed, the sign-in page says new accounts are not open, and a visitor's browser asks the accounts server nothing until they press it or open an invitation link. Give the build the same value as the server (`MODE=accounts SIGNUP=open pnpm build:static`). Not allowed in Owner mode. |
 | `MAIL` | no | `console` (default, localhost only: prints each email, link included, to the log), `smtp` (Node only) or `ses`. |
 | `MAIL_FROM` | with smtp or ses | The sender, for example `statuswire <status@example.com>`. |
 | `SMTP_URL` | with smtp | For example `smtps://user:pass@mail.example.com:465`. |
@@ -74,24 +98,26 @@ To try it locally: put `BETTER_AUTH_SECRET`, `MAIL=console` and `BASE_URL=http:/
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Adds "Continue with Google". Redirect address: `<BASE_URL>/api/auth/callback/google`. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no | Adds "Continue with GitHub". Callback address: `<BASE_URL>/api/auth/callback/github`. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | no | Adds a Cloudflare Turnstile check before a sign-in email is sent. Off without both. |
-| `EMAIL_DAILY_BUDGET` | no | Sign-in emails the install sends per day, all addresses together. Default 200. Only emails the install tries to send count: not a malformed address, not one it skips, and not one Better Auth refuses before sending (an email your mail server then refuses still counts). Once it is spent, addresses with an account still get links, up to `EMAIL_DAILY_CEILING`, and new addresses do not (they get the same answer, and no email). |
+| `EMAIL_DAILY_BUDGET` | no | Emails the install sends per day, all addresses together: sign-in emails, and invitations up to a quarter of it, rounded down (none with a budget under 4). Default 200. Only emails the install tries to send count: not a malformed address, not one it skips, and not one Better Auth refuses before sending (an email your mail server then refuses still counts). Once it is spent, addresses with an account still get links, up to `EMAIL_DAILY_CEILING`, and new addresses do not (they get the same answer, and no email). |
 | `EMAIL_DAILY_CEILING` | no | The most emails the install sends in a day, to anyone, counted the same way. Default three times `EMAIL_DAILY_BUDGET`; it cannot be lower than the budget. Past it nobody gets a sign-in link until the next day, and the log has an `email_ceiling_reached` line. |
 | `DB_FILE` | Node only | The SQLite file. Default `data/statuswire.db`; `/data/statuswire.db` in the Docker image. |
 | `PORT` | Node only | Default 3000. |
 | `CLIENT_IP_HEADER` | Node only | Behind a reverse proxy, the header it puts the visitor's address in, for example `x-real-ip`. It must be a header the proxy always sets itself, replacing any the visitor sent; otherwise a visitor can write their own address and dodge the limits. For a list header such as `x-forwarded-for`, the right-most entry is used, the one the nearest proxy added. With more than one proxy in a row (a CDN, then your own), the right-most entry is the CDN's address, not the visitor's: have the last proxy work out the visitor's address itself, trusting only the proxies before it, and put that in a header it overwrites. For example nginx's realip module (`set_real_ip_from` with the CDN's ranges, `real_ip_header X-Forwarded-For`, `real_ip_recursive on`), then `proxy_set_header X-Real-IP $remote_addr`; or Caddy's `trusted_proxies` (with `trusted_proxies_strict`, which reads the list from the right), then `header_up X-Real-IP {client_ip}`; and `CLIENT_IP_HEADER=x-real-ip`. Only set it when the server cannot be reached except through the proxy (bind the port to 127.0.0.1, as above). Without it the connection's address is used, so every visitor behind the proxy shares one set of limits. |
 
-Google and GitHub never sign in to an account made another way just because the email address matches. Someone who signed up with an email link connects them on the account page first (Ways to sign in), within 5 minutes of signing in.
+Google and GitHub never sign in to an account made another way just because the email address matches. Someone who signed up with an email link connects them in Settings first (Sign-in and devices), within 5 minutes of signing in.
 
 Settings that come in pairs must be set together. The server lists every problem it finds and stops.
 
 ## Limits
 
-Set in `server/limits.ts`: 5 sign-in emails per address per 15 minutes, 20 per IP address per hour (an IPv6 address counts with the rest of its /64), the daily budget and ceiling above, 30 presses of the sign-in link page's button (setup-code tries count with them) and, counted apart, 30 of its look-ups (whose link is this?) per IP address per hour, 100 requests per IP address per 10 seconds on each `/api/auth` path, and a request body of at most 64 KiB on every `/api` route. Better Auth adds its own stricter rule for starting a Google or GitHub sign-in: 3 per IP address per 10 seconds. Sign-in links last 5 minutes and work once. Deleting your data needs a sign-in from the last 5 minutes.
+Set in `server/limits.ts`: 5 sign-in emails per address per 15 minutes, 20 per IP address per hour (an IPv6 address counts with the rest of its /64), the daily budget and ceiling above, 30 presses of the sign-in link page's button (setup-code tries count with them) and, counted apart, 30 of its look-ups (whose link is this?) per IP address per hour, 100 requests per IP address per 10 seconds on each `/api/auth` path, and a request body of at most 64 KiB on every `/api` route. Better Auth adds its own stricter rule for starting a Google or GitHub sign-in: 3 per IP address per 10 seconds. Sign-in links last 5 minutes and work once. Deleting your data, handing over or deleting an organization, and connecting or disconnecting Google or GitHub need a sign-in from the last 5 minutes.
+
+Organizations and invitations, also in `server/limits.ts`: a person can be the Owner of 5 organizations, the personal one included. An invitation works once, for 7 days, and an organization can have 50 waiting. Invitation emails, sending again included: 20 a day per person, 20 a day per organization, and 3 a day to one address. All of them together can use a quarter of `EMAIL_DAILY_BUDGET`, rounded down, and none go out once the budget is spent. The count per person goes by email address and is kept, as an HMAC, until it is older than two days, also if the account is deleted. Looking up an invitation by its link: 30 per IP address per hour.
 
 ## Logs
 
-Errors and sign-in events are written as one JSON line each to standard output, or to Workers Logs on Cloudflare. They hold event names and ids, not email addresses or tokens; the one exception is `MAIL=console`, which prints each email in full. A failure is logged with the error's name, code and request id, not its message. Nothing is sent to an error-tracking service.
+Errors, sign-in events and changes to organizations are written as one JSON line each to standard output, or to Workers Logs on Cloudflare. They hold event names and ids, not email addresses or tokens; the one exception is `MAIL=console`, which prints each email in full. A failure is logged with the error's name, code and request id, not its message. Nothing is sent to an error-tracking service.
 
 ## The API
 
-`/api/openapi.json` describes every route: statuswire's own and Better Auth's under `/api/auth`. Requests that change something must come from a page at `BASE_URL` and carry JSON (`Content-Type: application/json`), at most 64 KiB of it. A body that is not valid JSON gets 400.
+`/api/openapi.json` describes every route: statuswire's own and Better Auth's under `/api/auth`. The organization and invitation routes are there in Accounts mode only. Requests that change something must come from a page at `BASE_URL` and carry JSON (`Content-Type: application/json`), at most 64 KiB of it. A body that is not valid JSON gets 400.

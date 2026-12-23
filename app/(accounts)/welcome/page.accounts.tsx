@@ -44,7 +44,7 @@ export default function Welcome() {
 
   if (!ready)
     return (
-      <div className="flex justify-center py-10 text-muted-foreground" aria-label={T.account.loading}>
+      <div className="flex justify-center py-10 text-muted-foreground" aria-label={T.loading}>
         <Spinner />
       </div>
     );

@@ -38,8 +38,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ToastProvider>{children}</ToastProvider>
         {/* No page views from /embed: an embedded wall sits on someone else's site, and must not count their visitors.
-            None from the sign-in, welcome, account and setup pages either: they are about one person, and the sign-in
-            link page holds the link's token in its address. Links into them are full page loads, so a counter loaded on
+            None from the sign-in, welcome, setup, invitation and account settings pages either: they are about one person,
+            and two of them are opened with a secret in their address. Links into them are full page loads, so a counter loaded on
             another page is gone by then. With neither analytics variable set (any build of your own), nothing loads. */}
         <Analytics skipPath={NOT_COUNTED} />
       </body>

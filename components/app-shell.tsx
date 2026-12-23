@@ -2,11 +2,11 @@
 
 // The frame every screen sits in: the sidebar and the page beside it. The wall leaves it out in wall (TV) mode, in an
 // embed, on a view link and in full screen (app/page.tsx), so those look exactly as they did before it existed.
-// What it shows depends on MODE: one wall and no account parts when sign-in is off (the default); in Accounts mode
-// "Walls", Members, the organization and the signed-in person. The account parts load only when MODE is not open, so an
+// What it shows depends on MODE: no account parts when sign-in is off (the default); in Accounts mode
+// the organization and the signed-in person. The account parts load only when MODE is not open, so an
 // Open build has none of their code. With sign-up closed they show only in a browser that has used sign-in here
 // (lib/account-hint.ts); everyone else sees the sidebar as it is with sign-in off, plus "Sign in" at its foot.
-import { ActivityIcon, BellIcon, NetworkIcon, ChevronDownIcon, HeartPulseIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BellIcon, NetworkIcon, ChevronDownIcon, HeartPulseIcon, LayersIcon, LayoutGridIcon, LibraryIcon, SlidersHorizontalIcon } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
@@ -59,11 +59,10 @@ const useAccountParts = mode === "open" ? () => false : useAccountHint;
 const Org = accountsMode ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
 const Person = mode === "open" ? null : lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellPerson })));
 
-export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "map" | "members" | "settings";
+export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "map" | "settings";
 
 const main = [
-  // The current wall; "Walls" (app/walls), their list, follows it (Nav). Accounts mode says "Walls" here instead, as it
-  // always has.
+  // The current wall; "Walls" (app/walls), their list, follows it (Nav).
   { here: "wall", href: "/", label: "Wall", icon: LayoutGridIcon },
   { here: "catalog", href: "/catalog", label: "Catalog", icon: LibraryIcon },
   { here: "activity", href: "/activity", label: "Activity", icon: ActivityIcon },
@@ -71,8 +70,10 @@ const main = [
   { here: "health", href: "/health", label: "Feed health", icon: HeartPulseIcon },
   { here: "map", href: "/map", label: "Map", icon: NetworkIcon },
 ] as const;
-const members = { here: "members", href: "/members", label: "Members", icon: UsersIcon } as const;
 const settings = { here: "settings", href: "/settings", label: "Settings", icon: SlidersHorizontalIcon } as const;
+// For someone signed in, their own settings. A full page load: a page-view counter loaded on this page is gone by then
+// (components/analytics.ts).
+const ownSettings = { ...settings, href: "/settings/profile", load: true };
 
 // On a phone the sidebar is a menu over the page: close it on a choice, even one that stays on this page.
 const useClose = () => {
@@ -101,15 +102,17 @@ export function Named({ label, children }: { label: string; children: ReactEleme
   );
 }
 
-// count: a number beside the entry's name (a badge), or on its icon when the sidebar is collapsed to icons.
-type Entry = { here: Here; href: string; label: string; icon: (typeof main)[number]["icon"]; count?: number };
+// load: a full page load instead of Next's own. count: a number beside the entry's name (a badge), or on its icon when
+// the sidebar is collapsed to icons.
+type Entry = { here: Here; href: string; label: string; icon: (typeof main)[number]["icon"]; count?: number; load?: boolean };
 function Item({ item, here }: { item: Entry; here: Here }) {
   const Icon = item.icon;
+  const A = item.load ? "a" : Link;
   const close = useClose();
   return (
     <SidebarMenuItem>
       <Named label={item.label}>
-        <SidebarMenuButton isActive={item.here === here} onClick={close} className={item.count !== undefined ? "relative" : undefined} render={<Link href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
+        <SidebarMenuButton isActive={item.here === here} onClick={close} className={item.count !== undefined ? "relative" : undefined} render={<A href={item.href} aria-current={item.here === here ? "page" : undefined} />}>
           <Icon strokeWidth={1.5} />
           <span>{item.label}</span>
           {item.count !== undefined && (
@@ -198,17 +201,14 @@ export function WallSwitch({ onSwitch }: { onSwitch?: () => void }) {
 function Nav({ here }: { here: Here }) {
   const close = useClose();
   const parts = useAccountParts();
-  const accounts = accountsMode && parts;
-  const bottom: Entry[] = accounts ? [members, settings] : [settings];
+  const bottom: Entry[] = [parts && mode !== "open" ? ownSettings : settings];
   // How many walls this browser has. The page's first HTML is the same for everyone, so it says one until it has loaded.
   const walls = useSyncExternalStore(onWalls, wallCount, () => 1);
   // "Wall" stays one click from anywhere and opens the current one; "Walls" below it lists them all, and is where another
-  // is made, so it shows even with one. It says how many once there are two. Accounts mode already says "Walls" for the
-  // first entry and keeps it as it is, so its walls pages light that.
+  // is made, so it shows even with one. It says how many once there are two.
   const items = main.flatMap<Entry>((item) =>
-    item.here !== "wall" ? [item] : accounts ? [{ ...item, label: "Walls" }] : [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls > 1 ? walls : undefined }],
+    item.here !== "wall" ? [item] : [item, { here: "walls", href: "/walls", label: "Walls", icon: LayersIcon, count: walls > 1 ? walls : undefined }],
   );
-  const at: Here = here === "walls" && accounts ? "wall" : here;
   return (
       <Sidebar collapsible="icon">
         <SidebarHeader>
@@ -239,7 +239,7 @@ function Nav({ here }: { here: Here }) {
           <SidebarGroup>
             <SidebarMenu>
               {items.map((item) => (
-                <Item key={item.here} item={item} here={at} />
+                <Item key={item.here} item={item} here={here} />
               ))}
             </SidebarMenu>
           </SidebarGroup>

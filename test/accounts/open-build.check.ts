@@ -7,8 +7,8 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSy
 const all = files(out);
 const problems: string[] = [];
 
-for (const page of ["sign-in.html", "sign-in/link.html", "welcome.html", "account.html", "setup.html"]) if (all.includes(join(out, page))) problems.push(`out/${page} exists`);
-const marks = ["/api/me", "/api/auth", "/api/sign-in", "/api/organization", "statuswire:return-to", "statuswire:used-sign-in", "__Host-sw_session", "better-auth", "Sign out everywhere", "Skip for now", "challenges.cloudflare.com"];
+for (const page of ["sign-in.html", "sign-in/link.html", "welcome.html", "account.html", "members.html", "setup.html", "invitation.html", "settings/profile.html", "settings/devices.html", "settings/organizations.html", "settings/general.html", "settings/members.html"]) if (all.includes(join(out, page))) problems.push(`out/${page} exists`);
+const marks = ["/api/me", "/api/auth", "/api/sign-in", "/api/organization", "/api/account", "/api/invitations", "statuswire:return-to", "statuswire:used-sign-in", "__Host-sw_session", "better-auth", "Sign out all others", "Hand over", "Invite people", "?organization=", "Skip for now", "challenges.cloudflare.com"];
 for (const f of all.filter((f) => /\.(html|js|txt|json)$/.test(f))) {
   const text = readFileSync(f, "utf8");
   for (const m of marks) if (text.includes(m)) problems.push(`${f.slice(out.length + 1)} contains ${m}`);

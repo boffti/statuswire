@@ -138,6 +138,7 @@ export const invitation = sqliteTable(
     inviterId: text("inviter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").unique(),
   },
   (table) => [
     index("invitation_organizationId_idx").on(table.organizationId),

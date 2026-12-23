@@ -13,7 +13,7 @@ import type { DB } from "./store.ts";
 // The parts of Cloudflare's D1 binding used here.
 type D1 = {
   prepare: (sql: string) => { bind: (...values: unknown[]) => unknown };
-  batch: (statements: unknown[]) => Promise<unknown>;
+  batch: (statements: unknown[]) => Promise<{ meta: { changes: number } }[]>;
 };
 type WorkerEnv = Env & { DB: D1 };
 
@@ -35,7 +35,8 @@ const worker = {
             db,
             atomic: async (statements: SQL[]) => {
               const dialect = new SQLiteAsyncDialect();
-              await env.DB.batch(statements.map((s) => dialect.sqlToQuery(s)).map((q) => env.DB.prepare(q.sql).bind(...q.params)));
+              const done = await env.DB.batch(statements.map((s) => dialect.sqlToQuery(s)).map((q) => env.DB.prepare(q.sql).bind(...q.params)));
+              return done.map((r) => r.meta.changes);
             },
           },
           cfg,
