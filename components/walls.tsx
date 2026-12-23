@@ -2,7 +2,7 @@
 
 // The walls list (app/walls) and one wall's settings (app/walls/settings). Both read and write this browser's walls
 // through lib/walls.ts only; nothing here is sent anywhere. The list reads each vendor's state the way the wall does.
-import { ArrowDownIcon, ArrowUpIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -218,7 +218,7 @@ export function WallsList() {
               <WallCard
                 key={w.id}
                 wall={w}
-                current={state.walls.length > 1 && w.id === state.current}
+                current={w.id === state.current}
                 feeds={feeds}
                 health={health}
                 now={now}
@@ -284,7 +284,8 @@ function WallCard({ wall, current, feeds, health, now, onOpen, onRename, onDupli
   const dot: Cell = down ? "incident" : maint ? "maintenance" : unread ? "unread" : waiting ? "waiting" : "ok";
 
   return (
-    <Card className="overflow-hidden">
+    // The active wall is the one "Wall" in the sidebar opens; opening another makes that one active.
+    <Card aria-current={current || undefined} className={cn("overflow-hidden", current && "border-foreground ring-1 ring-foreground")}>
       <Button variant="ghost" onClick={onOpen} aria-label={`Open ${named(wall)}`} className="grid h-auto grid-cols-4 gap-px rounded-none border-0 border-b bg-border p-0 font-normal before:hidden hover:bg-border focus-visible:ring-inset focus-visible:ring-offset-0 sm:h-auto">
         {Array.from({ length: PREVIEW }, (_, i) => {
           const x = more && i === PREVIEW - 1 ? null : shown[i];
@@ -307,7 +308,7 @@ function WallCard({ wall, current, feeds, health, now, onOpen, onRename, onDupli
           <Button variant="link" onClick={onOpen} className="h-auto min-w-0 justify-start p-0 text-[15px] sm:h-auto sm:text-[15px]">
             <span className="truncate">{named(wall)}</span>
           </Button>
-          {current && <Badge variant="outline">Open on the wall</Badge>}
+          {current && <Badge><CheckIcon strokeWidth={2} /> Active</Badge>}
           <Menu>
             <MenuTrigger render={<Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={`More for ${named(wall)}`} />}>
               <EllipsisIcon strokeWidth={1.5} />

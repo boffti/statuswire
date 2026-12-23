@@ -10,7 +10,7 @@ import { magicLink } from "better-auth/plugins/magic-link";
 import { openAPI } from "better-auth/plugins/open-api";
 import { organization } from "better-auth/plugins/organization";
 import { adminAc, defaultStatements, memberAc, ownerAc } from "better-auth/plugins/organization/access";
-import { like, sql, type SQL } from "drizzle-orm";
+import { like, sql } from "drizzle-orm";
 import type { AuthContext } from "better-auth";
 import type { Config } from "./config.ts";
 import type { Counters } from "./counters.ts";
@@ -18,6 +18,7 @@ import { signInLink } from "./email-templates.ts";
 import { LIMITS } from "./limits.ts";
 import { errorFields, log } from "./log.ts";
 import type { Send } from "./mail.ts";
+import { dropInvitationsFrom, firstOrganization, hasInvitation, hasInvitationSql, makePersonalOrganization } from "./organizations.ts";
 import * as schema from "./schema.ts";
 import type { DB, Store } from "./store.ts";
 
@@ -52,8 +53,14 @@ const OFF_PATHS = [
   "/admin/create-user",
   "/admin/get-user",
   "/admin/list-user-sessions",
-  // Every organization route. statuswire's pages use their own routes (/api/me, /api/organization/name); the personal
-  // organization is made by the server. No invitations, members, roles or second organizations in this version.
+  // Session routes that answer with session tokens, or take one. /api/account/sessions does the same with ids.
+  "/list-sessions",
+  "/revoke-session",
+  "/update-session",
+  // Refuses to disconnect the only provider, though the email link always works. /api/account/providers does it.
+  "/unlink-account",
+  // Every organization route. statuswire's own (organization-routes.ts) do this work, behind one gate; the personal
+  // organization is made by the server.
   ...[
     "create", "check-slug", "update", "delete", "set-active", "get-full-organization", "get-organization", "list",
     "invite-member", "cancel-invitation", "accept-invitation", "get-invitation", "reject-invitation", "list-invitations",
@@ -87,7 +94,7 @@ export function cleanOrgName(raw: unknown): string | null {
   return name;
 }
 
-// A person's name, from the account page or from Google or GitHub: invisible characters removed, control and
+// A person's name, from Settings or from Google or GitHub: invisible characters removed, control and
 // line-break characters turned into spaces, runs of spaces made one, trimmed, and cut to the longest allowed (in code
 // points). A name that looks blank after that is empty.
 export function cleanPersonName(raw: unknown): string {
@@ -97,44 +104,45 @@ export function cleanPersonName(raw: unknown): string {
   return BLANK.test(name) ? "" : name;
 }
 
-// What is stored about a person outside their user row and the rows that go with it by foreign key (sessions, sign-in
-// methods, memberships): organizations only they are in, invitations to their address, sign-in links waiting for it,
-// the setup marker, and their address's limit counter. Addresses are compared in lower case. Used by "delete my data"
-// and when the instance admin removes someone.
-export function forgetStatements(userId: string, email: string, emailKey: string): SQL[] {
+// Deletes a person and everything stored about them, in one transaction, or nothing at all while they own an
+// organization that has other members (false). The condition is in every statement, so someone who joins at the same
+// moment is either there before, and stops it, or finds the invitation gone. What goes: organizations only they are
+// in, invitations to their address, sign-in links waiting for it, a Connect they started, the setup marker, their
+// address's sign-in limit counter (the count of invitations they sent stays until it runs out, so that deleting the
+// account does not give the day's allowance back), and
+// the user row, with which their sessions, sign-in methods, memberships and the invitations they sent go (foreign keys
+// with ON DELETE CASCADE). Addresses are compared in lower case. Used by "delete my data" and when the instance admin
+// removes someone.
+export async function forgetPerson(store: Store, userId: string, email: string, emailKey: string): Promise<boolean> {
   const e = email.toLowerCase();
-  const { organization, member, invitation, verification, limitCounter } = schema;
-  return [
-    sql`DELETE FROM ${organization} WHERE ${organization.id} IN (SELECT ${member.organizationId} FROM ${member} WHERE ${member.userId} = ${userId})
-        AND (SELECT count(*) FROM ${member} m2 WHERE m2.organization_id = ${organization.id}) = 1`,
-    sql`DELETE FROM ${invitation} WHERE lower(${invitation.email}) = ${e}`,
-    sql`DELETE FROM ${verification} WHERE lower(CASE WHEN json_valid(${verification.value}) THEN json_extract(${verification.value}, '$.email') END) = ${e}`,
-    sql`DELETE FROM ${verification} WHERE lower(${verification.identifier}) = ${pendingAdmin(e)}`,
-    sql`DELETE FROM ${limitCounter} WHERE ${limitCounter.key} = ${emailKey}`,
-  ];
+  const allowed = sql`NOT EXISTS (SELECT 1 FROM member mine JOIN member other ON other.organization_id = mine.organization_id AND other.user_id <> mine.user_id
+    WHERE mine.user_id = ${userId} AND mine.role = 'owner')`;
+  const done = await store.atomic([
+    sql`DELETE FROM organization WHERE id IN (SELECT m.organization_id FROM member m WHERE m.user_id = ${userId})
+      AND (SELECT count(*) FROM member m2 WHERE m2.organization_id = organization.id) = 1 AND ${allowed}`,
+    sql`DELETE FROM invitation WHERE lower(email) = ${e} AND ${allowed}`,
+    sql`DELETE FROM verification WHERE identifier LIKE 'magic-link:%' AND lower(CASE WHEN json_valid(value) THEN json_extract(value, '$.email') END) = ${e} AND ${allowed}`,
+    // The state of a Google or GitHub sign-in started from Settings (Connect) names the person and their address.
+    sql`DELETE FROM verification WHERE ${allowed}
+      AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.link.userId') END = ${userId} OR lower(CASE WHEN json_valid(value) THEN json_extract(value, '$.link.email') END) = ${e})`,
+    sql`DELETE FROM verification WHERE lower(identifier) = ${pendingAdmin(e)} AND ${allowed}`,
+    sql`DELETE FROM limit_counter WHERE key = ${emailKey} AND ${allowed}`,
+    sql`DELETE FROM user WHERE id = ${userId} AND ${allowed}`,
+  ]);
+  return done[done.length - 1] > 0;
 }
 
 // A Better Auth message, without the parameters of a failed query (which can hold addresses and tokens) and with
 // anything shaped like an email address taken out.
 const safeMessage = (message: string) => message.split(/\n\s*params:/)[0].replace(/[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+/g, "[address]").slice(0, 500);
 
-// Whether the Owner has named the organization, or chosen to skip it, on the welcome page. Kept in Better Auth's own
-// organization.metadata column (JSON text), so it needs no column or table of its own.
-export function readMetadata(metadata: string | null | undefined): Record<string, unknown> {
-  try {
-    const o: unknown = metadata ? JSON.parse(metadata) : null;
-    return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-export const isNamed = (metadata: string | null | undefined) => readMetadata(metadata).named === true;
-
 // The hooks below need the finished auth object; it is filled in right after it is made.
-type Late = {
-  $context: Promise<AuthContext>;
-  api: { createOrganization: (a: { body: { name: string; slug: string; userId: string } }) => Promise<unknown> };
-};
+type Late = { $context: Promise<AuthContext> };
+
+// Better Auth reads a provider's address in lower case, and a few characters outside ASCII turn into plain letters there
+// (the Kelvin sign U+212A becomes k), so a provider account with one address could make or open the account of another.
+// Such an address is dropped before that, and a sign-in with no address is refused.
+const asciiEmail = ({ email }: { email?: string | null }) => (email && /[^\x00-\x7F]/.test(email) ? { email: undefined } : {});
 
 export function createAuth({ store, cfg, send, bg, counters }: { store: Store; cfg: Config; send: Send; bg: (p: Promise<unknown>) => void; counters: Counters }) {
   const { db } = store;
@@ -151,8 +159,8 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
       // disableIdTokenSignIn: no sign-in (or linking) with an ID token the browser sends. The pages never do it, and for
       // Google it would make the server fetch Google's signing keys from www.googleapis.com. Sign-in goes through the
       // provider's page and the callback only.
-      ...(cfg.google && { google: { clientId: cfg.google.clientId, clientSecret: cfg.google.clientSecret, disableIdTokenSignIn: true } }),
-      ...(cfg.github && { github: { clientId: cfg.github.clientId, clientSecret: cfg.github.clientSecret, disableIdTokenSignIn: true } }),
+      ...(cfg.google && { google: { clientId: cfg.google.clientId, clientSecret: cfg.google.clientSecret, disableIdTokenSignIn: true, mapProfileToUser: asciiEmail } }),
+      ...(cfg.github && { github: { clientId: cfg.github.clientId, clientSecret: cfg.github.clientSecret, disableIdTokenSignIn: true, mapProfileToUser: asciiEmail } }),
     },
     account: {
       // An existing account is never joined to a Google or GitHub sign-in by matching email. No trusted providers.
@@ -213,17 +221,26 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
             const ctx = await late.auth.$context;
             const setup = await ctx.internalAdapter.findVerificationValue(pendingAdmin(user.email));
             const isFirstAdmin = !!setup && setup.expiresAt > new Date();
-            if (!isFirstAdmin && cfg.signUp === "closed") throw refuse("SIGN_UP_CLOSED", "This install does not take new accounts");
+            // While sign-up is closed, an invitation that still works lets its own address in, and only that one. This
+            // is checked again here, when the account is made, for the email link, Google and GitHub alike.
+            const invited = cfg.mode === "accounts" && cfg.signUp === "closed" && (await hasInvitation(db, user.email));
+            if (!isFirstAdmin && !invited && cfg.signUp === "closed") throw refuse("SIGN_UP_CLOSED", "This install does not take new accounts");
             if (isFirstAdmin) await ctx.internalAdapter.deleteVerificationByIdentifier(pendingAdmin(user.email));
             // Nothing from the provider's profile but the name, cleaned: no picture address is kept.
             return { data: { ...user, name: cleanPersonName(user.name), image: null, ...(isFirstAdmin && { role: "admin" }) } };
           },
           after: async (user) => {
             if (hasRole((user as { role?: string }).role, "admin")) await clearSetupCodes(db);
+            else if (cfg.mode === "accounts" && cfg.signUp === "closed") {
+              // The invitation was there a moment ago, in before(). If it has gone since, so does the account: one
+              // statement decides, with the user row already written.
+              const [gone] = await store.atomic([sql`DELETE FROM user WHERE id = ${user.id} AND NOT ${hasInvitationSql(user.email)}`]);
+              if (gone) throw refuse("SIGN_UP_CLOSED", "This install does not take new accounts");
+            }
             // Everyone gets a personal organization, as its Owner, named after them, else the part of their address
-            // before the @. Called by the server, so the "no new organizations" rule below does not stop it.
+            // before the @. Made here and not by Better Auth, which writes the two rows one after the other.
             const name = cleanOrgName(user.name) ?? cleanOrgName(user.email.split("@")[0]) ?? "Personal";
-            await late.auth.api.createOrganization({ body: { name, slug: crypto.randomUUID(), userId: user.id } });
+            await makePersonalOrganization(store, user.id, name);
           },
         },
         update: {
@@ -232,29 +249,30 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
             // changed it sign in as the person with a link sent to the new address.)
             // Better Auth can pass a field it is not changing as undefined, so "given" means not undefined.
             if (user.email !== undefined) throw refuse("EMAIL_FIXED", "An account's email address cannot be changed");
-            // No picture address either: the account page has no picture, and a URL here would be loaded by others.
+            // No picture address either: the pages show initials, and a URL here would be loaded by others.
             if (user.image === undefined && user.name === undefined) return undefined;
             return { data: { ...user, ...(user.image !== undefined && { image: null }), ...(user.name !== undefined && { name: cleanPersonName(user.name) }) } };
           },
+          after: async (user) => {
+            if ((user as { banned?: boolean | null }).banned) await dropInvitationsFrom(store, user.id);
+          },
         },
         // The instance admin removing someone (Better Auth's /admin/remove-user) forgets the same things as "delete my
-        // data" does. Sessions, sign-in methods and memberships go with the user row.
-        // ponytail: unlike "delete my data", this does not refuse an Owner whose organization has other members, so it
-        // would leave that organization with no Owner. Not reachable while every organization has one member (no route
-        // adds one); check it here before any route that adds members is switched on.
+        // data" does, under the same rule: not while they own an organization with other members. The person is already
+        // gone when the library goes on to delete the row itself, which then finds nothing.
         delete: {
           before: async (user) => {
-            await store.atomic(forgetStatements(user.id, user.email, await counters.key("email", user.email.toLowerCase())));
+            if (!(await forgetPerson(store, user.id, user.email, await counters.key("email", user.email.toLowerCase()))))
+              throw new APIError("CONFLICT", { code: "OWNER_OF_SHARED_ORGANIZATION", message: "This person owns an organization that has other members" });
           },
         },
       },
       session: {
         create: {
           before: async (session) => {
-            // The person's organization is active from the start, and the session keeps no IP address or browser string.
-            const ctx = await late.auth.$context;
-            const m: { organizationId: string } | null = await ctx.adapter.findOne({ model: "member", where: [{ field: "userId", value: session.userId }] });
-            return { data: { ...session, ipAddress: null, userAgent: null, activeOrganizationId: m?.organizationId ?? null } };
+            // The person's oldest organization is active from the start, and the session keeps no IP address or browser
+            // string.
+            return { data: { ...session, ipAddress: null, userAgent: null, activeOrganizationId: await firstOrganization(db, session.userId) } };
           },
         },
       },
@@ -281,11 +299,13 @@ export function createAuth({ store, cfg, send, bg, counters }: { store: Store; c
         roles: orgRoles,
         creatorRole: "owner",
         allowUserToCreateOrganization: false,
+        // The secret in an invitation's link, hashed (organizations.ts).
+        schema: { invitation: { additionalFields: { tokenHash: { type: "string", required: false, unique: true, input: false, returned: false } } } },
         organizationHooks: {
           // One Owner per organization. Nobody can be made Owner after the organization exists, and the Owner cannot
           // step down (Better Auth already stops the last Owner leaving or being removed). With every organization route
-          // off (OFF_PATHS), only the first runs today, when the server makes a personal organization; the others are
-          // kept so that switching a route back on does not also switch the rule off.
+          // off (OFF_PATHS) none of them runs; they are kept so that switching a route back on does not also switch
+          // the rule off.
           beforeAddMember: async ({ member, organization }) => {
             if (hasRole(member.role, "owner") && (await ownerCount(db, organization.id)) > 0) throw refuse("ONE_OWNER", "An organization has one Owner");
           },

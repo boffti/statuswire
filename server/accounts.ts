@@ -1,25 +1,27 @@
 // Everything that needs a database and Better Auth. Imported only outside Open mode (see app.ts), so an Open install
 // never loads it.
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, gt, like, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { cleanOrgName, createAuth, forgetStatements, hasRole, isNamed, pendingAdmin, readMetadata } from "./auth.ts";
+import { cleanOrgName, createAuth, forgetPerson, hasRole, pendingAdmin } from "./auth.ts";
 import type { Config } from "./config.ts";
-import { makeCounters } from "./counters.ts";
+import { makeCounters, type Hit } from "./counters.ts";
 import { LIMITS, type Rule } from "./limits.ts";
 import { errorFields, log } from "./log.ts";
 import { returnTo } from "./return-to.ts";
 import { makeSender, type SmtpFactory } from "./mail.ts";
-import { member, organization, user, verification } from "./schema.ts";
+import { addOrganizationRoutes, Problem } from "./organization-routes.ts";
+import { makeOrganizations } from "./organizations.ts";
+import { account, session, user, verification } from "./schema.ts";
 import type { Store } from "./store.ts";
 import { turnstilePassed } from "./turnstile.ts";
 
 const SESSION_COOKIE = "__Host-sw_session";
+const CLEAR_COOKIE = `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
 const setupCodeId = (hash: string) => `instance-setup:${hash}`;
 const normalCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-const Problem = z.object({ error: z.string(), retryAfter: z.number().optional() }).openapi("Problem");
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ content: { "application/json": { schema } }, description });
 const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "application/json": { schema } }, required: true } });
 // The address check Better Auth's magic-link route makes, run first here so a malformed address is refused the same
@@ -92,7 +94,7 @@ const routes = {
     responses: {
       200: json(
         z.object({
-          user: z.object({ name: z.string(), email: z.string(), instanceAdmin: z.boolean() }),
+          user: z.object({ name: z.string(), email: z.string(), instanceAdmin: z.boolean(), memberSince: z.string() }),
           organization: z.object({ name: z.string(), role: z.string(), named: z.boolean() }).nullable(),
           signedInAt: z.string(),
           freshUntil: z.string(),
@@ -122,6 +124,38 @@ const routes = {
       200: json(z.object({ ok: z.literal(true) }), "Asked for; the email goes out after the answer, as for the sign-in page"),
       401: json(Problem, "Not signed in"),
       429: json(Problem, "Too many sign-in emails for this address or from this IP"),
+    },
+  }),
+  sessions: createRoute({
+    method: "get",
+    path: "/api/account/sessions",
+    summary: "Where the signed-in person is signed in: dates only. The id cannot be used to sign in.",
+    responses: {
+      200: json(z.object({ sessions: z.array(z.object({ id: z.string(), signedInAt: z.string(), lastUsedAt: z.string(), current: z.boolean() })) }), "Sign-ins that have not run out, newest first. lastUsedAt is right to within a day."),
+      401: json(Problem, "Not signed in"),
+    },
+  }),
+  endSession: createRoute({
+    method: "post",
+    path: "/api/account/sessions/{id}/sign-out",
+    summary: "Sign out one of the signed-in person's sessions",
+    request: { params: z.object({ id: z.string().min(1).max(64) }), ...body(z.object({}).strict()) },
+    responses: {
+      200: json(z.object({ ok: z.literal(true) }), "Signed out. If it was this one, the session cookie is cleared."),
+      401: json(Problem, "Not signed in"),
+      404: json(Problem, "Not found, or not this person's"),
+    },
+  }),
+  disconnect: createRoute({
+    method: "post",
+    path: "/api/account/providers/{provider}/disconnect",
+    summary: "Disconnect Google or GitHub. The email link always works, so this never locks anyone out.",
+    request: { params: z.object({ provider: z.enum(["google", "github"]) }), ...body(z.object({}).strict()) },
+    responses: {
+      200: json(z.object({ ok: z.literal(true) }), "Disconnected"),
+      401: json(Problem, "Not signed in"),
+      403: json(Problem, "Sign in again first: the sign-in is older than the limit"),
+      404: json(Problem, "Not connected"),
     },
   }),
   deleteMe: createRoute({
@@ -161,6 +195,7 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   const send = await makeSender(cfg.mail, smtp);
   const auth = createAuth({ store, cfg, send, bg, counters });
   const app = new OpenAPIHono();
+  const orgs = makeOrganizations(store);
 
   const ip = (c: Context) => limitAddress(c.req.header("x-sw-client-ip") || "unknown");
   const tooMany = (c: Context, retryAfter: number) => {
@@ -180,20 +215,54 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     return limit("signInEmailsPerAddress", await counters.key("email", email), LIMITS.signInEmailsPerAddress);
   }
 
+  const isFresh = (s: { session: { createdAt: Date | string } }) => Date.now() - new Date(s.session.createdAt).getTime() <= LIMITS.freshSignInSeconds * 1000;
+  // SHA-256, base64url without padding: how Better Auth's magic link stores its token, and how invitations do.
+  const hashToken = async (token: string) => {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+    return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+
   // The install's daily email budget and its ceiling, one count of the emails the install tries to send today. An
   // email may go while the budget lasts, or, once it is spent, to an address with an account (known), up to the
   // ceiling. Asking can then still reach the people already here, while strangers asking for new accounts stop at the
   // budget, and nothing at all goes out past the ceiling. A refused email is taken back off the count, so only emails
   // that are tried count.
   const day = { max: cfg.emailsPerDay, window: LIMITS.emailsPerDay.window };
-  async function spend(known: boolean): Promise<{ go: true } | { go: false; reason: "budget" | "ceiling"; retryAfter: number }> {
+  async function spend(known: boolean): Promise<{ go: true; hit: Hit } | { go: false; reason: "budget" | "ceiling"; retryAfter: number }> {
     const h = await counters.hit("day", day);
-    if (h.allowed) return { go: true };
+    if (h.allowed) return { go: true, hit: h };
     const reason = h.count > cfg.emailCeiling ? "ceiling" : known ? null : "budget";
     log("error", reason === "ceiling" ? "email_ceiling_reached" : "email_budget_reached", { max: reason === "ceiling" ? cfg.emailCeiling : cfg.emailsPerDay });
-    if (!reason) return { go: true };
-    await counters.unhit("day", day);
+    if (!reason) return { go: true, hit: h };
+    await counters.unhit("day", h);
     return { go: false, reason, retryAfter: h.retryAfter };
+  }
+
+  // An invitation email, counted against each of its limits: the sender's, the organization's, the address's, the part of
+  // the day's budget invitations may use, and the budget itself (never past it). All of them or none: if one is
+  // reached, what was counted is taken back. The sender is counted by address, not user id, so that deleting the account
+  // and making it again does not start the count over. A daily budget under 4 leaves invitations no share at all.
+  const inviteShare = { max: Math.floor(cfg.emailsPerDay * LIMITS.invitationsShareOfBudget), window: day.window };
+  async function spendInvitation(sender: string, orgId: string, email: string) {
+    const counted: [string, Hit][] = [];
+    const giveBack = async () => {
+      for (const [k, h] of counted) await counters.unhit(k, h);
+    };
+    for (const [name, k, rule] of [
+      ["invitationsPerPerson", await counters.key("invite-person", sender.toLowerCase()), LIMITS.invitationsPerPerson],
+      ["invitationsPerOrganization", await counters.key("invite-org", orgId), LIMITS.invitationsPerOrganization],
+      ["invitationsPerAddress", await counters.key("invite-email", email), LIMITS.invitationsPerAddress],
+      ["invitationsShareOfBudget", "day-invitations", inviteShare],
+      ["emailsPerDay", "day", day],
+    ] as [string, string, Rule][]) {
+      const h = await limit(name, k, rule);
+      counted.push([k, h]);
+      if (!h.allowed) {
+        await giveBack();
+        return { ok: false as const, retryAfter: h.retryAfter };
+      }
+    }
+    return { ok: true as const, giveBack };
   }
 
   // An address with an account, or the address the setup page is making the first instance admin.
@@ -201,24 +270,13 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     !!(await db.query.user.findFirst({ where: eq(user.email, email), columns: { id: true } })) ||
     !!(await (await auth.$context).internalAdapter.findVerificationValue(pendingAdmin(email)));
 
-  // The active organization and this person's role in it.
-  const activeOrg = (userId: string, orgId: string | null | undefined) =>
-    orgId
-      ? db
-          .select({ name: organization.name, role: member.role, metadata: organization.metadata })
-          .from(member)
-          .innerJoin(organization, eq(member.organizationId, organization.id))
-          .where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
-          .get()
-      : Promise.resolve(undefined);
-
   // Where a sign-in lands: the welcome page while the Owner has not named their organization (or skipped it), then the
   // page that sent them to sign in, if it is a path on this site, else the wall. Someone who is not the Owner of their
   // active organization never sees the welcome page.
   async function landing(userId: string, orgId: string | null | undefined, next: unknown) {
     const back = returnTo(next);
-    const org = await activeOrg(userId, orgId);
-    if (org && hasRole(org.role, "owner") && !isNamed(org.metadata)) return back ? `/welcome?next=${encodeURIComponent(back)}` : "/welcome";
+    const r = await orgs.enter(userId, orgId, "rename");
+    if (r.ok && !r.org.named) return back ? `/welcome?next=${encodeURIComponent(back)}` : "/welcome";
     return back ?? "/";
   }
 
@@ -275,21 +333,16 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   app.openapi(routes.orgName, async (c) => {
     const s = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!s) return c.json({ error: "signed_out" }, 401);
-    const orgId = s.session.activeOrganizationId as string | null | undefined;
-    const org = await activeOrg(s.user.id, orgId);
-    if (!orgId || !org || !hasRole(org.role, "owner")) {
+    const r = await orgs.enter(s.user.id, s.session.activeOrganizationId as string | null | undefined, "rename");
+    if (!r.ok) {
       log("warn", "organization_rename_refused", { userId: s.user.id });
       return c.json({ error: "owner_only" }, 403);
     }
     const input = c.req.valid("json");
-    const name = "name" in input ? cleanOrgName(input.name) : org.name;
+    const name = "name" in input ? cleanOrgName(input.name) : r.org.name;
     if (!name) return c.json({ error: "invalid_name" }, 400);
-    // The slug is not touched: it stays the random id the organization was made with.
-    await db
-      .update(organization)
-      .set({ name, metadata: JSON.stringify({ ...readMetadata(org.metadata), named: true }) })
-      .where(eq(organization.id, orgId));
-    log("info", "name" in input ? "organization_named" : "organization_name_kept", { organizationId: orgId });
+    if (!(await r.org.rename(name)).ok) return c.json({ error: "owner_only" }, 403);
+    log("info", "name" in input ? "organization_named" : "organization_name_kept", { organizationId: r.org.id });
     return c.json({ ok: true as const, name }, 200);
   });
 
@@ -327,12 +380,12 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     const { headers, response: s } = await auth.api.getSession({ headers: c.req.raw.headers, returnHeaders: true });
     for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
     if (!s) return c.json({ error: "signed_out" }, 401);
-    const row = await activeOrg(s.user.id, s.session.activeOrganizationId as string | null | undefined);
+    const r = await orgs.enter(s.user.id, s.session.activeOrganizationId as string | null | undefined, "open");
     const signedInAt = new Date(s.session.createdAt);
     return c.json(
       {
-        user: { name: s.user.name, email: s.user.email, instanceAdmin: (s.user.role ?? "").split(",").includes("admin") },
-        organization: row ? { name: row.name, role: row.role, named: isNamed(row.metadata) } : null,
+        user: { name: s.user.name, email: s.user.email, instanceAdmin: hasRole(s.user.role, "admin"), memberSince: new Date(s.user.createdAt).toISOString() },
+        organization: r.ok ? { name: r.org.name, role: r.org.role, named: r.org.named } : null,
         signedInAt: signedInAt.toISOString(),
         freshUntil: new Date(signedInAt.getTime() + LIMITS.freshSignInSeconds * 1000).toISOString(),
       },
@@ -343,34 +396,74 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   app.openapi(routes.deleteMe, async (c) => {
     const s = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!s) return c.json({ error: "signed_out" }, 401);
-    if (Date.now() - new Date(s.session.createdAt).getTime() > LIMITS.freshSignInSeconds * 1000) return c.json({ error: "sign_in_again" }, 403);
+    if (!isFresh(s)) return c.json({ error: "sign_in_again" }, 403);
     const userId = s.user.id;
     const email = s.user.email.toLowerCase();
-    // Organizations where this person is the only member go with them. One they own with other people in it stays,
-    // and blocks the delete until ownership moves (no one else can be in an organization yet in this version).
-    const mine = await db.select({ organizationId: member.organizationId, role: member.role }).from(member).where(eq(member.userId, userId));
-    for (const m of mine) {
-      const others = await db.$count(member, and(eq(member.organizationId, m.organizationId), sql`${member.userId} <> ${userId}`));
-      if (others > 0 && m.role.split(",").includes("owner")) return c.json({ error: "owner_of_shared_organization" }, 409);
-    }
-    // Organizations only they are in, invitations to their address, sign-in links waiting for it, the setup marker
-    // and their address's counter (forgetStatements); then the user row, with which sessions, linked sign-ins and
-    // memberships go (foreign keys with ON DELETE CASCADE).
-    await store.atomic([...forgetStatements(userId, email, await counters.key("email", email)), sql`DELETE FROM ${user} WHERE ${user.id} = ${userId}`]);
-    c.header("set-cookie", `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`);
+    if (!(await forgetPerson(store, userId, email, await counters.key("email", email)))) return c.json({ error: "owner_of_shared_organization" }, 409);
+    c.header("set-cookie", CLEAR_COOKIE);
     log("info", "account_deleted", { userId });
     return c.json({ ok: true as const }, 200);
   });
+
+  app.openapi(routes.sessions, async (c) => {
+    const s = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!s) return c.json({ error: "signed_out" }, 401);
+    const rows = await db
+      .select({ id: session.id, createdAt: session.createdAt, updatedAt: session.updatedAt })
+      .from(session)
+      .where(and(eq(session.userId, s.user.id), gt(session.expiresAt, new Date())))
+      .orderBy(sql`${session.createdAt} DESC`);
+    return c.json({ sessions: rows.map((r) => ({ id: r.id, signedInAt: r.createdAt.toISOString(), lastUsedAt: r.updatedAt.toISOString(), current: r.id === s.session.id })) }, 200);
+  });
+
+  app.openapi(routes.endSession, async (c) => {
+    const s = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!s) return c.json({ error: "signed_out" }, 401);
+    const { id } = c.req.valid("param");
+    const [done] = await store.atomic([sql`DELETE FROM session WHERE id = ${id} AND user_id = ${s.user.id}`]);
+    if (!done) return c.json({ error: "not_found" }, 404);
+    if (id === s.session.id) c.header("set-cookie", CLEAR_COOKIE);
+    log("info", "session_ended", { userId: s.user.id });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(routes.disconnect, async (c) => {
+    const s = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!s) return c.json({ error: "signed_out" }, 401);
+    if (!isFresh(s)) return c.json({ error: "sign_in_again" }, 403);
+    const { provider } = c.req.valid("param");
+    const [done] = await store.atomic([sql`DELETE FROM ${account} WHERE provider_id = ${provider} AND user_id = ${s.user.id}`]);
+    if (!done) return c.json({ error: "not_found" }, 404);
+    log("info", "provider_disconnected", { userId: s.user.id, provider });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  if (cfg.mode === "accounts")
+    addOrganizationRoutes(app, {
+      orgs,
+      baseURL: cfg.baseURL,
+      person: async (c) => {
+        const s = await auth.api.getSession({ headers: c.req.raw.headers });
+        return s && { userId: s.user.id, email: s.user.email, sessionId: s.session.id, activeId: (s.session.activeOrganizationId as string | null | undefined) ?? null, fresh: isFresh(s) };
+      },
+      cleanEmail: (raw) => {
+        const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+        return EMAIL.safeParse(email).success ? email : null;
+      },
+      hashToken,
+      spendInvitation,
+      limitLook: async (c) => limit("linkLookupsPerIp", await counters.key("invitation", ip(c)), LIMITS.linkLookupsPerIp),
+      post: (to, message) =>
+        bg(send(to, message).then(() => log("info", "mail_sent", { template: message.template }), (e) => log("error", "mail_failed", { template: message.template, ...errorFields(e) }))),
+    });
 
   // The link page shows whose link it is before the button, so a link someone forwards (to sign the reader in to the
   // sender's account) says so. The token itself is the secret: without it this tells nothing.
   app.openapi(routes.linkAddress, async (c) => {
     const h = await limit("linkLookupsPerIp", await counters.key("lookup", ip(c)), LIMITS.linkLookupsPerIp);
     if (!h.allowed) return tooMany(c, h.retryAfter);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(c.req.valid("json").token)));
-    const hashed = btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     // The same row Better Auth's magic link reads (storeToken "hashed": SHA-256, base64url without padding).
-    const row = await db.query.verification.findFirst({ where: eq(verification.identifier, `magic-link:${hashed}`) });
+    const row = await db.query.verification.findFirst({ where: eq(verification.identifier, `magic-link:${await hashToken(c.req.valid("json").token)}`) });
     let email: unknown;
     try {
       email = row && row.expiresAt > new Date() ? (JSON.parse(row.value) as { email?: unknown }).email : undefined;
@@ -405,7 +498,7 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     return c.json({ status: true }, 200);
   });
 
-  // A new sign-in link for the signed-in person, for "Delete my data" once the sign-in is older than the limit. No
+  // A new sign-in link for the signed-in person, for what needs a recent sign-in, once theirs is too old. No
   // Turnstile: the session already shows a person signed in. Counted like asking on the sign-in page, and the rest is
   // the same too.
   app.openapi(routes.freshLink, async (c) => {
@@ -429,13 +522,14 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   // The part of asking for a sign-in email that happens after the answer. It ends with one log line: the email was
   // skipped (and why), handed to the mail sender (mail_sent or mail_failed follows), or failed.
   async function sendSignInLink(url: string, headers: Headers, email: string) {
-    let spent = false;
+    let spent: Hit | undefined;
     try {
       const known = await hasAccount(email);
-      if (!known && cfg.signUp === "closed") return log("info", "sign_in_email_skipped", { reason: "no_account" });
+      // While sign-up is closed, an address with an invitation that works gets a link too, inside the budget only.
+      if (!known && cfg.signUp === "closed" && !(cfg.mode === "accounts" && (await orgs.hasInvitation(email)))) return log("info", "sign_in_email_skipped", { reason: "no_account" });
       const go = await spend(known);
       if (!go.go) return log("info", "sign_in_email_skipped", { reason: go.reason });
-      spent = true;
+      spent = go.hit;
       const res = await auth.handler(new Request(url, { method: "POST", headers, body: JSON.stringify({ email }) }));
       if (res.ok) return log("info", "sign_in_email_queued");
       // Better Auth stores the link before it sends, so a refusal means no email went out: take it off the count.
@@ -444,10 +538,10 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     } catch (e) {
       log("error", "sign_in_email_failed", errorFields(e));
     }
-    if (spent) await counters.unhit("day", day).catch(() => {});
+    if (spent) await counters.unhit("day", spent).catch(() => {});
   }
 
-  // Connecting Google or GitHub to the signed-in account (account page). Sign-in never joins accounts by matching email
+  // Connecting Google or GitHub to the signed-in account (Settings). Sign-in never joins accounts by matching email
   // (auth.ts), so this is the one way a person who signed up by email link can use those buttons too. Better Auth's
   // own route needs only a session; here it also needs a sign-in from the last few minutes, as deleting does, so a
   // session left open on a shared computer cannot add a way back in. Only the provider is passed on: no ID token, no
@@ -456,7 +550,7 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
   app.post("/api/auth/link-social", async (c) => {
     const s = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!s) return c.json({ error: "signed_out" }, 401);
-    if (Date.now() - new Date(s.session.createdAt).getTime() > LIMITS.freshSignInSeconds * 1000) return c.json({ error: "sign_in_again" }, 403);
+    if (!isFresh(s)) return c.json({ error: "sign_in_again" }, 403);
     const provider = ((await c.req.json().catch(() => null)) as { provider?: unknown } | null)?.provider;
     if ((provider !== "google" && provider !== "github") || !cfg[provider]) return c.json({ error: "unknown_provider" }, 400);
     const headers = new Headers(c.req.raw.headers);
@@ -466,7 +560,18 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     return auth.handler(new Request(c.req.url, { method: "POST", headers, body }));
   });
 
-  app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+  // The rest of Better Auth. No answer carries a session token: it is in the HttpOnly cookie, and nowhere a script on
+  // the page could read it (Better Auth's get-session would answer with the whole session row).
+  app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+    const res = await auth.handler(c.req.raw);
+    if (!res.headers.get("content-type")?.includes("application/json")) return res;
+    const text = await res.text();
+    const headers = new Headers(res.headers);
+    headers.delete("content-length");
+    // At any depth. No route left on has another field called token.
+    const clean = text && JSON.stringify(JSON.parse(text, (k, v) => (k === "token" ? undefined : v)));
+    return new Response(clean || null, { status: res.status, headers });
+  });
 
   app.get("/api/openapi.json", async (c) => {
     const doc = app.getOpenAPI31Document({ openapi: "3.1.0", info: { title: "statuswire accounts API", version: "1" } });

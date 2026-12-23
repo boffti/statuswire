@@ -52,13 +52,13 @@ const skip = (pathname: string, props: { cfToken?: string; goatcounterUrl?: stri
   new Function("location", "document", m[1])({ pathname }, document);
   return added;
 };
-for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed", "/sign-in", "/sign-in/link", "/sign-in/link.html", "/welcome", "/account/", "/setup"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
+for (const p of ["/embed", "/embed/", "/embed.html", "/sub/embed", "/sign-in", "/sign-in/link", "/sign-in/link.html", "/welcome", "/account/", "/members", "/setup", "/invitation", "/invitation/", "/invitation.html", "/settings/profile", "/settings/devices", "/settings/organizations", "/settings/general", "/settings/members", "/settings/members/", "/settings/profile.html"]) assert.deepEqual(skip(p, { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" }), [], p);
 const onWall = skip("/", { cfToken: "abc123", goatcounterUrl: "https://example.goatcounter.com/count" });
 assert.deepEqual(onWall[0], { type: "module", src: `https://${CF}`, "data-cf-beacon": '{"token":"abc123"}' });
 assert.equal(onWall[1].src, `https://${GC}`);
 assert.equal(onWall.length, 2);
 assert.deepEqual(skip("/embedded", { cfToken: "abc123" }).length, 1);
-for (const p of ["/catalog", "/walls", "/map", "/activity", "/alerts", "/accounts", "/settings"]) assert.equal(skip(p, { cfToken: "abc123" }).length, 1, p);
+for (const p of ["/catalog", "/walls", "/map", "/activity", "/alerts", "/accounts", "/settings", "/walls/settings", "/invitations"]) assert.equal(skip(p, { cfToken: "abc123" }).length, 1, p);
 // Nothing in a value can close the script tag.
 assert.ok(!html({ goatcounterUrl: "https://example.goatcounter.com/</script><x>", skipPath: "/embed$" }).slice(8, -9).includes("<"));
 assert.equal(html({ skipPath: "/embed$" }), "");

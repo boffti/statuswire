@@ -43,7 +43,7 @@ async function loadAccounts() {
   migrate(orm, { migrationsFolder: new URL("./migrations", import.meta.url).pathname });
   const { makeAccounts } = await import("./accounts.ts");
   const { smtp } = await import("./smtp.ts");
-  const atomic = async (statements: SQL[]) => orm.transaction((tx) => statements.forEach((s) => tx.run(s)));
+  const atomic = async (statements: SQL[]) => orm.transaction((tx) => statements.map((s) => tx.run(s).changes));
   const accounts = await makeAccounts({ store: { db: orm as never, atomic }, cfg, smtp, bg });
   await accounts.printSetupCode();
   return accounts;

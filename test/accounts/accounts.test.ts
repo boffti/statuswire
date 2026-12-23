@@ -5,15 +5,16 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { Agent as HttpAgent, request as httpRequest, type Server as HttpServer } from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { askEnds, call, events, freshIp, logSince, mailCount, mailFor, type Runtime, SECRET, seen, type Server, signIn, signInTo, start, until } from "./harness.ts";
+import { askEnds, call, events, freshIp, logSince, mailCount, mailFor, portOffset, type Runtime, SECRET, seen, type Server, signIn, signInTo, start, until } from "./harness.ts";
+import { type ContextOptions, linkSignIn, makeContext } from "./browser.ts";
 import { type Person, startStub } from "./stub-oauth.ts";
 import { LIMITS } from "../../server/limits.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
-const portBase = runtime === "node" ? 3620 : 3630;
-const STUB = 3640;
+const portBase = (runtime === "node" ? 3620 : 3630) + portOffset;
+const STUB = (runtime === "node" ? 3640 : 3641) + portOffset;
 const stubUrl = `http://localhost:${STUB}`;
-const shots = process.env.SCREENSHOTS; // a folder: when set, the sign-in and account pages are photographed there
+const shots = process.env.SCREENSHOTS; // a folder: when set, the sign-in pages are photographed there
 
 let stub: HttpServer;
 let open: Server; // sign-up open, Google and GitHub on, Turnstile off
@@ -59,46 +60,21 @@ async function makeAdmin(s: Server, email: string) {
   return cookie;
 }
 
-// A browser that only talks to this install and the stub: the wall's own calls to status feeds are cut off, and the
-// two sign-in pages of Google and GitHub are answered by the stub.
-async function newContext(s: Server, opts: { dark?: boolean; width?: number } = {}): Promise<BrowserContext> {
-  // Each browser is its own visitor, with its own address for the limits (see CLIENT_IP_HEADER in harness.ts).
-  const ctx = await browser.newContext({ colorScheme: opts.dark ? "dark" : "light", viewport: { width: opts.width ?? 1280, height: 860 }, extraHTTPHeaders: { "x-test-ip": freshIp() } });
-  await ctx.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === s.base || url.origin === stubUrl) return route.continue();
-    if (url.href.startsWith("https://accounts.google.com/o/oauth2/v2/auth")) return route.fulfill({ status: 302, headers: { location: `${stubUrl}/google/authorize${url.search}` } });
-    if (url.href.startsWith("https://github.com/login/oauth/authorize")) return route.fulfill({ status: 302, headers: { location: `${stubUrl}/github/authorize${url.search}` } });
-    return route.abort();
-  });
-  return ctx;
-}
+const newContext = (s: Server, opts?: ContextOptions) => makeContext(browser, stubUrl, s, opts);
 
-// Sign in with an emailed link, starting from `from` (the sign-in page, or one with ?next=). Returns where it landed.
-async function linkSignIn(s: Server, page: Page, email: string, from = "/sign-in"): Promise<URL> {
-  if (from !== "here") await page.goto(`${s.base}${from}`);
-  const before = mailCount(s, email);
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Email me a link" }).click();
-  await page.getByText("Check your email").waitFor();
-  const token = await mailFor(s, email, before);
-  await page.goto(`${s.base}/sign-in/link#token=${encodeURIComponent(token)}`);
-  // The page says which address the link signs in as before anything is pressed (a forwarded link shows someone
-  // else's address).
-  await page.getByText(email).waitFor();
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => u.pathname !== "/sign-in/link");
-  return new URL(page.url());
-}
-
-// Sign in, skip the welcome page if it shows, and open the account page.
-async function browserSignIn(s: Server, page: Page, email: string) {
+// Sign in, skip the welcome page if it shows, and open a settings screen. Each of them says the person's address.
+async function browserSignIn(s: Server, page: Page, email: string, screen: "profile" | "devices" = "profile") {
   if ((await linkSignIn(s, page, email)).pathname === "/welcome") {
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.waitForURL(`${s.base}/`);
   }
-  await page.goto(`${s.base}/account`);
-  await page.getByText(email).first().waitFor();
+  await page.goto(`${s.base}/settings/${screen}`);
+  await page.locator("main, [data-slot=sidebar-inset]").getByText(email).first().waitFor();
+}
+
+async function deleteAccount(page: Page) {
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete my account" }).click();
 }
 
 describe(`accounts on ${runtime}`, () => {
@@ -124,17 +100,24 @@ describe(`accounts on ${runtime}`, () => {
       await ctx.close();
     });
 
-    test("sign out everywhere ends the other device's session too", async () => {
+    test("sign out all others ends the other device's session, and keeps this one", async () => {
       const a = await newContext(open);
       const b = await newContext(open);
       const pa = await a.newPage();
       const pb = await b.newPage();
-      await browserSignIn(open, pa, "two-devices@example.com");
+      await browserSignIn(open, pa, "two-devices@example.com", "devices");
       await browserSignIn(open, pb, "two-devices@example.com");
-      await pa.getByRole("button", { name: "Sign out everywhere" }).click();
-      await pa.waitForURL(`${open.base}/sign-in`);
+      await pa.reload();
+      await pa.getByRole("button", { name: "Sign out all others" }).click();
+      await pa.getByRole("alertdialog").getByText("One other device has to sign in again.").waitFor();
+      await pa.getByRole("alertdialog").getByRole("button", { name: "Sign out all others" }).click();
+      // The open dialog hides the page behind it from roles: wait for it to close first.
+      await pa.getByRole("alertdialog").waitFor({ state: "detached" });
+      await pa.getByRole("button", { name: "Sign out all others" }).waitFor({ state: "detached" });
       await pb.reload();
-      await pb.getByText("You are signed out.").waitFor();
+      await pb.getByText("You are signed out").waitFor();
+      await pa.reload();
+      await pa.getByText("This device").waitFor();
       await Promise.all([a.close(), b.close()]);
     });
 
@@ -143,9 +126,8 @@ describe(`accounts on ${runtime}`, () => {
       const page = await ctx.newPage();
       await browserSignIn(open, page, "leaving@example.com");
       assert.equal(userCount(open, "leaving@example.com"), 1);
-      await page.getByRole("button", { name: "Delete my data" }).click();
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
-      await page.getByText("Your data is deleted.").waitFor();
+      await deleteAccount(page);
+      await page.getByText("Your account is deleted").waitFor();
       assert.equal(userCount(open, "leaving@example.com"), 0);
       const db = open.db();
       assert.equal((db.prepare("select count(*) as n from organization where id not in (select organization_id from member)").get() as { n: number }).n, 0);
@@ -226,20 +208,20 @@ describe(`accounts on ${runtime}`, () => {
       const email = "returner@example.com";
       const ctx = await newContext(open);
       const page = await ctx.newPage();
-      await page.goto(`${open.base}/account`);
-      await page.getByRole("link", { name: "Sign in" }).click();
-      await page.waitForURL(`${open.base}/sign-in?next=%2Faccount`);
+      await page.goto(`${open.base}/settings/profile`);
+      await page.locator("a", { hasText: "Sign in" }).first().click();
+      await page.waitForURL(`${open.base}/sign-in?next=%2Fsettings%2Fprofile`);
       const first = await linkSignIn(open, page, email, "here");
-      assert.equal(first.pathname + first.search, "/welcome?next=%2Faccount");
+      assert.equal(first.pathname + first.search, "/welcome?next=%2Fsettings%2Fprofile");
       await page.getByRole("button", { name: "Skip for now" }).click();
-      await page.waitForURL(`${open.base}/account`);
-      await page.getByText(email).first().waitFor();
-      // Signed out, sent to sign in from the account page again: straight back to it.
+      await page.waitForURL(`${open.base}/settings/profile`);
+      await page.locator("section").getByText(email).waitFor();
+      // Signed out, sent to sign in from there again: straight back to it.
       const again = await newContext(open);
       const p2 = await again.newPage();
-      const second = await linkSignIn(open, p2, email, "/sign-in?next=%2Faccount");
-      assert.equal(second.href, `${open.base}/account`);
-      await p2.getByText(email).first().waitFor();
+      const second = await linkSignIn(open, p2, email, "/sign-in?next=%2Fsettings%2Fprofile");
+      assert.equal(second.href, `${open.base}/settings/profile`);
+      await p2.locator("section").getByText(email).waitFor();
       await Promise.all([ctx.close(), again.close()]);
     });
 
@@ -347,7 +329,7 @@ describe(`accounts on ${runtime}`, () => {
         const u = new URL(r.url());
         if (u.origin === closed.base && u.pathname.startsWith("/api/")) asked.push(u.pathname);
       });
-      for (const path of ["/", "/walls", "/catalog", "/activity", "/alerts", "/map", "/settings"]) {
+      for (const path of ["/", "/walls", "/catalog", "/activity", "/alerts", "/map", "/settings", "/settings/profile", "/settings/devices", "/settings/organizations", "/settings/general", "/settings/members"]) {
         await page.goto(`${closed.base}${path}`);
         const next = path === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(path)}`;
         const foot = page.locator("[data-slot=sidebar-footer]").getByRole("link", { name: "Sign in" });
@@ -358,6 +340,14 @@ describe(`accounts on ${runtime}`, () => {
         assert.equal(await page.getByRole("link", { name: "Members" }).count(), 0, path);
         assert.equal(await page.getByText("Sign-in is off").count(), 0, path);
       }
+      // The old addresses send on, and an invitation opened without its link asks nothing either.
+      for (const [path, to] of [["/account?error=x", "/settings/devices?error=x"], ["/members", "/settings/members"]]) {
+        await page.goto(`${closed.base}${path}`);
+        await page.waitForURL(`${closed.base}${to}`);
+        await page.getByText("You are signed out").waitFor();
+      }
+      await page.goto(`${closed.base}/invitation`);
+      await page.getByText("Open the link from your email").waitFor();
       await page.waitForLoadState("networkidle");
       assert.deepEqual(asked, []);
       assert.deepEqual(await ctx.cookies(), []);
@@ -421,7 +411,8 @@ describe(`accounts on ${runtime}`, () => {
       await link.goto(`${open.base}/sign-in/link#token=${encodeURIComponent(token)}`);
       await link.getByText(email).waitFor();
       await link.getByRole("button", { name: "Sign in" }).click();
-      await link.waitForURL(`${open.base}/account`);
+      // /account sends on to the ways to sign in.
+      await link.waitForURL(`${open.base}/settings/devices`);
       await link.goto(`${open.base}/`);
       await link.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
       assert.equal(await link.getByRole("link", { name: "Sign in" }).count(), 0);
@@ -461,15 +452,14 @@ describe(`accounts on ${runtime}`, () => {
       await Promise.all([first.close(), ctx.close()]);
     });
 
-    test("someone who signed up by email link connects Google on the account page, then signs in with it", async () => {
+    test("someone who signed up by email link connects Google in the settings, then signs in with it", async () => {
       const email = "connects@example.com";
       const ctx = await newContext(open);
       const page = await ctx.newPage();
-      await browserSignIn(open, page, email);
+      await browserSignIn(open, page, email, "devices");
       await nextPerson({ id: "g-connect", email, verified: true, name: "Connie" });
-      await page.getByRole("button", { name: "Connect" }).first().click();
-      // The page starts on /account and comes back to it: wait for Google to show as connected (email link is the other).
-      await page.getByText("Connected", { exact: true }).nth(1).waitFor();
+      await page.getByRole("button", { name: "Connect Google" }).click();
+      await page.getByRole("button", { name: "Disconnect Google" }).waitFor();
       assert.equal(count(open, "select count(*) as n from account where provider_id = 'google' and account_id = 'g-connect' and user_id = ?", idOf(open, email)), 1);
       // No token from Google is kept (auth.ts strips them).
       assert.equal(count(open, "select count(*) as n from account where provider_id = 'google' and (access_token is not null or refresh_token is not null or id_token is not null)"), 0);
@@ -489,10 +479,10 @@ describe(`accounts on ${runtime}`, () => {
       const email = "keeps-own@example.com";
       const ctx = await newContext(open);
       const page = await ctx.newPage();
-      await browserSignIn(open, page, email);
+      await browserSignIn(open, page, email, "devices");
       await nextPerson({ id: "g-other", email: "someone-else@example.com", verified: true, name: "Other" });
-      await page.getByRole("button", { name: "Connect" }).first().click();
-      await page.waitForURL((u) => u.pathname === "/account" && u.searchParams.get("error") === "email_does_not_match");
+      await page.getByRole("button", { name: "Connect Google" }).click();
+      await page.waitForURL((u) => u.pathname === "/settings/devices" && u.searchParams.get("error") === "email_does_not_match");
       await page.getByText("different email address").waitFor();
       assert.equal(count(open, "select count(*) as n from account where account_id = 'g-other'"), 0);
       await ctx.close();
@@ -1045,13 +1035,12 @@ describe(`accounts on ${runtime}`, () => {
       await browserSignIn(guarded, page, email);
       // The sign-in is now older than 5 minutes.
       guarded.db().prepare("update session set created_at = ? where user_id = (select id from user where email = ?)").run(Date.now() - 6 * 60_000, email);
-      await page.getByRole("button", { name: "Delete my data" }).click();
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
-      await page.getByText("For this step, sign in again").waitFor();
+      await deleteAccount(page);
+      await page.getByText("this step needs a new one").waitFor();
       const asked = await turnstileAsked();
       const before = mailCount(guarded, email);
       await page.getByRole("button", { name: "Email me a link" }).click();
-      await page.getByText("A new link is on its way").waitFor();
+      await page.getByText("A link is on its way").waitFor();
       await mailFor(guarded, email, before);
       assert.equal(await turnstileAsked(), asked, "no Turnstile check for a signed-in person's own address");
       // Signed out, the route sends nothing.

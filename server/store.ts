@@ -8,6 +8,7 @@ export type DB = BaseSQLiteDatabase<"async", unknown, typeof schema>;
 
 export type Store = {
   db: DB;
-  // Run statements all together or not at all: a D1 batch, or a SQLite transaction.
-  atomic: (statements: SQL[]) => Promise<void>;
+  // Run statements all together or not at all: a D1 batch, or a SQLite transaction. Returns how many rows each one
+  // changed, 0 for a statement whose conditions did not hold.
+  atomic: (statements: SQL[]) => Promise<number[]>;
 };

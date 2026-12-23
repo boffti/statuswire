@@ -115,13 +115,13 @@ jobs:
 
       # Uses the Google Chrome that ships on GitHub's Ubuntu runners.
       - name: Run the account tests (Node)
-        run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts
+        run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts test/accounts/organizations.test.ts test/accounts/settings.test.ts
         env:
           RUNTIME: node
 
       # The hosted wall runs on Workers: the same tests on wrangler dev, with a local D1 database. Nothing leaves the runner.
       - name: Run the account tests (Worker)
-        run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts
+        run: node --test --test-concurrency=1 test/accounts/accounts.test.ts test/accounts/modes.test.ts test/accounts/organizations.test.ts test/accounts/settings.test.ts
         env:
           RUNTIME: worker
           WRANGLER_SEND_METRICS: "false"

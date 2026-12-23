@@ -7,12 +7,12 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { turnstilePassed } from "../../server/turnstile.ts";
-import { askEnds, call, events, freshIp, mailCount, mailFor, type Runtime, scratch, SECRET, seen, type Server, signIn, start, until } from "./harness.ts";
+import { askEnds, call, events, freshIp, mailCount, mailFor, portOffset, type Runtime, scratch, SECRET, seen, type Server, signIn, start, until } from "./harness.ts";
 
 const MAGIC = "/api/auth/sign-in/magic-link";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
-const port = runtime === "node" ? 3650 : 3660;
+const port = (runtime === "node" ? 3650 : 3670) + portOffset;
 const root = new URL("../..", import.meta.url).pathname;
 const running: Server[] = [];
 after(() => Promise.all(running.map((s) => s.stop())));
@@ -34,7 +34,7 @@ describe(`start-up on ${runtime}`, () => {
     if (runtime === "node") {
       const loaded = readFileSync(seen, "utf8");
       assert.match(loaded, /server\/app\.ts/, "the log saw the server start");
-      assert.doesNotMatch(loaded, /better-auth|drizzle|better-sqlite3|nodemailer|aws4fetch|server\/(accounts|auth|schema)\.ts/);
+      assert.doesNotMatch(loaded, /better-auth|drizzle|better-sqlite3|nodemailer|aws4fetch|server\/(accounts|auth|schema|organizations|organization-routes)\.ts/);
     }
   });
 
@@ -45,7 +45,7 @@ describe(`start-up on ${runtime}`, () => {
       ["the published example", "better-auth-secret-12345678901234567890"],
     ] as const)
       test(`a secret that is ${why} stops the server`, () => {
-        const env: NodeJS.ProcessEnv = { ...process.env, MODE: "accounts", BASE_URL: "http://localhost:3699", PORT: "3699", DB_FILE: join(scratch, "never.db"), BETTER_AUTH_SECRET: secret };
+        const env: NodeJS.ProcessEnv = { ...process.env, MODE: "accounts", BASE_URL: `http://localhost:${3699 + portOffset}`, PORT: String(3699 + portOffset), DB_FILE: join(scratch, "never.db"), BETTER_AUTH_SECRET: secret };
         const r = spawnSync(process.execPath, ["server/node.ts"], { cwd: root, env, encoding: "utf8", timeout: 20_000 });
         assert.equal(r.status, 1);
         assert.match(r.stderr, /BETTER_AUTH_SECRET/);
