@@ -30,7 +30,7 @@ import { type Feed, loadFeed, type State } from "@/lib/parse";
 import { phoneSummary } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { inOrder, moved, wallState } from "@/lib/wall";
-import { encodeWall, shareLinks } from "@/lib/wall-link";
+import { encodeWall, printsOf, shareLinks } from "@/lib/wall-link";
 import { change, contents, create, duplicate, find, load, newId, onWalls, open, remove, rename, update, wallsSnapshot, type Saved, type Wall, type Walls } from "@/lib/walls";
 
 const NUMBER = NUMBERS as Record<string, number>;
@@ -458,8 +458,9 @@ export function WallSettings() {
   const drop = (s: Source) => edit((x) => ({ ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) }));
 
   const ids = POPULAR.filter((p) => wall.ids.includes(p.id)).map((p) => NUMBER[p.id]);
-  const links = shareLinks(encodeWall(ids), origin, "/");
+  const links = shareLinks(encodeWall(ids, printsOf(wall.pins, NUMBER)), origin, "/");
   const left = wall.custom.length;
+  const parts = wall.ids.some((id) => wall.pins?.[id]?.length);
 
   return (
     <AppShell here="walls" title={crumbs}>
@@ -521,11 +522,11 @@ export function WallSettings() {
             </div>
           </Section>
 
-          <Section id="share" title="Share" hint={`Show this wall somewhere else, read-only. Each holds the wall's catalogue services and nothing else: no order, chosen parts or pasted feeds.${left ? ` Its ${left} pasted ${left === 1 ? "feed is" : "feeds are"} left out.` : ""}`}>
+          <Section id="share" title="Share" hint={`Show this wall somewhere else, read-only. Each holds the wall's catalogue services and the parts chosen of them, and nothing else: no order or pasted feeds.${left ? ` Its ${left} pasted ${left === 1 ? "feed is" : "feeds are"} left out.` : ""}`}>
             <div className="space-y-6">
-              <ShareRow label="View link" hint="Opens this wall read-only in any browser." value={links.view} what="View link" n={ids.length} left={left} />
-              <ShareRow label="TV link" hint="The view link in wall mode: tiles only, scaled to the screen, which is kept awake." value={links.tv} what="TV link" n={ids.length} left={left} />
-              <ShareRow label="Embed code" hint="Puts the wall inside another page, such as an internal dashboard or a wiki." value={links.embed} what="Embed code" n={ids.length} left={left} />
+              <ShareRow label="View link" hint="Opens this wall read-only in any browser." value={links.view} what="View link" n={ids.length} left={left} parts={parts} />
+              <ShareRow label="TV link" hint="The view link in wall mode: tiles only, scaled to the screen, which is kept awake." value={links.tv} what="TV link" n={ids.length} left={left} parts={parts} />
+              <ShareRow label="Embed code" hint="Puts the wall inside another page, such as an internal dashboard or a wiki." value={links.embed} what="Embed code" n={ids.length} left={left} parts={parts} />
             </div>
           </Section>
         </div>
@@ -547,13 +548,13 @@ function Section({ id, title, hint, children }: { id: string; title: string; hin
 }
 
 // Copies the same text, with the same message, as the wall's own menu.
-function ShareRow({ label, hint, value, what, n, left }: { label: string; hint: string; value: string; what: string; n: number; left: number }) {
+function ShareRow({ label, hint, value, what, n, left, parts }: { label: string; hint: string; value: string; what: string; n: number; left: number; parts: boolean }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       toastManager.add({
         title: `${what} copied, with ${n} ${n === 1 ? "service" : "services"}`,
-        description: left ? `Your ${left} pasted ${left === 1 ? "feed is" : "feeds are"} not in the link.` : "Anyone who opens it sees these services, read-only.",
+        description: left ? `Your ${left} pasted ${left === 1 ? "feed is" : "feeds are"} not in the link.` : `Anyone who opens it sees these services, ${parts ? "with only the parts you chose, " : ""}read-only.`,
         type: "success",
       });
     } catch {

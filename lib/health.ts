@@ -1,5 +1,6 @@
 // Component health from Statuspage-style status pages (/api/v2/summary.json), read on demand from the browser.
 // Pages that don't publish it, or don't allow cross-origin reads, simply have no health.
+import { fingerprint } from "./wall-link.ts";
 
 export type PartStatus = "ok" | "degraded" | "partial outage" | "outage" | "maintenance";
 // A group carries how many of its children are affected (`hit` of `of`).
@@ -86,6 +87,11 @@ export function pinHealth(h: Health, pinList: string[] = []): Health {
     maint: leaves.filter((l) => l.status === "maintenance").length,
   };
 }
+
+// The parts a shared link chose, as pins: every part this vendor has now whose fingerprint is in the link. Two parts that
+// share one both count, and no match gives no pins, so the whole vendor shows.
+export const pinsFrom = (h: Health, prints: number[]): string[] =>
+  h.parts.flatMap((p) => [p.name, ...(p.kids ?? []).map((k) => pinKey(p.name, k.name))]).filter((k) => prints.includes(fingerprint(k)));
 
 // Is this open or planned event only about parts nobody pinned? `link` is the feed item's link, which carries the event id.
 // Anything we can't place (no match, or the vendor listed no parts) counts as relevant: never hide what we can't judge.

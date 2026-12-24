@@ -43,7 +43,7 @@ Your vendor list lives in your browser. There is nothing to sign up for, and no 
 
 In **Catalog**, search by name or browse by category. Every entry was checked to return a working feed. You can also paste any RSS or Atom status feed of your own.
 
-**Get view link** copies a link that shows your wall to someone else, read-only. The list of services is in the link itself, after the `#`, which browsers never send to a server.
+**Get view link** copies a link that shows your wall to someone else, read-only. The list of services, with the parts you chose of them, is in the link itself, after the `#`, which browsers never send to a server.
 
 **Copy embed code** puts a read-only wall inside another page, and **Copy badge** in a service's detail copies a Markdown status badge for a README. [Both are here](embed-anywhere.md).
 

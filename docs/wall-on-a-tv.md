@@ -16,7 +16,7 @@ To leave wall mode, press `W` or `Esc`, or move the pointer to the top right cor
 
 ## Three ways to get it onto the TV
 
-**The TV's own browser.** Open the wall's address with `?wall` in the browser built into the TV. The wall, its list and the wake lock all live in that browser. A view link is the easiest way to bring your list across: make it on your computer with **Get view link**, add `?wall` before the `#`, and open it on the TV.
+**The TV's own browser.** Open the wall's address with `?wall` in the browser built into the TV. The wall, its list and the wake lock all live in that browser. A view link is the easiest way to bring your list across, with the parts you chose: make it on your computer with **Get view link**, add `?wall` before the `#`, and open it on the TV.
 
 **Casting a tab.** Open the wall with `?wall` in Chrome on a computer and cast the tab. Google's help says that "When casting a tab, you are limited to a maximum of 720p (if supported by your computer)", and that the computer has to stay on throughout the cast. ([Google Cast-enabled site vs. casting a tab](https://support.google.com/chromecast/answer/3265953?hl=en), read 2026-12-17.) So casting cannot show the wall sharper than 720p, and it stops when the computer is turned off.
 
@@ -24,6 +24,6 @@ To leave wall mode, press `W` or `Esc`, or move the pointer to the top right cor
 
 ## Embedding the wall in another page
 
-**Copy embed code** in the ⋯ menu copies an `<iframe>` that shows your wall's catalogue services, read-only and in wall mode, inside another page such as an internal dashboard. It points at `/embed#w=<code>`, which holds the same code as a view link. The embedded wall never reads or changes the wall saved in that browser. `/embed` is the only address of the wall that another site may frame; every other address tells the browser to refuse.
+**Copy embed code** in the ⋯ menu copies an `<iframe>` that shows your wall's catalogue services, with the parts you chose, read-only and in wall mode, inside another page such as an internal dashboard. It points at `/embed#w=<code>`, which holds the same code as a view link. The embedded wall never reads or changes the wall saved in that browser. `/embed` is the only address of the wall that another site may frame; every other address tells the browser to refuse.
 
 The embed lays itself out like wall mode, so it fits any frame from 320 by 240 up without scrolling: the desktop layout where it fits, the phone layout everywhere else. [Putting the wall inside other tools](embed-anywhere.md) has the steps for Notion, Confluence, SharePoint, Datadog and signage players.
