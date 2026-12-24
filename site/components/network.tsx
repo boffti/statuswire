@@ -60,6 +60,7 @@ const WHERE: Record<keyof typeof outbound, Where> = {
   "gc.zgo.at": "views",
   "slack.com": "alerts",
   "hooks.slack.com": "never",
+  "statuswire.foo": "never",
   "discord.com": "alerts",
   "www.w3.org": "never",
   "statuswire.example": "never",

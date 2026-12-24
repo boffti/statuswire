@@ -7,8 +7,9 @@
 .claude
 **/.DS_Store
 *.md
-!docs/docker.md
+!THIRD_PARTY_NOTICES.md
 Dockerfile
+compose*.yaml
 .dockerignore
 **/npm-debug.log*
 site

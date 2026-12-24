@@ -18,7 +18,7 @@ Every alert message ends with a stop link that works from any browser.
 
 ## On your own copy
 
-Alerts are sent by the feed service, so the page needs [`NEXT_PUBLIC_FEEDS_URL`](settings.md#a-feed-service). Without it, or when that feed service has alerts off, the page says so and shows no form.
+Alerts are sent by the feed service, so the page needs [one](settings.md#a-feed-service). Without it, or when that feed service has alerts off, the page says so and shows no form.
 
 Add to Slack and Add to Discord appear only when the feed service has its own Slack or Discord app set up, with the app's redirect address set to this dashboard's `/alerts`. [Run statuswire yourself](self-host.md#alerts) has the settings.
 

@@ -113,7 +113,7 @@ Where Markdown is not shown, use the image address in HTML:
 <a href="https://www.githubstatus.com"><img src="https://feeds.statuswire.foo/v1/badge/github.svg" alt="GitHub status" height="24"></a>
 ```
 
-The picture comes from statuswire's feed service, `https://feeds.statuswire.foo/v1/badge/<id>.svg`, where `<id>` stands for the service's catalogue id; **Copy badge** puts the real one in. The badge can be about a minute behind the vendor, and longer where the tool showing it, or a proxy in between, keeps its own copy of images. It is a pill 24 pixels tall: the vendor's logo, its name, a coloured dot and one word, **Operational**, **Incident**, **Maintenance** or **Unknown**. Doppler and Instatus have no logo, so their badges start with the name.
+The picture comes from statuswire's feed service, `https://feeds.statuswire.foo/v1/badge/<id>.svg`, where `<id>` stands for the service's catalogue id; **Copy badge** puts the real one in. On your own copy it is `/feeds/v1/badge/<id>.svg` under your wall's address. The badge can be about a minute behind the vendor, and longer where the tool showing it, or a proxy in between, keeps its own copy of images. It is a pill 24 pixels tall: the vendor's logo, its name, a coloured dot and one word, **Operational**, **Incident**, **Maintenance** or **Unknown**. Doppler and Instatus have no logo, so their badges start with the name.
 
 ### Light and dark
 

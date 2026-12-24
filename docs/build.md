@@ -18,7 +18,7 @@ pnpm build
 pnpm start
 ```
 
-`pnpm start` prints a warning about `output: standalone` and serves the wall all the same. The build also writes the self-contained server that the Docker image runs ([docker.md](docker.md)).
+`pnpm start` prints a warning about `output: standalone` and serves the wall all the same. The build also writes the self-contained server that the Docker image runs ([self-host.md](self-host.md)).
 
 ## Plain files, with no server
 

@@ -1152,7 +1152,7 @@ function Freshness({ fresh, tick, loading, onRefresh }: { fresh: ReturnType<type
                 : `Feed updated ${age(tick - fresh.at!)} ago`}
           </p>
           <p className="text-secondary-foreground">
-            {fresh.kind === "live" ? (fresh.at === undefined ? "Each service is read from its own page every 2 minutes" : "Each service is read every 1 to 4 minutes") : "Reading each service’s own page instead"}
+            {fresh.kind === "live" ? (fresh.at === undefined ? "Each service is read from its own page every 2 minutes" : "Read every few minutes, or every minute in an incident") : "Reading each service’s own page instead"}
           </p>
         </>
       )}

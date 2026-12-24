@@ -28,21 +28,49 @@ The first person is the **instance admin**. That role is for running the install
 
 ## Open mode
 
-Nothing changes from a plain wall. Build with `pnpm build:static` and serve `out/`, or use the root `Dockerfile`. See [docker.md](docker.md).
+Nothing changes from a plain wall. Build with `pnpm build:static` and serve `out/`, or use the Docker image. See [self-host.md](self-host.md).
 
 ## Owner and Accounts modes with Docker (a SQLite file)
 
+This is a setup of its own, built from a checkout of this repo. Its server has no relay, so services whose status pages refuse browsers can be read only through a feed service. Without one they show "Couldn't read this feed". Give the build the address of yours as `NEXT_PUBLIC_FEEDS_URL`: an install from [self-host.md](self-host.md) has it at `/feeds` under its own address, such as `https://wall.example.com/feeds`, and [the feed service alone](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#in-docker) is at the address you give it. Browsers read it directly, so it must be an address they can reach.
+
+To try it on your own machine first, with no email and no web address:
+
 ```sh
-openssl rand -base64 32   # once; keep the result as SECRET
-docker build -f server/Dockerfile --build-arg MODE=accounts -t statuswire-accounts .
-docker run -d --name statuswire -p 127.0.0.1:3000:3000 -v statuswire-data:/data \
+docker build -f server/Dockerfile --build-arg MODE=accounts \
+  --build-arg NEXT_PUBLIC_FEEDS_URL=http://localhost:3080/feeds -t statuswire-accounts .
+docker run -d --name statuswire-accounts --restart unless-stopped -p 127.0.0.1:3000:3000 -v statuswire-data:/data \
+  -e BASE_URL=http://localhost:3000 -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" -e MAIL=console \
+  statuswire-accounts
+```
+
+The log shows the setup code, then each email with its sign-in code:
+
+```sh
+docker logs -f statuswire-accounts
+```
+
+`MAIL=console` works only while `BASE_URL` is a localhost address.
+
+For an address of your own, `WALL_URL` and `BASE_URL` are both that address. `WALL_URL` is fixed in the pages by the build, for the preview chat apps show for a shared link; `BASE_URL` is read when the server starts.
+
+Make a secret once, and keep it:
+
+```sh
+SECRET="$(openssl rand -base64 32)"
+```
+
+```sh
+docker build -f server/Dockerfile --build-arg MODE=accounts --build-arg WALL_URL=https://status.example.com \
+  --build-arg NEXT_PUBLIC_FEEDS_URL=https://wall.example.com/feeds -t statuswire-accounts .
+docker run -d --name statuswire-accounts --restart unless-stopped -p 127.0.0.1:3000:3000 -v statuswire-data:/data \
   -e BASE_URL=https://status.example.com \
   -e BETTER_AUTH_SECRET="$SECRET" \
   -e MAIL=smtp -e MAIL_FROM="statuswire <status@example.com>" -e SMTP_URL="smtps://user:pass@mail.example.com:465" \
   statuswire-accounts
 ```
 
-Put a reverse proxy with TLS in front (Caddy, nginx), pointing at `127.0.0.1:3000`. The port is bound to 127.0.0.1 so the server can be reached only through the proxy; set `CLIENT_IP_HEADER` to the header the proxy fills in (below). Use `--build-arg MODE=owner` and leave out `SIGNUP` for Owner mode. To let anyone sign up in Accounts mode, build with `--build-arg SIGNUP=open`: it sets sign-up for both the pages and the server, so leave `SIGNUP` out of `docker run`. Keep the same `BETTER_AUTH_SECRET` across restarts: changing it signs everyone out. On `docker stop` (SIGTERM) the server stops taking requests and waits up to 10 seconds for sign-in emails it has started to go out.
+Put a reverse proxy with TLS in front (Caddy, nginx), pointing at `127.0.0.1:3000`. If no sign-in code arrives, look in the log for a line that says `mail_failed`: `docker logs statuswire-accounts`. The port is bound to 127.0.0.1 so the server can be reached only through the proxy; set `CLIENT_IP_HEADER` to the header the proxy fills in (below). Use `--build-arg MODE=owner` and leave out `SIGNUP` for Owner mode. To let anyone sign up in Accounts mode, build with `--build-arg SIGNUP=open`: it sets sign-up for both the pages and the server, so leave `SIGNUP` out of `docker run`. Keep the same `BETTER_AUTH_SECRET` across restarts: changing it signs everyone out. On `docker stop` (SIGTERM) the server stops taking requests and waits up to 10 seconds for sign-in emails it has started to go out.
 
 The server keeps its database in `/data/statuswire.db` and sets up its tables when it starts. It serves the wall from `out/` and the API at `/api`.
 

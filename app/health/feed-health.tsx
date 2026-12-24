@@ -12,7 +12,7 @@ import { Meter, MeterIndicator, MeterTrack } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago, Hint, Logo, utcDay, utcTime } from "@/components/wall";
-import { type Health, loadHealth, type Row, type SortKey, sortRows, type Status, stopped } from "@/lib/feed-health";
+import { type Health, loadHealth, type Row, type SortKey, sortRows, type Status, stopped, untried } from "@/lib/feed-health";
 import { POPULAR } from "@/lib/feeds";
 import { LIVE } from "@/lib/live";
 import { cn } from "@/lib/utils";
@@ -54,8 +54,9 @@ export function FeedHealth() {
   if (!LIVE)
     return (
       <Notice title="No feed service on this copy">
-        This copy reads each status page from your browser, so there is no reading record to show. A copy built with
-        NEXT_PUBLIC_FEEDS_URL shows its feed service&rsquo;s record here.
+        {process.env.NEXT_PUBLIC_NO_RELAY
+          ? "This copy reads each status page from your browser, so there is no reading record to show. A copy built with NEXT_PUBLIC_FEEDS_URL shows its feed service’s record here."
+          : "This copy reads each status page from your browser, so there is no reading record to show. A copy started with FEEDS_URL shows its feed service’s record here."}
       </Notice>
     );
   if (error) return <Notice title="The reading record could not be loaded">{error}</Notice>;
@@ -70,6 +71,7 @@ export function FeedHealth() {
     );
 
   const off = stopped(health, now);
+  const waiting = rows.filter(untried).length;
   const head = (key: SortKey, label: string, className?: string) => (
     <TableHead className={className} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
       <Button variant="ghost" size="xs" className="-ml-2 font-medium" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : key === "status" || key === "name" ? 1 : -1 }))}>
@@ -89,7 +91,7 @@ export function FeedHealth() {
           {(["working", "failing", "stale"] as const).map((s, i) => (
             <div key={s} className={cn("space-y-1 p-4", i && "border-l")}>
               <p className="flex items-baseline gap-2 leading-none">
-                <span className="text-[44px] font-medium tracking-tight tabular-nums">{health.totals[s]}</span>
+                <span className="text-[44px] font-medium tracking-tight tabular-nums">{health.totals[s] - (s === "stale" ? waiting : 0)}</span>
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                   <span className={cn("size-2 shrink-0 rounded-full", DOT[s])} />
                   {s}
@@ -106,6 +108,11 @@ export function FeedHealth() {
               : `The reader last published ${ago(new Date(health.published), now)}. This record was built ${ago(new Date(health.at), now)}.`
             : "The reader has not published yet, so none of this is current."}
         </p>
+        {waiting > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {waiting} not read yet. A reader that has just started comes to every vendor within about 5 minutes.
+          </p>
+        )}
       </section>
 
       <Table>
@@ -140,12 +147,12 @@ export function FeedHealth() {
                     render={
                       <span className="inline-flex cursor-default items-center gap-1.5">
                         <span className={cn("size-2 shrink-0 rounded-full", DOT[r.status])} />
-                        {WORD[r.status]}
+                        {untried(r) ? "Not read yet" : WORD[r.status]}
                       </span>
                     }
                   >
-                    <span className="font-medium">{WORD[r.status]}{r.never_read ? ", never read" : ""}</span>
-                    <span className="text-muted-foreground">{r.never_read ? "No read of this page has worked yet" : cap(SAYS[r.status])}</span>
+                    <span className="font-medium">{untried(r) ? "Not read yet" : `${WORD[r.status]}${r.never_read ? ", never read" : ""}`}</span>
+                    {!untried(r) && <span className="text-muted-foreground">{r.never_read ? "No read of this page has worked yet" : cap(SAYS[r.status])}</span>}
                     {r.reason && <span>{r.reason}</span>}
                   </Hint>
                 </TableCell>
@@ -191,9 +198,9 @@ export function FeedHealth() {
         <h2 className="font-medium">What this cannot tell you</h2>
         <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
           <li>It is about reading status pages, not about the services. A page that reads fine can still be late, or say nothing during an outage.</li>
-          <li>The reader keeps a row each time a vendor&rsquo;s state changes, not one per read. So it knows when reads started and stopped failing, but not the exact time of the last good read of a working page. While the reader runs, that is within the last 1 to 4 minutes.</li>
+          <li>The reader keeps a row each time a vendor&rsquo;s state changes, not one per read. So it knows when reads started and stopped failing, but not the exact time of the last good read of a working page. While the reader runs, that is within the last few minutes.</li>
           <li>&ldquo;Readable&rdquo; is the share of time the page could be read, not the share of reads that worked.</li>
-          <li>A failure is marked when the read that failed was stored, so times are as close as the reader&rsquo;s pace: 1 to 4 minutes.</li>
+          <li>A failure is marked when the read that failed was stored, so times are as close as the reader&rsquo;s pace: every few minutes, and every minute in an incident.</li>
           <li>Where the record is younger than {health.days} days, the share covers only the time since the vendor was first logged.</li>
         </ul>
       </section>

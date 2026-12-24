@@ -1,0 +1,9 @@
+# For working on statuswire: compose.yaml with both images built from source, this checkout and statuswire-feeds next to it.
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  wall:
+    build: .
+    image: statuswire-wall:local
+  feeds:
+    build: ${FEEDS_SOURCE:-../statuswire-feeds}
+    image: statuswire-feeds:local

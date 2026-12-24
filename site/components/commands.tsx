@@ -1,7 +1,8 @@
 "use client";
 
-// Three things to copy: the commands that run your own wall, alone (docs/docker.md) or with its own feed service (docs/self-host.md), the feed's address with the answer it
-// gives right now, and the badge and embed code the app's Copy badge and Copy embed code give for the wall above.
+// Three things to copy: the commands that run your own wall, alone or with its own feed service (docs/self-host.md for
+// both, word for word: scripts/compose.check.ts), the feed's address with the answer it gives right now, and the badge
+// and embed code the app's Copy badge and Copy embed code give for the wall above.
 // Every snippet is the real one. The first two tabs show no output: a page cannot run them, so they do not pretend to.
 // Vendor text inside the JSON is rendered as text only.
 import { CheckIcon, CopyIcon, RotateCwIcon } from "lucide-react";
@@ -20,20 +21,11 @@ const APP = "https://app.statuswire.foo";
 const NUMBER = NUMBERS as Record<string, number>;
 const CURRENT = `${LIVE}/v1/current.json`;
 const DOCKER = [
-  ["# get the code", "git clone https://github.com/boffti/statuswire && cd statuswire"],
-  ["# build the image", "docker build -t statuswire ."],
-  ["# run it, then open http://localhost:3000", "docker run -d --name statuswire -p 3000:3000 statuswire"],
+  ["# start it, then open http://localhost:3000", "docker run -d --name statuswire \\\n  --restart unless-stopped \\\n  -p 127.0.0.1:3000:3000 \\\n  ghcr.io/boffti/statuswire:0"],
 ] as const;
-// docs/self-host.md "Start it", word for word.
 const COMPOSE = [
-  [
-    "# get both, the wall and the feed service",
-    "git clone https://github.com/boffti/statuswire.git",
-    "git clone https://github.com/boffti/statuswire-feeds.git",
-    "cd statuswire",
-    "cp .env.example .env",
-  ],
-  ["# start them, then open http://localhost:3080", "docker compose up -d --build"],
+  ["# in an empty folder", "curl -fO https://statuswire.foo/compose.yaml"],
+  ["# start it, then open http://localhost:3080", "docker compose up -d"],
 ] as const;
 
 type Tab = "docker" | "compose" | "curl" | "badge";
@@ -73,7 +65,7 @@ const size = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`
 const PRE = "overflow-x-auto px-5 py-4 font-mono text-[13px] leading-[1.75] whitespace-pre";
 
 const Steps = ({ of }: { of: readonly (readonly string[])[] }) => (
-  <pre className={cn(PRE, "min-h-[300px]")}>
+  <pre className={cn(PRE, "min-h-[168px] max-sm:whitespace-pre-wrap max-sm:wrap-anywhere")}>
     {of.map(([note, ...cmds], i) => (
       <span key={note} className={cn("block", i > 0 && "mt-4")}>
         <span className="block text-muted-foreground">{note}</span>
@@ -115,7 +107,7 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
     <div className="overflow-hidden rounded-xl border bg-card">
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="gap-0">
         <div className="flex items-center gap-3 border-b pr-3 pl-2">
-          <TabsList variant="underline" className="h-11 min-w-0 max-sm:overflow-x-auto max-sm:overflow-y-hidden">
+          <TabsList variant="underline" className="h-11 min-w-0 max-sm:justify-start max-sm:overflow-x-auto max-sm:overflow-y-hidden">
             <TabsTab value="docker">Run the wall</TabsTab>
             <TabsTab value="compose">Run it all</TabsTab>
             <TabsTab value="curl">Read the feed</TabsTab>
@@ -129,15 +121,14 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
         <TabsPanel value="docker">
           <Steps of={DOCKER} />
           <p className="border-t px-5 py-3 text-xs text-muted-foreground">
-            Built this way the wall reads each status page from your browser. To read a feed service instead, build with{" "}
-            <code className="font-mono text-foreground">--build-arg NEXT_PUBLIC_FEEDS_URL=…</code>
+            Your server reads only pages that refuse visitors&rsquo; browsers. Badges, map and alerts need the feed service.
           </p>
         </TabsPanel>
 
         <TabsPanel value="compose">
           <Steps of={COMPOSE} />
           <p className="border-t px-5 py-3 text-xs text-muted-foreground">
-            Your feed service reads the vendors on a timer, and nothing goes to ours. It also serves badges and logos, and alerts once you set a key.
+            Reads every service every few minutes, and one with an incident every minute.
           </p>
         </TabsPanel>
 
@@ -177,7 +168,7 @@ export function Commands({ sources, snap, now, failed, reading, onReread }: Prop
             <div className="mt-3 flex items-center gap-3 rounded-lg border bg-background px-4 py-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={badge} alt={`${one.name} status`} height={20} className="h-5 w-auto" />
-              <span className="text-xs text-muted-foreground">drawn by the feed service now, updated about once a minute</span>
+              <span className="text-xs text-muted-foreground">drawn by the feed service now</span>
             </div>
             <div className="mt-8 flex items-center gap-3">
               <p className="text-xs text-muted-foreground">The wall above, as embed code for any page</p>

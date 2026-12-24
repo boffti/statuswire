@@ -1,5 +1,5 @@
-# statuswire dashboard. Build: docker build --build-arg NEXT_PUBLIC_FEEDS_URL=... -t statuswire .
-# Base pinned to an exact version; to pin by digest see docs/docker.md.
+# statuswire dashboard, the wall. Build: docker build -t statuswire .    Run: docs/self-host.md
+# Settings are read when it starts, so one image fits every install: FEEDS_URL, WALL_URL, RELAY_CLIENT_IP_HEADER.
 FROM node:24.23.0-alpine3.23 AS build
 WORKDIR /app
 # pnpm version comes from package.json "packageManager".
@@ -9,15 +9,14 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # the wall needs none of them.
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
-# NEXT_PUBLIC_* values are inlined into the client bundle at build time.
-# No default: without --build-arg the wall uses no feed service and reads every
-# vendor from the browser (lib/live.ts). It never falls back to the hosted one.
+# Only for a feed service at a public address of its own, which browsers then read directly: fixed at build time, and it
+# wins over FEEDS_URL. No default: the wall never falls back to the hosted feed service (lib/live.ts).
 ARG NEXT_PUBLIC_FEEDS_URL
-# The wall's own address, for the link-preview tags (app/layout.tsx). A local default, so an image never names the
-# hosted wall: set it to the address people open.
-ARG WALL_URL=http://localhost:3000
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build
+# Next copies an image library (sharp, with libvips) into every standalone server. The wall has it off (next.config.ts).
+RUN pnpm build \
+ && rm -rf .next/standalone/node_modules/.pnpm/sharp@* .next/standalone/node_modules/.pnpm/@img* \
+ && node --experimental-strip-types --no-warnings scripts/licences.ts > licences.txt
 
 FROM node:24.23.0-alpine3.23
 ENV NODE_ENV=production \
@@ -28,6 +27,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build /app/LICENSE /app/THIRD_PARTY_NOTICES.md /app/licences.txt ./
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \

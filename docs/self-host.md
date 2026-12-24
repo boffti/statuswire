@@ -1,79 +1,240 @@
 # Run statuswire yourself
 
-There are four ways to run statuswire:
+You need Docker with Compose. In an empty folder:
 
-| Way | What you run | Who reads the vendors' status pages |
+```bash
+curl -fO https://statuswire.foo/compose.yaml
+docker compose up -d
+```
+
+Then open <http://localhost:3080>.
+
+This starts two containers from ready-made images: the wall, and your own feed service, which reads the vendors' status pages. Nothing goes to the hosted service, and nothing sends analytics. No account, database server or settings file is needed.
+
+The wall works at once. For the first minute it reads each vendor from your browser. After that it also gets them from the feed service, which reads up to 250 vendors a minute, so the whole catalogue takes about 4 to 5 minutes the first time. Until then the Feed health page counts the rest as not read yet. After that it reads every service every few minutes, and one with an incident every minute. Your browser still reads each service on your wall directly as well, where the vendor allows it.
+
+You also get badges, vendor logos, the dependency map and an MCP server, all at the wall's own address. The images are for amd64 and arm64 and come from GitHub's registry, `ghcr.io`.
+
+Other ways to run it: [the wall alone](#the-wall-alone), [with accounts](self-host-accounts.md), or [the feed service on Cloudflare](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#on-cloudflare).
+
+## Settings
+
+None is needed. To set one, make a file named `.env` next to `compose.yaml`, with one `NAME=value` on each line, then run `docker compose up -d` again. Put comments on lines of their own.
+
+| Setting | Without it | What it does |
 | --- | --- | --- |
-| The hosted wall, [app.statuswire.foo](https://app.statuswire.foo) | Nothing | The hosted feed service |
-| The wall alone ([docker.md](docker.md)) | One container | Each visitor's browser, directly |
-| The wall with your own feed service (this page) | Two containers, with Docker Compose | Your feed service on a timer, and each visitor's browser |
-| The wall with your own feed service on Cloudflare | A Worker on your Cloudflare account ([how](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#on-cloudflare)), and the wall built with its address | Your feed service on a timer, and each visitor's browser |
+| `WALL_URL` | not set | The address people open statuswire at, such as `https://status.example.com`. Links in alerts, the answers for MCP apps and the preview chat apps show for a shared link use it. |
+| `WALL_PORT` | `3080` | The port on your machine. |
+| `CLIENT_IP_HEADER` | not set | Behind a reverse proxy, the header it sets to the visitor's address ([below](#give-it-a-web-address)). |
+| `ALERTS_KEY` | alerts are off | Turns alerts on ([below](#alerts)). |
+| `ALERTS_MAX` | `100`, or `10000` with `CLIENT_IP_HEADER` set | The most alerts this install takes. |
+| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` | the button is hidden | Your own Slack app, for Add to Slack. |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | the button is hidden | Your own Discord application, for Add to Discord. |
+| `MCP_COUNT` | `off` | `on` counts MCP tool calls by day in your own database. |
+| `WALL_VERSION`, `FEEDS_VERSION` | `0`, the newest 0.x | The version of each image ([below](#update-it)). |
 
-With your own feed service, nothing goes to the hosted service and nothing sends analytics. It also gives you badges, logos, the MCP server and, if you turn them on, alerts to Slack, Discord or any webhook. Sign-in accounts are a separate setup: [self-host-accounts.md](self-host-accounts.md).
+[.env.example](../.env.example) has them all, ready to fill in.
 
-## What you need
+## Give it a web address
 
-Docker with Compose (`docker compose version` answers; tested with Docker 27.5 and Compose 5.8), and git. The images are built on your machine from the two repositories; no image is downloaded but `node:24.23.0-alpine3.23`.
+The port is bound to 127.0.0.1, so only your own machine can reach it. To open it to others, put a reverse proxy with TLS in front. One address and one port are enough: the wall passes `/feeds` on to the feed service, which has no port of its own.
 
-## Start it
+In `.env`:
+
+```bash
+WALL_URL=https://status.example.com
+CLIENT_IP_HEADER=x-real-ip
+```
+
+`CLIENT_IP_HEADER` names a header that your proxy sets to the visitor's address, so that limits count each visitor apart. The proxy must replace whatever the visitor sent in it. Set it before you let others add alerts. With it, one network can have 10 alerts. Without it, all visitors share one count, and one person can use up all of `ALERTS_MAX`. In a Caddyfile:
+
+```
+status.example.com {
+	reverse_proxy 127.0.0.1:3080 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+```
+
+In nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3080;
+    proxy_set_header X-Real-IP $remote_addr;
+}
+```
+
+Behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), use `CLIENT_IP_HEADER=cf-connecting-ip`. Cloudflare sets that header and replaces any the visitor sent ([Cloudflare's headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)).
+
+### A proxy that runs in a container
+
+Inside a container, 127.0.0.1 is the container itself. Join the proxy to statuswire's network and point it at `wall:3000`. In the proxy's own Compose file:
+
+```yaml
+services:
+  proxy: # your proxy's service
+    networks: [default, statuswire]
+networks:
+  statuswire:
+    name: statuswire_default
+    external: true
+```
+
+Then use `wall:3000` in place of `127.0.0.1:3080` in the proxy's settings.
+
+## Connect an MCP app
+
+The MCP server is at `/feeds/mcp` under the wall's address: `http://localhost:3080/feeds/mcp`, or `https://status.example.com/feeds/mcp`.
+
+## Alerts
+
+Alerts to Slack, Discord or any webhook are off until you set a key. Make one:
+
+```bash
+openssl rand -base64 32
+```
+
+Put it in `.env` with the wall's address:
+
+```bash
+ALERTS_KEY=paste-the-key-here
+WALL_URL=https://status.example.com
+```
+
+With no web address yet, use `WALL_URL=http://localhost:3080`: the links in alerts then work on your machine only. Run `docker compose up -d`, open the wall's Alerts page, and add one. It sends a test message before it saves anything.
+
+- Keep the key. With another one, the addresses people saved cannot be read.
+- The feed service connects only to public addresses. A webhook address on your own network is refused.
+- Slack and Discord fetch vendor logos from your wall, so messages carry logos only when `WALL_URL` starts with `https://`.
+- For the Add to Slack and Add to Discord buttons, make your own Slack or Discord app and set its redirect URL to the wall's `/alerts`. Pasting a webhook address works without.
+
+If a setting is wrong, the feed service does not start and says why: `docker compose logs feeds`. The wall keeps working without it.
+
+## Back up and restore
+
+The feed service keeps its database in the `feeds-data` volume: vendor history and, with alerts on, the saved alerts. The wall keeps nothing: each visitor's walls stay in their browser.
+
+Back up while it runs, as often as you like:
+
+```bash
+docker compose exec -T feeds node --no-warnings src/node.ts backup - < /dev/null > statuswire-new.db &&
+  mv statuswire-new.db "statuswire-$(date +%F).db"
+```
+
+A backup that fails says why and leaves the last good file as it was. It needs free space in the volume for one more copy of the database while it runs.
+
+Restore, with the name of your own file:
+
+```bash
+docker compose stop feeds
+docker compose run --rm -T feeds node --no-warnings src/node.ts restore < statuswire-2026-01-31.db
+docker compose up -d
+```
+
+The restore checks the file first. It changes nothing if the file is not a backup, or if the feed service is still running. Do not copy a file into the volume yourself: what the old database left there would break it.
+
+The database it replaced is kept in the volume as `feeds.db.before-restore`. It takes as much space as that database did. The next restore renames it to `feeds.db.before-restore.1`, and so on. None deletes it. To go back to it, use this as the second command above:
+
+```bash
+docker compose run --rm feeds sh -c "node --no-warnings src/node.ts restore < /data/feeds.db.before-restore" < /dev/null
+```
+
+To delete it (each numbered copy, `.1`, `.2` and so on, needs its own delete):
+
+```bash
+docker compose exec -T feeds rm /data/feeds.db.before-restore < /dev/null
+```
+
+Saved webhook addresses are encrypted in the backup with `ALERTS_KEY`. Keep that key too, in another place.
+
+## Update it
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Your data stays, and the feed service brings its database up to date when it starts. The images follow the newest 0.x release. A release that needs you to do something gets a new first number, which this does not move to.
+
+To stay on one version, name it in `.env`, for example `WALL_VERSION=0.1.0` and `FEEDS_VERSION=0.1.0`.
+
+## Stop it or remove it
+
+Stop it. The data stays:
+
+```bash
+docker compose down
+```
+
+Remove everything, the data and the images too:
+
+```bash
+docker compose down -v --rmi all
+```
+
+## Move from the older two-port setup
+
+The older setup was built from two folders and used two ports, 3080 and 3081. Its data is in the same volume, so it carries over.
+
+1. In the old `statuswire` folder, make a backup:
+
+   ```bash
+   docker compose exec -T feeds node --no-warnings src/node.ts backup /data/before-move.db < /dev/null
+   docker compose cp feeds:/data/before-move.db .
+   ```
+
+2. Stop it with `docker compose down`. Do not add `-v`, which deletes the data.
+3. In a new folder, get the new `compose.yaml` and copy your `.env` next to it.
+4. In `.env`, set `WALL_URL` to the address people open the wall at. It takes the place of `ALERTS_APP_URL`, `ALERTS_LOGO_URL` and `FEEDS_PUBLIC_URL`. Those and `FEEDS_PORT` are no longer read. Keep `ALERTS_KEY` as it is.
+5. Run `docker compose up -d`.
+
+If your feed service had an address of its own, badges and MCP apps may still use it. Have your proxy pass it to the new place. In a Caddyfile:
+
+```
+feeds.example.com {
+	rewrite * /feeds{uri}
+	reverse_proxy 127.0.0.1:3080 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+```
+
+## The wall alone
+
+The same image runs without a feed service. Each visitor's browser then reads the vendors directly, and the wall fetches the pages that refuse browsers. There are no badges, logos, map or alerts.
+
+```bash
+docker run -d --name statuswire \
+  --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 \
+  ghcr.io/boffti/statuswire:0
+```
+
+Open <http://localhost:3000>. Only your machine can reach it. Behind a proxy, add `-e WALL_URL=https://status.example.com -e RELAY_CLIENT_IP_HEADER=x-real-ip` before the image's name.
+
+To stop it, run `docker stop statuswire`. To update it, run the lines below, then the `docker run` command again:
+
+```bash
+docker pull ghcr.io/boffti/statuswire:0
+docker rm -f statuswire
+```
+
+## Build it from source
+
+You need git as well. The first build takes a few minutes.
 
 ```bash
 git clone https://github.com/boffti/statuswire.git
 git clone https://github.com/boffti/statuswire-feeds.git
 cd statuswire
-cp .env.example .env
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-The first build takes a few minutes. Then:
-
-- The wall: http://localhost:3080
-- The feed service: http://localhost:3081/v1/vendors.json
-
-The feed service starts a pass every minute, as soon as it is up, and reads up to 250 vendors in each, so the first full round takes about 4 minutes. Until its first pass is done, the wall reads each vendor from the browser, as it does without a feed service. `docker compose ps` shows both as `healthy` once they answer.
-
-Both ports are bound to 127.0.0.1, so only this machine can reach them. To change them, set `WALL_PORT` and `FEEDS_PORT` in `.env`, set `FEEDS_PUBLIC_URL` and `WALL_URL` to match, and run `docker compose up -d --build`.
-
-## Reach it from other machines
-
-Put a reverse proxy with TLS (Caddy, nginx, Traefik) in front of both ports, then in `.env`:
-
-- `FEEDS_PUBLIC_URL`: the feed service's address through the proxy, such as `https://feeds.status.example`, and `WALL_URL`: the wall's, such as `https://status.example` (chat apps use it in a shared link's preview). The wall is built with both, so run `docker compose up -d --build` after changing them.
-- `CLIENT_IP_HEADER`: the header your proxy sets to the visitor's address. Both services' rate limits count by it. Behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), use `cf-connecting-ip`: Cloudflare sets it to the visitor's address and replaces any the visitor sent ([Cloudflare's headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)). Behind nginx or Caddy, have the proxy set a header such as `x-real-ip`, replacing any the visitor sent, and use that. It can be trusted only while nothing but the proxy or tunnel reaches the ports, which compose binds to 127.0.0.1. Without it, every visitor counts as the proxy.
-
-## Alerts
-
-Alerts are off until `ALERTS_KEY` is set. In `.env`:
-
-```bash
-# the output of: openssl rand -base64 32
-ALERTS_KEY=
-# the wall's address as people open it, such as http://localhost:3080
-ALERTS_APP_URL=
-```
-
-Keep comments on lines of their own: with no value before it, a comment after `=` becomes the value. Then `docker compose up -d`. Open the wall's alerts page, paste a Slack, Discord or other webhook address, pick vendors, and it sends a test message before saving anything. Keep the key: changing or losing it makes the saved addresses unreadable.
-
-- The feed service connects only to public addresses. A webhook address that resolves to a private, loopback or link-local address (such as another container or a machine on your network) is refused.
-- `ALERTS_LOGO_URL`: the feed service's public https address. Slack and Discord fetch vendor logos from it, so it only works once the feed service is reachable from the internet. Empty: messages carry no logos.
-- `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET`, `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`: your own Slack or Discord app, for the Add to Slack and Add to Discord buttons. Set the app's redirect URL to the wall's `/alerts`. Empty: the buttons are hidden and pasting an address works.
-
-If `ALERTS_KEY` is set without `ALERTS_APP_URL`, the feed service does not start and says why: `docker compose logs feeds`.
-
-## Day to day
-
-```bash
-docker compose logs -f feeds                  # each pass, and any problem
-docker compose exec feeds node --no-warnings src/node.ts backup /data/backup.db
-docker compose cp feeds:/data/backup.db ./feeds-backup.db
-docker compose down                           # stop; the data stays in the feeds-data volume
-```
-
-To update, run `git pull` in both folders, then `docker compose up -d --build`. Database changes are applied when the feed service starts. `docker compose down -v` also deletes the data.
+The build downloads npm packages, and the Geist fonts from Google Fonts. Next.js telemetry is off in the build and in the image.
 
 ## What runs where
 
-- `feeds`: the statuswire-feeds worker on Node 24 (`src/node.ts` there). Its database and the files it publishes are in the `feeds-data` volume, the only place it can write; the logos are in the image. It runs as a non-root user. Its other settings are in [Run your own](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#in-docker).
-- `wall`: the dashboard, built with `FEEDS_PUBLIC_URL` and served by Next.js as in [docker.md](docker.md). It keeps nothing: each visitor's walls stay in their browser.
+- `wall`: the dashboard, on a Next.js server. It runs as a non-root user on a read-only file system. It passes `/feeds` on to the feed service, and fetches pages that refuse browsers.
+- `feeds`: the feed service on Node 24. It runs as a non-root user and writes only to the `feeds-data` volume. To run it without the wall, see [its own guide](https://github.com/boffti/statuswire-feeds/blob/main/docs/run-your-own.md#in-docker).
 
-What each one sends and keeps: [TRUST.md](../TRUST.md) here and TRUST.md in statuswire-feeds.
+What each one sends and keeps: [TRUST.md](../TRUST.md) here, and [TRUST.md in statuswire-feeds](https://github.com/boffti/statuswire-feeds/blob/main/TRUST.md).

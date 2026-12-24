@@ -1,40 +1,39 @@
-# statuswire on one machine: the wall (this repo) and its feed service (statuswire-feeds), built from source.
-# docs/self-host.md walks through it. Every setting comes from .env (see .env.example); none is needed to start.
+# statuswire on one machine: the wall, and the feed service that reads the vendors' status pages for it.
+#
+# Start it, then open http://localhost:3080
+#   docker compose up -d
+# Update it
+#   docker compose pull && docker compose up -d
+#
+# Nothing below needs changing. To set something, write it in a file named .env next to this one, one NAME=value a line,
+# with comments on lines of their own. What each setting does: https://github.com/boffti/statuswire/blob/main/docs/self-host.md
 name: statuswire
 services:
-  feeds:
-    # The statuswire-feeds checkout, next to this one.
-    build: ${FEEDS_SOURCE:-../statuswire-feeds}
-    image: statuswire-feeds:local
+  wall:
+    image: ghcr.io/boffti/statuswire:${WALL_VERSION:-0}
     restart: unless-stopped
-    read_only: true # only the /data volume is writable
+    read_only: true
+    ports: ["127.0.0.1:${WALL_PORT:-3080}:3000"]
+    environment:
+      FEEDS_URL: http://feeds:8787 # passed on at /feeds; the feed service has no port of its own
+      WALL_URL: ${WALL_URL:-}
+      RELAY_CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+  feeds:
+    image: ghcr.io/boffti/statuswire-feeds:${FEEDS_VERSION:-0}
+    restart: unless-stopped
+    read_only: true # it writes only to the volume
     stop_grace_period: 30s # a running pass gets 25 seconds to finish
-    ports: ["127.0.0.1:${FEEDS_PORT:-3081}:8787"]
     volumes: [feeds-data:/data]
     environment:
-      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
-      MCP_COUNT: ${MCP_COUNT:-off}
+      CLIENT_IP_HEADER: x-real-ip # set by the wall, which is all that can reach this service
+      WALL_URL: ${WALL_URL:-}
+      RELAY_CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-} # empty: the wall cannot tell visitors apart, so no cap per network
       ALERTS_KEY: ${ALERTS_KEY:-}
-      ALERTS_APP_URL: ${ALERTS_APP_URL:-}
-      ALERTS_LOGO_URL: ${ALERTS_LOGO_URL:-}
+      ALERTS_MAX: ${ALERTS_MAX:-}
       SLACK_CLIENT_ID: ${SLACK_CLIENT_ID:-}
       SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:-}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
-  wall:
-    build:
-      context: .
-      args:
-        # Where browsers reach the feed service. Fixed when the image is built: change it, then build again.
-        NEXT_PUBLIC_FEEDS_URL: ${FEEDS_PUBLIC_URL:-http://localhost:3081}
-        # The wall's own address, for the preview chat apps show for a shared link. Also fixed at build time.
-        WALL_URL: ${WALL_URL:-http://localhost:${WALL_PORT:-3080}}
-    image: statuswire-wall:local
-    restart: unless-stopped
-    read_only: true
-    tmpfs: [/tmp, /app/.next/cache]
-    ports: ["127.0.0.1:${WALL_PORT:-3080}:3000"]
-    environment:
-      RELAY_CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      MCP_COUNT: ${MCP_COUNT:-off}
 volumes:
   feeds-data:
