@@ -6,7 +6,7 @@ A wall can sit inside another page: a wiki, an intranet page, a dashboard or a s
 
 1. Open your own wall. (While you are looking at someone else's view link, the menu has no embed option.)
 2. Open the ⋯ menu and select **Copy embed code**. It is greyed out until the page has loaded your wall from this browser, which takes a moment after the page opens.
-3. A message says how many services it holds. Feeds you pasted yourself are not in it.
+3. A message says how many services it holds. Where you chose parts of a service, only those count, as on your wall. Feeds you pasted yourself are not in it.
 
 <img src="embed-menu.png" alt="The wall's ⋯ menu open at the top right, with Get view link and Copy embed code as its first two items, above Notify me about incidents, Side panel, Theme and Wall mode" width="600" />
 
@@ -132,7 +132,7 @@ Any other option, or `theme` together with `style=flat`, is not part of the badg
 
 ## Who sees what
 
-**The tool you paste into** holds the whole embed link, including the code after `#`, because you gave it to them. It stores it in the page, dashboard or sign, and anyone who can see that page can copy the link and open the same wall. The code names only the catalogue services on the wall. Some tools pass the link on to services they use; Notion, for one, embeds through Iframely.
+**The tool you paste into** holds the whole embed link, including the code after `#`, because you gave it to them. It stores it in the page, dashboard or sign, and anyone who can see that page can copy the link and open the same wall. The code holds only the catalogue services on the wall and the parts chosen of them. Some tools pass the link on to services they use; Notion, for one, embeds through Iframely.
 
 **The code after `#` itself never reaches statuswire's servers.** Browsers do not send that part of an address to any server. The feed service does still learn which catalogue services are on the wall, from the requests described next.
 

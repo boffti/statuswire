@@ -149,7 +149,8 @@ import { JUST_RESOLVED_MS, justResolved, quietFor } from "./wall.ts";
   console.log("just resolved: all checks passed");
 }
 
-import { offPin, pinFeed, pinHealth } from "./health.ts";
+import { offPin, pinFeed, pinHealth, pinsFrom } from "./health.ts";
+import { fingerprint } from "./wall-link.ts";
 // Pinning Paris only: the Ashburn outage no longer counts, the Paris maintenance does.
 const paris = pinHealth(h, ["Regions / Paris"]);
 assert.deepEqual([paris.total, paris.affected, paris.maint], [1, 0, 1]);
@@ -175,6 +176,17 @@ assert.equal(offPin(h, ["Renamed part"], "https://x.test/incidents/inc1"), false
   assert.equal(pinFeed(feed, null, ["Regions / Paris"]), feed); // no health: can't judge, show everything
   assert.equal(pinFeed(feed, h, ["Renamed part"]), feed); // stale pins hide nothing
   assert.equal(pinFeed(feed, h, ["Regions"]).items.length, 3); // whole group pinned: the Ashburn incident is relevant
+}
+// A shared link's fingerprints become pins again from the parts the vendor has now.
+{
+  const prints = (...keys: string[]) => keys.map(fingerprint);
+  assert.deepEqual(pinsFrom(h, prints("Regions / Paris")), ["Regions / Paris"]);
+  assert.deepEqual(pinsFrom(h, prints("Regions")), ["Regions"]); // a whole group
+  assert.deepEqual(pinsFrom(h, prints("Renamed part", "API")), ["API"]); // one renamed: the rest still count
+  assert.equal(pinHealth(h, pinsFrom(h, prints("Renamed part"))), h); // none match: the whole vendor
+  // "Part 46" and "Part 189" share a fingerprint, so choosing one shows both.
+  const part = (name: string) => ({ name, status: "ok" as const });
+  assert.deepEqual(pinsFrom({ ...h, parts: ["Part 46", "Part 47", "Part 189"].map(part) }, prints("Part 46")), ["Part 46", "Part 189"]);
 }
 console.log("pins: all checks passed");
 

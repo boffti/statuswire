@@ -13,7 +13,7 @@ import { toastManager } from "@/components/ui/toast";
 import { POPULAR, type Source } from "@/lib/feeds";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type Health, loadHealth, offPin, pinFeed, pinHealth, pinKey } from "@/lib/health";
+import { type Health, loadHealth, offPin, pinFeed, pinHealth, pinKey, pinsFrom } from "@/lib/health";
 import { feedReader } from "@/lib/adapters";
 import { currentState, type Feed, type Item, loadFeed, type State } from "@/lib/parse";
 import { freshness, LIVE, loadDependencies, loadHistory, loadSeeds, type Link as DepLink } from "@/lib/live";
@@ -26,7 +26,7 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { desktopFits, incidentChanges, inOrder, isLongRunning, missed, moved, tilesThatFit, verdict, inSlots, fullFirst, quietFor, openAcross } from "@/lib/wall";
 import { Kbd } from "@/components/ui/kbd";
 import NUMBERS from "@/lib/numbers.json";
-import { decodeWall, encodeWall, shareLinks } from "@/lib/wall-link";
+import { decodeWall, encodeWall, printsOf, shareLinks } from "@/lib/wall-link";
 import { change, contents, currentWall, find, loadWalls, onWalls, type Saved, update } from "@/lib/walls";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
@@ -55,10 +55,11 @@ const ownWall = (id?: string) => {
 };
 
 // A view link: `#w=<code>` holds a set of catalogue services by their permanent numbers (lib/numbers.json,
-// lib/wall-link.ts). The part after # stays in the browser: it is not sent with the page request.
+// lib/wall-link.ts), with fingerprints of the parts chosen of each (`prints`, by service id). The part after # stays in
+// the browser: it is not sent with the page request.
 const NUMBER = NUMBERS as Record<string, number>;
 const BY_NUMBER = new Map(POPULAR.map((p) => [NUMBER[p.id], p.id]));
-type View = { ids: string[]; unknown: number } | { error: string };
+type View = { ids: string[]; unknown: number; prints: Record<string, number[]> } | { error: string };
 function readLink(hash: string): View | null {
   const code = /^#w=(.*)$/.exec(hash)?.[1];
   if (code === undefined) return null;
@@ -66,7 +67,8 @@ function readLink(hash: string): View | null {
   if (d.unknownVersion !== undefined) return { error: "This link was made by a newer version of statuswire" };
   if (d.error) return { error: "This link is damaged or incomplete" };
   const ids = d.numbers.flatMap((n) => BY_NUMBER.get(n) ?? []);
-  return { ids, unknown: d.numbers.length - ids.length };
+  const prints = Object.fromEntries(ids.flatMap((id) => (d.prints?.[NUMBER[id]] ? [[id, d.prints[NUMBER[id]]]] : [])));
+  return { ids, unknown: d.numbers.length - ids.length, prints };
 }
 // The embeddable wall (app/embed) is this same page at /embed. It only ever shows a view link, in wall mode.
 const isEmbed = () => /\/embed\/?$/.test(location.pathname);
@@ -316,19 +318,20 @@ export default function Home() {
     setView(null);
     setSaved(showOwn());
   };
-  // The link for the wall as it is: its catalogue services only. Or the same wall as an <iframe> for another site,
-  // pointing at /embed, the one address that may be framed (public/_headers).
+  // The link for the wall as it is: its catalogue services and the parts chosen of them. Or the same wall as an <iframe>
+  // for another site, pointing at /embed, the one address that may be framed (public/_headers).
   const copyLink = async (asEmbed?: boolean) => {
     if (!saved) return;
     const ids = sources.filter((s) => !saved.custom.includes(s)).map((s) => NUMBER[s.id]);
-    const links = shareLinks(encodeWall(ids), location.origin, location.pathname);
+    const links = shareLinks(encodeWall(ids, printsOf(saved.pins, NUMBER)), location.origin, location.pathname);
     const link = asEmbed ? links.embed : links.view;
     const left = saved.custom.length;
+    const parts = saved.ids.some((id) => saved.pins?.[id]?.length);
     try {
       await navigator.clipboard.writeText(link);
       toastManager.add({
         title: `${asEmbed ? "Embed code" : "View link"} copied, with ${ids.length} ${ids.length === 1 ? "service" : "services"}`,
-        description: left ? `Your ${left} pasted ${left === 1 ? "feed is" : "feeds are"} not in the link.` : "Anyone who opens it sees these services, read-only.",
+        description: left ? `Your ${left} pasted ${left === 1 ? "feed is" : "feeds are"} not in the link.` : `Anyone who opens it sees these services, ${parts ? "with only the parts you chose, " : ""}read-only.`,
         type: "success",
       });
     } catch {
@@ -485,10 +488,15 @@ export default function Home() {
     };
   }, []);
 
+  // The parts chosen of each service. A view link's are fingerprints, so they become parts once the vendor's are known;
+  // until then, or if none match, that service shows whole.
+  const pins = useMemo(() => {
+    if (!view || !("ids" in view)) return saved?.pins;
+    return Object.fromEntries(Object.entries(view.prints).map(([id, p]) => [id, raw[id]?.health ? pinsFrom(raw[id].health, p) : []]));
+  }, [view, raw, saved]);
   // What the wall shows: for a service with pinned parts, health counts only those, and open or planned
   // events that the vendor ties to other parts are left out. The detail view still gets everything (`raw`).
   const results = useMemo(() => {
-    const pins = saved?.pins;
     if (!pins) return raw;
     return Object.fromEntries(
       Object.entries(raw).map(([id, r]): [string, Result] => {
@@ -500,7 +508,7 @@ export default function Home() {
         return [id, { ...r, health, feed, pinned: true }];
       }),
     );
-  }, [raw, saved]);
+  }, [raw, pins]);
 
   const loading = sources.some((s) => results[s.id]?.loading !== false);
   const now = checkedAt?.getTime() ?? 0;
@@ -695,15 +703,17 @@ export default function Home() {
     }
   }, [tabState]);
 
-  // Tell the person when an incident opens or closes, if they asked. Nothing on the first reading.
-  const seen = useRef<Map<string, { name: string; title: string; link: string }> | null>(null);
+  // Tell the person when an incident opens or closes, if they asked. Nothing on the first reading of a wall (`of`): what
+  // another wall or a view link showed just before says nothing about this one.
+  const seen = useRef<{ of: string | undefined; items: Map<string, { name: string; title: string; link: string }> } | null>(null);
   useEffect(() => {
     if (!checkedAt) return;
     const cur = new Map(
       [...open, ...long].filter((o) => o.item.state === "incident").map((o) => [`${o.source.id}|${o.item.link || o.item.title}`, { name: o.source.name, title: o.item.title, link: o.item.link || o.source.page }]),
     );
-    const prev = seen.current;
-    seen.current = cur;
+    const of = view ? location.hash : mine?.id;
+    const prev = seen.current?.of === of ? seen.current?.items : null;
+    seen.current = { of, items: cur };
     if (!prev || !notify || !("Notification" in window) || Notification.permission !== "granted") return;
     const { opened, resolved } = incidentChanges(prev, cur, new Set(sources.filter((s) => results[s.id]?.feed).map((s) => s.id)));
     for (const [list, what] of [[opened, "new incident"], [resolved, "resolved"]] as const) {
@@ -1078,7 +1088,7 @@ export default function Home() {
       <DetailDialog
         source={selected}
         result={selected ? raw[selected.id] : undefined}
-        pins={(selected && saved?.pins?.[selected.id]) || []}
+        pins={(selected && pins?.[selected.id]) || []}
         onPins={viewing || wall ? undefined : (next) => selected && edit((x) => ({ ...x, pins: { ...x.pins, [selected.id]: next } }))}
         now={now}
         onClose={() => setSelected(null)}
