@@ -14,7 +14,6 @@ import { keptReads } from "@/lib/reread";
 import { cn } from "@/lib/utils";
 import { loadOne, snapshot, type Now, type Snapshot } from "~/lib/feed";
 import { Activity } from "~/components/activity";
-import { Alerts } from "~/components/alerts";
 import { Catalogue } from "~/components/catalogue";
 import { Commands } from "~/components/commands";
 import { Tv } from "~/components/placements";
@@ -54,7 +53,7 @@ const SETS = {
 // The last lane goes to a service with maintenance planned in the next week, when one of PLANNED has any.
 const ACTIVITY = ["jira", "zapier", "posthog", "hubspot", "bitbucket", "workos", "wasabi"];
 const PLANNED = ["docusign", "zoominfo", "qualtrics", "splashtop"];
-// Where the alerts section finds its incident: vendors that write something at every stage, none of them shown elsewhere.
+// Where the alert tiles find their incident: vendors that write something at every stage, none of them shown elsewhere.
 const ALERTS = ["clerk", "resend", "pendo", "prisma", "bandwidth"];
 export type Sets = Record<keyof typeof SETS, Source[]>;
 function pick(d: { sources: Source[]; now: Snapshot }, { n, pool }: { n: number; pool: string[] }): Source[] {
@@ -220,31 +219,7 @@ export function Live() {
         </div>
       </section>
 
-      <Where edge={EDGE} sets={sets} now={now} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
-
-      <section id="alerts" className={cn(EDGE, "scroll-mt-4 border-t py-24")} aria-labelledby="alerts-title">
-        <div className="grid items-end gap-x-8 gap-y-8 lg:grid-cols-2">
-          <div>
-            <h2 id="alerts-title" className="max-w-[16ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
-              Hear about it in Slack or Discord
-            </h2>
-            <p className="mt-3 max-w-[48ch] text-secondary-foreground">Pick the services you depend on. When one opens, updates or resolves an incident, your channel gets it in the vendor&rsquo;s own words.</p>
-          </div>
-          <div>
-            <ul className="space-y-2 text-secondary-foreground">
-              <li>No account needed.</li>
-              <li>A test message goes first, so you know it works.</li>
-              <li>Stop any time, from a link in the message.</li>
-            </ul>
-            <Button size="lg" className="mt-6" render={<a href="https://app.statuswire.foo/alerts" />}>
-              Set up alerts
-            </Button>
-          </div>
-        </div>
-        <div className="mt-14">
-          {data && <Alerts pool={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} now={data.now} slack={byId.get("slack")} discord={byId.get("discord")} tick={tick} />}
-        </div>
-      </section>
+      <Where edge={EDGE} sets={sets} now={now} alerts={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
 
       <VendorMap now={data?.now} failed={failed} edge={EDGE} />
 

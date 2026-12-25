@@ -1,10 +1,10 @@
 "use client";
 
-// "Hear about it in Slack or Discord": one real incident that ended recently, as the messages statuswire posts for it
+// The alert tiles of "Put it where your team already looks" (where.tsx): one real incident that ended recently, as the messages statuswire posts for it
 // (site/lib/alert-message.ts), in a drawing of each app. Their colours stay inside the drawings. The sidebars and message
 // boxes are only scenery, hidden from assistive tech. The first vendor in the pool, latest first, whose last incident
 // went through three stages with text is used; most of the time that is one or two requests, made when the section is
-// near the screen. Beside them, the body any other webhook gets. Vendor text is rendered as text only.
+// near the screen. The third drawing is the body any other webhook gets. Vendor text is rendered as text only.
 import { ChevronDownIcon, ExternalLinkIcon, HashIcon, PlusIcon } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
@@ -19,7 +19,7 @@ import { useNear } from "~/lib/near";
 
 const WALL = "https://app.statuswire.foo/";
 const CHANNELS = ["general", "on-call", "deploys", "vendors"];
-type Told = { source: Source; event: Past; steps: Stage[] };
+export type Told = { source: Source; event: Past; steps: Stage[] };
 
 async function find(pool: Source[], now: Snapshot): Promise<Told | null> {
   const ended = (s: Source) => Date.parse(now.vendors[s.id]?.last?.at ?? "") || 0;
@@ -305,58 +305,163 @@ const Waiting = () => (
   </li>
 );
 
-function Title({ logo, name, children }: { logo?: Source; name: string; children: React.ReactNode }) {
+const Failed = () => <p className="text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>;
+
+// Found once, when `ref` is near the screen: the incident is over, so nothing about it changes. Null when the feed could not be read.
+export function useTold(pool: Source[], now?: Snapshot) {
+  const [ref, near] = useNear();
+  const [told, setTold] = useState<Told | null>();
+  const ready = near && !!now;
+  useEffect(() => {
+    if (ready) find(pool, now!).then(setTold);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pool` and `now` are rebuilt with every snapshot
+  }, [ready]);
+  return [ref, told] as const;
+}
+
+type P = { told?: Told | null; tick: number };
+
+// ---------- full size ----------
+
+const FULL = {
+  slack: ({ told }: P) => <Slack told={told} />,
+  discord: ({ told, tick }: P) => <Discord told={told} tick={tick} />,
+  webhook: ({ told }: P) => (told ? <Json value={webhook(told.source, told.event, told.steps.at(-1)!, `${WALL}alerts#stop=…`)} className="border-l-2 pl-5" /> : <Skeleton className="h-40 w-full" />),
+};
+
+export function AlertFull({ to, ...p }: P & { to: keyof typeof FULL }) {
+  if (p.told === null) return <Failed />;
+  const Drawing = FULL[to];
   return (
-    <div className="mb-4 text-[15px]">
-      <h3 className="flex items-center gap-2 font-medium">
-        {logo && <Logo source={logo} small />}
-        {name}
-      </h3>
-      <p className="mt-1 text-secondary-foreground">{children}</p>
+    <>
+      <div className="flex">
+        <div className="flex min-w-0 flex-1">
+          <Drawing {...p} />
+        </div>
+      </div>
+      {p.told && (
+        <p className="mt-4 text-sm text-muted-foreground">
+          A real {p.told.source.name} incident from {day(p.told.steps[0].start)}, and what statuswire would have posted. Drawn for this page, not {to === "webhook" ? "a request that was sent" : "screenshots"}.
+        </p>
+      )}
+    </>
+  );
+}
+
+// ---------- small enough for a tile: the same incident, its first and last message ----------
+
+const App = ({ round }: { round?: boolean }) => (
+  <span className={cn("grid size-7 shrink-0 place-items-center bg-white", round ? "rounded-full" : "rounded-[6px]")}>
+    <BrandMark className="dark:text-[#171717]" />
+  </span>
+);
+
+function SlackSmall({ told }: P) {
+  return (
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border border-black/40 bg-[#1a1d21] text-[13px] leading-[1.45] text-[#d1d2d3]" style={{ fontFamily: 'Lato, "Helvetica Neue", Arial, sans-serif' }}>
+      <p className="flex items-center gap-1 border-b border-white/10 px-3.5 py-2.5 text-[15px] font-bold text-white">
+        <HashIcon className="size-3.5" strokeWidth={2.25} /> vendors
+      </p>
+      <ul className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
+        {told ? (
+          [told.steps[0], told.steps.at(-1)!].map((step) => (
+            <li key={step.at} className="flex gap-2.5">
+              <App />
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <p>
+                  <b className="text-white">statuswire</b> <span className="text-xs text-[#ababad]">{time(step.at)}</span>
+                </p>
+                <p>{headline(told.source.name, step)}</p>
+                <div className="mt-1 flex gap-2.5">
+                  <span className="w-1 shrink-0 rounded-full" style={{ background: state(step.phase).color }} />
+                  <div className="min-w-0">
+                    <A href={told.event.link} className={cn(S_LINK, "line-clamp-2 font-bold")}>
+                      {told.event.title}
+                    </A>
+                    <p className="line-clamp-2">{step.text}</p>
+                  </div>
+                </div>
+              </div>
+            </li>
+          ))
+        ) : (
+          <Waiting />
+        )}
+      </ul>
     </div>
   );
 }
 
-export function Alerts({ pool, now, slack, discord, tick }: { pool: Source[]; now: Snapshot; slack?: Source; discord?: Source; tick: number }) {
-  const [ref, near] = useNear();
-  const [told, setTold] = useState<Told | null>();
-
-  // Found once: the incident is over, so nothing about it changes.
-  useEffect(() => {
-    if (near) find(pool, now).then(setTold);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pool` and `now` are rebuilt with every snapshot
-  }, [near]);
-
-  if (told === null) return <p className="text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>;
+function DiscordSmall({ told }: P) {
   const end = told?.steps.at(-1);
   return (
-    <div ref={ref}>
-      {/* Same height side by side: when one app's messages run longer, the other's spread out to fill. */}
-      <div className="grid gap-x-8 gap-y-14 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col">
-          <Title logo={slack} name="Slack">
-            A new message at each stage.
-          </Title>
-          <Slack told={told} />
-        </div>
-        <div className="flex min-w-0 flex-col">
-          <Title logo={discord} name="Discord">
-            One message, edited as the incident changes, and a short one when it ends.
-          </Title>
-          <Discord told={told} tick={tick} />
-        </div>
-      </div>
-      {told && end && (
-        <p className="mt-4 text-sm text-muted-foreground">
-          A real {told.source.name} incident from {day(end.start)}, and what statuswire would have posted. Drawn for this page, not screenshots.
-        </p>
-      )}
-      {told && end && (
-        <div className="mt-14 grid gap-x-8 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <Title name="Any other webhook">The same incident as signed JSON, for your own code.</Title>
-          <Json value={webhook(told.source, told.event, end, `${WALL}alerts#stop=…`)} className="border-l-2 pl-5" />
-        </div>
-      )}
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border border-black/40 bg-[#313338] text-[13px] leading-[1.4] text-[#dbdee1]" style={{ fontFamily: '"gg sans", "Noto Sans", "Helvetica Neue", Arial, sans-serif' }}>
+      <p className="flex items-center gap-1.5 border-b border-black/30 px-3.5 py-2.5 text-[15px] font-semibold text-[#f2f3f5]">
+        <HashIcon className="size-4 text-[#80848e]" strokeWidth={2} /> vendors
+      </p>
+      <ul className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
+        {told && end ? (
+          <>
+            <li className="flex gap-2.5">
+              <App round />
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <p>
+                  <span className="font-medium text-[#f2f3f5]">statuswire</span> <span className="text-xs text-[#949ba4]">{time(told.steps[0].at)} (edited)</span>
+                </p>
+                <div className="mt-1 rounded-[4px] border-l-4 bg-[#2b2d31] px-3 py-2.5" style={{ borderColor: state(end.phase).color }}>
+                  <p className="font-semibold text-[#f2f3f5]">
+                    {told.source.name} · {state(end.phase).word}
+                  </p>
+                  <A href={told.event.link} className={cn(D_LINK, "mt-1 line-clamp-2 font-semibold")}>
+                    {told.event.title}
+                  </A>
+                  <p className="mt-1.5">
+                    {end.timeline.map((t, k) => (
+                      <Fragment key={t.at}>
+                        {k > 0 && " → "}
+                        <span className="whitespace-nowrap">
+                          {t.word} {time(t.at)}
+                        </span>
+                      </Fragment>
+                    ))}
+                  </p>
+                </div>
+              </div>
+            </li>
+            <li className="flex gap-2.5">
+              <App round />
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <p>
+                  <span className="font-medium text-[#f2f3f5]">statuswire</span> <span className="text-xs text-[#949ba4]">{time(end.at)}</span>
+                </p>
+                <p className="mt-1 rounded-[4px] border-l-4 bg-[#2b2d31] px-3 py-2 font-semibold text-[#f2f3f5]" style={{ borderColor: state(end.phase).color }}>
+                  {headline(told.source.name, end)}
+                </p>
+              </div>
+            </li>
+          </>
+        ) : (
+          <Waiting />
+        )}
+      </ul>
     </div>
   );
+}
+
+// The start of the body, fading out at the bottom: the full size has it all.
+function WebhookSmall({ told }: P) {
+  return (
+    <div className="relative h-full overflow-hidden rounded-lg border bg-background">
+      <div className="absolute inset-0 mask-b-from-70% px-3.5 py-3">
+        {told ? <Json value={webhook(told.source, told.event, told.steps.at(-1)!, `${WALL}alerts#stop=…`)} className="text-[11.5px] leading-[1.6]" /> : <Skeleton className="h-24 w-full" />}
+      </div>
+    </div>
+  );
+}
+
+const SMALL = { slack: SlackSmall, discord: DiscordSmall, webhook: WebhookSmall };
+export function AlertSmall({ to, ...p }: P & { to: keyof typeof SMALL }) {
+  if (p.told === null) return <Failed />;
+  const Drawing = SMALL[to];
+  return <Drawing {...p} />;
 }

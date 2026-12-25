@@ -1,17 +1,16 @@
 "use client";
 
-// "Put it where your team already looks": every place statuswire can go. PROTOTYPE: the same seven places in two layouts, with
-// a switch to compare them. Keep one, then delete the other and the switch.
-// Bento: a tile for each, all in view, and a button that opens the place at full size. On a phone or tablet the tiles are
-// one row to swipe. One at a time: a list of the places beside the chosen one at full size.
-// The drawings are placements.tsx and ask.tsx; the words are here, once, for both layouts.
+// "Put it where your team already looks": every place statuswire can go, a tile for each, and a button that opens the
+// place at full size. On a phone or tablet the tiles are one row to swipe.
+// The drawings are placements.tsx, alerts.tsx and ask.tsx; the words are here.
 import { CheckIcon, CopyIcon, Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsPanel, TabsPrimitive, TabsTab } from "@/components/ui/tabs";
+import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
 import { Action, ActionSmall, checkCommand, STEP, Terminal, TerminalSmall } from "~/components/ask";
+import { AlertFull, AlertSmall, type Told, useTold } from "~/components/alerts";
 import type { Sets } from "~/components/live";
 import { Chat, ChatSmall, Code, Phone, type Props, Readme, ReadmeSmall, Tv, Wiki, WikiSmall } from "~/components/placements";
 import type { Snapshot } from "~/lib/feed";
@@ -27,9 +26,14 @@ type Place = {
   link?: [href: string, label: string];
 };
 
-function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">): Place[] {
+function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: Told | null | undefined): Place[] {
   const p = (k: keyof Sets): Props => ({ ...rest, sources: sets[k] });
   const asked = { sources: sets.cli, now };
+  const alert = (to: "slack" | "discord" | "webhook") => ({
+    small: <AlertSmall to={to} told={told} tick={rest.tick} />,
+    full: <AlertFull to={to} told={told} tick={rest.tick} />,
+    link: ["https://app.statuswire.foo/alerts", "Set up alerts"] as [string, string],
+  });
   return [
     {
       id: "tv",
@@ -56,6 +60,24 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">): Place[
       words: "Get view link in the menu. The link opens your wall, read-only.",
       small: <ChatSmall {...p("chat")} />,
       full: <Chat {...p("chat")} />,
+    },
+    {
+      id: "alerts",
+      title: "In Slack",
+      words: "Pick the services you depend on. When one opens, updates or resolves an incident, your channel gets a new message in the vendor\u2019s own words.",
+      ...alert("slack"),
+    },
+    {
+      id: "discord",
+      title: "In Discord",
+      words: "One message, edited as the incident changes, and a short one when it ends. No account needed, and a test message goes first, so you know it works.",
+      ...alert("discord"),
+    },
+    {
+      id: "webhook",
+      title: "Any other webhook",
+      words: "The same incident as signed JSON, for your own code. Stop any time, from a link in the message.",
+      ...alert("webhook"),
     },
     {
       id: "terminal",
@@ -88,7 +110,7 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">): Place[
       words: "Copy embed code in the menu. Some tools want just the address in it.",
       small: <WikiSmall {...p("doc")} />,
       full: <Wiki {...p("doc")} />,
-      className: "lg:max-xl:col-span-2",
+      className: "lg:col-span-2",
     },
   ];
 }
@@ -122,7 +144,7 @@ function Bento({ list }: { list: Place[] }) {
       )}
     >
       {list.map((it) => (
-        <li key={it.id} className={cn("flex min-w-0 snap-start flex-col overflow-hidden rounded-xl border bg-card", it.className)}>
+        <li key={it.id} id={it.id === "alerts" ? "alerts" : undefined} className={cn("flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border bg-card", it.className)}>
           <div className="px-5 pt-4 text-[15px]">
             <div className="flex items-center gap-1">
               <h3 className="mr-auto font-medium">{it.title}</h3>
@@ -153,58 +175,17 @@ function Bento({ list }: { list: Place[] }) {
   );
 }
 
-function OneAtATime({ list }: { list: Place[] }) {
-  const [on, setOn] = useState(list[0].id);
+export function Where({ edge, sets, now, alerts, ...rest }: Omit<Props, "sources"> & { edge: string; sets?: Sets; now?: Snapshot; alerts: Source[] }) {
+  const [ref, told] = useTold(alerts, now);
   return (
-    <Tabs value={on} onValueChange={(v) => setOn(v as string)} orientation="vertical" className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-[300px_minmax(0,1fr)]">
-      <TabsPrimitive.List className="flex flex-col max-lg:-mx-5 max-lg:flex-row max-lg:gap-2 max-lg:overflow-x-auto max-lg:px-5 max-lg:pb-1 lg:border-t">
-        {list.map((it) => (
-          <TabsPrimitive.Tab
-            key={it.id}
-            value={it.id}
-            className="cursor-pointer text-left text-[15px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-active:text-foreground max-lg:shrink-0 max-lg:rounded-full max-lg:border max-lg:px-3.5 max-lg:py-1.5 max-lg:text-sm max-lg:data-active:border-foreground lg:border-b lg:py-3.5"
-          >
-            <span className="font-medium">{it.title}</span>
-            {it.id === on && <span className="mt-1 block text-sm text-secondary-foreground max-lg:hidden">{it.words}</span>}
-          </TabsPrimitive.Tab>
-        ))}
-      </TabsPrimitive.List>
-      {list.map((it) => (
-        <TabsPanel key={it.id} value={it.id} className="min-w-0 lg:min-h-[660px]">
-          <p className="mb-5 text-sm text-secondary-foreground lg:hidden">{it.words}</p>
-          <div className={cn(it.id === "chat" && "mx-auto max-w-[460px]", it.id === "wiki" && "mx-auto max-w-[760px]")}>{it.full}</div>
-          {it.link && (
-            <p className="mt-4 text-sm text-secondary-foreground">
-              <Out link={it.link} />
-            </p>
-          )}
-        </TabsPanel>
-      ))}
-    </Tabs>
-  );
-}
-
-export function Where({ edge, sets, now, ...rest }: Omit<Props, "sources"> & { edge: string; sets?: Sets; now?: Snapshot }) {
-  const [layout, setLayout] = useState("bento");
-  const list = sets && now ? places(sets, now, rest) : undefined;
-  return (
-    <section id="where" className={cn(edge, "scroll-mt-4 border-t py-24")} aria-labelledby="where-title">
-      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-        <div>
-          <h2 id="where-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
-            Put it where your team already looks
-          </h2>
-          <p className="mt-3 max-w-[56ch] text-secondary-foreground">A wall in each place the app can put it, live, each with the services a team would put there. And the same answer in your terminal and your CI.</p>
-        </div>
-        <Tabs value={layout} onValueChange={(v) => setLayout(v as string)} className="items-start">
-          <span className="text-xs text-muted-foreground">Prototype: compare two layouts</span>
-          <TabsList>
-            <TabsTab value="bento">Bento</TabsTab>
-            <TabsTab value="one">One at a time</TabsTab>
-          </TabsList>
-        </Tabs>
-      </div>
-      <div className="mt-10">{list && (layout === "bento" ? <Bento list={list} /> : <OneAtATime list={list} />)}</div>
+    <section ref={ref} id="where" className={cn(edge, "scroll-mt-4 border-t py-24")} aria-labelledby="where-title">
+      <h2 id="where-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
+        Put it where your team already looks
+      </h2>
+      <p className="mt-3 max-w-[60ch] text-pretty text-secondary-foreground">
+        A wall in each place the app can put it, live, each with the services a team would put there. Alerts in your channel, and the same answers in your terminal and your CI.
+      </p>
+      <div className="mt-10">{sets && now && <Bento list={places(sets, now, rest, told)} />}</div>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-// What the feed service sends for an incident, stage by stage, so the alerts section shows its real messages.
+// What the feed service sends for an incident, stage by stage, so the alert tiles show its real messages.
 // ponytail: headline, state, duration and the webhook body are copied from statuswire-feeds lib/alerts.ts (alertBody),
 // which is another repository. Change them together. The public feed has no impact, components or related incidents,
 // so those stay empty here, as they do in a real message when a vendor gives none.
