@@ -30,7 +30,7 @@ pnpm check
 pnpm lint
 ```
 
-GitHub runs these checks again, except the type check, which is part of the build there. It also builds the wall and the landing page, and runs the account tests. To run the account tests yourself you need Google Chrome: `pnpm test:accounts`.
+GitHub runs these checks again, except the type check, which is part of the build there. It also builds the wall and the landing page, and runs the account tests. To run the account tests yourself you need Google Chrome, and a network that lets you reach `challenges.cloudflare.com`: `pnpm test:accounts`.
 
 ## Add a vendor
 

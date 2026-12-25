@@ -7,7 +7,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { turnstilePassed } from "../../server/turnstile.ts";
-import { ASK, askEnds, call, codeFor, events, freshIp, mailCount, portOffset, type Runtime, scratch, SECRET, seen, type Server, signIn, start, until } from "./harness.ts";
+import { ASK, askEnds, behindProxy, call, codeFor, events, freshIp, mailCount, portOffset, relayTurnstile, type Runtime, scratch, SECRET, seen, type Server, signIn, start, until } from "./harness.ts";
 
 const runtime = (process.env.RUNTIME ?? "node") as Runtime;
 const port = (runtime === "node" ? 3650 : 3670) + portOffset;
@@ -108,8 +108,14 @@ describe(`start-up on ${runtime}`, () => {
       });
   }
 
-  test("Turnstile: no token, no email; a passing token, an email", async () => {
-    const s = await start(runtime, "turnstile", port + 4, { MODE: "accounts", BETTER_AUTH_SECRET: SECRET, SIGNUP: "open", TURNSTILE_SITE_KEY: TURNSTILE.site, TURNSTILE_SECRET_KEY: TURNSTILE.pass });
+  test("Turnstile: no token, no email; a passing token, an email", async (t) => {
+    const vars: Record<string, string> = {};
+    if (behindProxy && runtime === "worker") {
+      const relay = await relayTurnstile(port + 5);
+      t.after(relay.stop);
+      vars.STUB_URL = relay.url;
+    }
+    const s = await start(runtime, "turnstile", port + 4, { ...vars, MODE: "accounts", BETTER_AUTH_SECRET: SECRET, SIGNUP: "open", TURNSTILE_SITE_KEY: TURNSTILE.site, TURNSTILE_SECRET_KEY: TURNSTILE.pass });
     running.push(s);
     assert.equal((await call(s, "/api/sign-in/options")).body.turnstileSiteKey, TURNSTILE.site);
     const without = await call(s, ASK, { body: { email: "robot@example.com" }, ip: freshIp() });
