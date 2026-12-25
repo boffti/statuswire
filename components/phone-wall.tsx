@@ -150,13 +150,15 @@ type CellProps = { source: Source; l: Look; w: number; h: number; onOpen: () => 
 function Tile({ source, l, w, h, onOpen }: CellProps) {
   const roomy = w >= 150;
   const pad = roomy ? 16 : w >= 110 ? 12 : 8;
+  const chip = roomy ? 20 : 16;
   const fs = Math.round(Math.max(22, Math.min(44, (h - 48) * 0.8, w * 0.3)));
+  const padY = Math.min(pad, Math.floor((h - chip - fs - 8) / 2)); // a short cell gives up padding, so the logo never touches the figure
   const unit = l.kind === "ok" && l.unit ? (roomy ? l.unit : l.unit.split(" ")[0]) : l.kind === "long" ? (roomy ? l.unit : "days") : "";
   const last = h >= 140 && l.last && fits(l.last, w - pad * 2) ? l.last : "";
   return (
-    <button type="button" aria-label={`${source.name}: ${l.says}`} onClick={onOpen} className={cn(CELL, TINT[l.kind], "size-full flex-col justify-between bg-background active:bg-card hover:bg-card")} style={{ padding: pad }}>
+    <button type="button" aria-label={`${source.name}: ${l.says}`} onClick={onOpen} className={cn(CELL, TINT[l.kind], "size-full flex-col justify-between bg-background active:bg-card hover:bg-card")} style={{ padding: `${padY}px ${pad}px` }}>
       <span className="flex min-w-0 items-center gap-2">
-        <Chip source={source} size={roomy ? 20 : 16} />
+        <Chip source={source} size={chip} />
         <span className={cn("min-w-0 flex-1 truncate leading-4 font-medium", roomy ? "text-sm" : w < 110 ? "text-xs" : "text-[13px]")}>{source.name}</span>
         {marked(l.kind) && <Mark kind={l.kind} />}
       </span>

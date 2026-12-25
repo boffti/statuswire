@@ -345,7 +345,7 @@ export function WikiSmall(p: Props) {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border">
       <Pasted code={code} mark={/(https:[^"]+)/} />
-      <div ref={ref} className="flex min-h-[190px] flex-1 flex-col bg-background">
+      <div ref={ref} className="flex min-h-[190px] flex-1 flex-col lg:min-h-[300px] bg-background">
         {p.tick > 0 && w > 0 && <PhoneWall sources={shown} results={p.results} hot={hot} tick={p.tick} onOpen={visit} fit />}
       </div>
     </div>
