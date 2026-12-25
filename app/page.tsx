@@ -27,7 +27,8 @@ import { desktopFits, incidentChanges, inOrder, isLongRunning, missed, moved, ti
 import { Kbd } from "@/components/ui/kbd";
 import NUMBERS from "@/lib/numbers.json";
 import { decodeWall, encodeWall, printsOf, shareLinks } from "@/lib/wall-link";
-import { change, contents, currentWall, find, loadWalls, onWalls, type Saved, update } from "@/lib/walls";
+import { withVendor } from "@/lib/wall-store";
+import { change, contents, currentWall, find, loadWalls, onWalls, type Saved, update, useCanEdit, useScoped, wallsOrganization } from "@/lib/walls";
 import { PhoneWall, usePhone } from "@/components/phone-wall";
 import { phoneSummary } from "@/lib/phone";
 import { AppShell, WallSwitch } from "@/components/app-shell";
@@ -47,11 +48,12 @@ const SEEN_KEY = "statuswire:seen"; // when this browser last had the wall in vi
 const AWAY_MS = 30 * 60_000; // gone for longer than this and the rail says what changed meanwhile
 const REFRESH_MS = 2 * 60 * 1000;
 
-// This browser's walls (lib/walls.ts): the page shows the current one, and its edits go to that wall only.
+// The person's walls (lib/walls.ts): the page shows the current one, and its edits go to that wall only. org: whose they
+// are, null for this browser's own. undefined: no such wall, or not known yet whose walls to show.
 const ownWall = (id?: string) => {
   const all = loadWalls();
-  const w = id ? find(all, id) : currentWall(all);
-  return w && { id: w.id, name: w.name.trim() || "Untitled wall", several: all.walls.length > 1, saved: contents(w) };
+  const w = all && (id ? find(all, id) : currentWall(all));
+  return w ? { id: w.id, name: w.name.trim() || "Untitled wall", several: all.walls.length > 1, org: wallsOrganization(), saved: contents(w) } : undefined;
 };
 
 // A view link: `#w=<code>` holds a set of catalogue services by their permanent numbers (lib/numbers.json,
@@ -167,7 +169,6 @@ export default function Home() {
   const depsAsked = useRef(false);
   const [online, setOnline] = useState(true);
   const [clock, setClock] = useState<Date | null>(null);
-  const [selected, setSelected] = useState<Source | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   const phone = usePhone(); // below 640px the wall is one screen (components/phone-wall.tsx)
@@ -265,8 +266,9 @@ export default function Home() {
   // The browser may refuse (a hidden tab, an iframe; iPhone Safari has no full screen at all), and then nothing happens.
   const toggleFull = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => {});
 
-  // The list lives in this browser only. A view link shows its own wall instead, and never reads or writes this one.
+  // A view link shows its own wall, and never reads or writes the person's walls.
   const [view, setView] = useState<View | null>(null);
+  const [own, setOwn] = useState(false); // the address has been read, and it asks for the person's own wall
   // Wall mode: tiles only, for a screen on a wall. `?wall` in the address opens straight into it, and the menu's
   // switch adds or removes that flag, so there is nothing to save: a reload keeps whichever the address says.
   const [wall, setWall] = useState(false);
@@ -280,6 +282,7 @@ export default function Home() {
       setEmbed(e);
       setWall(e || new URLSearchParams(location.search).has("wall"));
       setView(v);
+      setOwn(!v);
       if (v) setMine(null);
       setSaved(v ? { ids: "ids" in v ? v.ids : [], custom: [] } : showOwn());
     };
@@ -287,10 +290,16 @@ export default function Home() {
     window.addEventListener("hashchange", load);
     return () => window.removeEventListener("hashchange", load);
   }, []);
-  // Which of this browser's walls is on screen: edits are saved to it, even if another tab makes a different wall current.
-  const [mine, setMine] = useState<{ id: string; name: string; several: boolean } | null>(null);
+  // Which of the person's walls is on screen: edits are saved to it, even if another tab makes a different wall current.
+  const [mine, setMine] = useState<{ id: string; name: string; several: boolean; org: string | null } | null>(null);
+  const mayEdit = useCanEdit(own); // not a Viewer of the organization whose walls these are
+  const [selected, select, , still] = useScoped<Source | null>(null, mine?.id, own); // the service whose details are open
+  const setSelected = (s: Source | null) => select(() => s);
+  // null: not known yet whose walls to show; the page stays as it loads until onWalls says so.
   const showOwn = () => {
-    const { saved, ...w } = ownWall()!;
+    const now = ownWall();
+    if (!now) return (setMine(null), null);
+    const { saved, ...w } = now;
     setMine(w);
     return saved;
   };
@@ -298,24 +307,30 @@ export default function Home() {
   // another tab or the settings page changed meanwhile. Nothing is ever saved from what this page read earlier.
   // ponytail: a wall deleted in another tab is not brought back by an edit here; that edit is dropped.
   const edit = (f: (x: Saved) => Saved) => {
+    if (!still()) return; // the walls became somebody else's a moment ago
     setSaved((x) => x && f(x));
     if (mine && !view) change((s) => (find(s, mine.id) ? update(s, mine.id, f(contents(find(s, mine.id)!))) : s));
   };
-  // And when this wall changes elsewhere (another tab, the walls pages), the page shows it.
+  // And when this wall changes elsewhere (another tab, the walls pages, another computer), the page shows it. An
+  // organization's wall that is gone (deleted, signed out, another organization opened) makes way for the current one.
   useEffect(() => {
-    if (!mine || view) return;
-    return onWalls(() => {
-      const now = ownWall(mine.id);
-      if (!now) return;
+    if (!own) return;
+    const show = () => {
+      const now = mine ? ownWall(mine.id) : undefined;
+      // One of this browser's own that was deleted in another tab stays on screen, as long as its own are what is shown.
+      if (!now) return void ((!mine || mine.org || wallsOrganization() || !loadWalls()) && setSaved(showOwn()));
       const { saved: next, ...w } = now;
       setSaved((x) => (JSON.stringify(x) === JSON.stringify(next) ? x : next));
-      if (w.name !== mine.name || w.several !== mine.several) setMine(w);
-    });
-  }, [mine, view]);
+      if (w.name !== mine?.name || w.several !== mine.several || w.org !== mine.org) setMine(w);
+    };
+    show();
+    return onWalls(show);
+  }, [mine, own]);
   const viewing = !!view && "ids" in view;
   const leaveView = () => {
     history.pushState(null, "", location.pathname + location.search);
     setView(null);
+    setOwn(true);
     setSaved(showOwn());
   };
   // The link for the wall as it is: its catalogue services and the parts chosen of them. Or the same wall as an <iframe>
@@ -406,6 +421,7 @@ export default function Home() {
     if (s) setSelected(s);
     q.delete("service");
     history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `setSelected` is new on every render
   }, [sources]);
 
   // Each service's last good read of the feed's 30 days, with the snapshot entry it was read against. Kept for the page load.
@@ -570,7 +586,7 @@ export default function Home() {
   }, [all, now]);
 
   const remove = (s: Source) => {
-    edit((x) => ({ ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) }));
+    edit((x) => withVendor(x, s.id, false));
     setSelected(null);
   };
   // Put one service where another is now. The whole wall's order is saved, so nothing else shifts when a service is added later.
@@ -739,15 +755,16 @@ export default function Home() {
     );
 
   // The app's sidebar (components/app-shell.tsx), except where the wall must look as it always has: wall (TV) mode, an
-  // embed, a view link and full screen. Not before the address has been read (saved is set then), so the page's first
+  // embed, a view link and full screen. Not before the address has been read (`own` or `saved` is set then), so the page's first
   // HTML, which every one of those also gets, has no sidebar either. ponytail: so a normal visit gains the 3rem icon rail
   // just after loading, a small shift; rendering it in that HTML would flash it on TV screens and embeds instead.
-  const shell = !!saved && !wall && !embed && !viewing && !fullscreen;
+  const shell = (own || !!saved) && !wall && !embed && !viewing && !fullscreen;
   const page = (
     // Locked to the viewport on desktop so it can sit on a wall screen without scrolling. Below 640px the phone layout fits one screen itself.
+    // On desktop it gives way to the line under it, if there is one (components/account-walls.tsx).
     // In wall mode it is locked at every size, and scaled: its height is divided by the scale so it still fills the screen once scaled.
     <div
-      className={cn("flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden", wall && "min-h-0 overflow-hidden")}
+      className={cn("flex min-h-dvh flex-col lg:h-dvh lg:min-h-0 lg:overflow-hidden", wall && "min-h-0 overflow-hidden")}
       style={wall ? { zoom, height: `calc(100dvh / ${zoom})` } : undefined}
     >
       {wall && !embed && (
@@ -918,7 +935,7 @@ export default function Home() {
                     style={{ "--cols": grid.cols, "--rows": grid.rows } as React.CSSProperties}
                   >
                     {tiles.map((s, i) => (
-                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen && !viewing && !wall} onOpen={() => setSelected(s)} />
+                      <Tile key={s.id} source={s} result={results[s.id]} tick={tick} box={grid.box} index={i} movable={!!saved && !fullscreen && !viewing && !wall && mayEdit} onOpen={() => setSelected(s)} />
                     ))}
                   </div>
                   </DragDropProvider>
@@ -1089,13 +1106,13 @@ export default function Home() {
         source={selected}
         result={selected ? raw[selected.id] : undefined}
         pins={(selected && pins?.[selected.id]) || []}
-        onPins={viewing || wall ? undefined : (next) => selected && edit((x) => ({ ...x, pins: { ...x.pins, [selected.id]: next } }))}
+        onPins={viewing || wall || !mayEdit ? undefined : (next) => selected && edit((x) => ({ ...x, pins: { ...x.pins, [selected.id]: next } }))}
         now={now}
         onClose={() => setSelected(null)}
-        onRemove={viewing || wall ? undefined : remove}
+        onRemove={viewing || wall || !mayEdit ? undefined : remove}
         // For keyboards and phones, and for chips, which cannot be dragged: step a service one place along the wall.
         // Steps among the tiles and chips as shown. A service with an open incident sits in its own card above, out of the order.
-        onMove={fullscreen || viewing || wall || !selected || !ordered.includes(selected) ? undefined : (by) => {
+        onMove={fullscreen || viewing || wall || !mayEdit || !selected || !ordered.includes(selected) ? undefined : (by) => {
           const to = ordered[ordered.indexOf(selected) + by];
           if (to) place(selected.id, to.id);
         }}
@@ -1104,7 +1121,7 @@ export default function Home() {
     </div>
   );
   return (
-    <AppShell here="wall" off={!shell}>
+    <AppShell here="wall" off={!shell} others={!own}>
       {page}
     </AppShell>
   );

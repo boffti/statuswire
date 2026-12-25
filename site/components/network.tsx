@@ -11,7 +11,7 @@ type Feature = { name: string; what: string; label?: string; extra?: string };
 const ALWAYS = {
   wall: {
     name: "Your wall",
-    what: "Loads the page from wherever your wall lives. Your walls stay in your browser, never on a server.",
+    what: "Loads the page from wherever your wall lives. Without an account, your walls stay in your browser.",
     label: "your wall's address",
     extra: "A copy you run with its server also fetches, for you, the status pages that refuse a browser, and keeps nothing.",
   },
@@ -126,7 +126,7 @@ const SUMMARY = [
   [
     "Stores",
     [
-      "Your walls, in your browser.",
+      "Your walls, in your browser. If you sign in, on the server of the wall you signed in to.",
       "No account and no cookie by default.",
       "A copy you run has accounts only if you turn sign-in on, kept in its own database. The hosted wall has sign-in, but takes no new accounts.",
     ],

@@ -31,7 +31,7 @@ export function AccountChip({ sidebar }: { sidebar: boolean }) {
       <MenuPopup align="end" className="min-w-48">
         <div className="truncate px-2 py-1.5 text-xs text-muted-foreground">{me.user.email}</div>
         <MenuLinkItem href="/settings/profile">{T.chip.account}</MenuLinkItem>
-        <MenuItem onClick={signOut}>{T.chip.signOut}</MenuItem>
+        <MenuItem onClick={() => signOut(() => location.reload())}>{T.chip.signOut}</MenuItem>
       </MenuPopup>
     </Menu>
   );

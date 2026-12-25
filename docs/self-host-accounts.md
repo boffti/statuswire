@@ -4,9 +4,9 @@ statuswire runs in one of three modes, set with `MODE` when the wall is built an
 
 | Mode | Who signs in | What runs |
 | --- | --- | --- |
-| `open` (the default) | Nobody. A wall lives in the browser. | Only the static wall. No database, no account code, no `/api` routes but `/api/health`. |
+| `open` (the default) | Nobody. Walls live in the browser. | Only the static wall. No database, no account code, no `/api` routes but `/api/health`. |
 | `owner` | You, and nobody new: sign-up is always closed. | The static wall plus the accounts server. |
-| `accounts` | Anyone who signs up, if `SIGNUP=open`. Closed by default. | The static wall plus the accounts server. |
+| `accounts` | Anyone who signs up, if `SIGNUP=open`. Closed by default. | The static wall plus the accounts server, which also keeps each organization's walls. |
 
 In Owner and Accounts modes people sign in with a six-digit code sent by email, and with Google or GitHub if you set them up. There are no passwords. The code is typed into the page that asked for it and works only in that browser. Each person gets a personal organization and is its Owner. Organization roles are Owner, Admin, Member and Viewer; each organization has exactly one Owner.
 
@@ -14,9 +14,10 @@ In Accounts mode people can make more organizations and invite others:
 
 | Who | What they can do in an organization |
 | --- | --- |
-| Owner | Everything: rename it, hand it over to another member, delete it, and invite, change and remove Admins, Members and Viewers. The Owner cannot leave without handing over first. |
-| Admin | Invite, change and remove Members and Viewers. Not other Admins, and not the Owner. |
-| Member, Viewer | See who is in it, and leave. |
+| Owner | Everything: rename it, hand it over to another member, delete it, and invite, change and remove Admins, Members and Viewers. Add, change and delete its walls. The Owner cannot leave without handing over first. |
+| Admin | Invite, change and remove Members and Viewers. Not other Admins, and not the Owner. Add, change and delete its walls. |
+| Member | Add, change and delete its walls, see who is in it, and leave. |
+| Viewer | Look at its walls, see who is in it, and leave. |
 
 Nobody can change their own role. An organization cannot be left or deleted by someone who has no other. Handing over makes the old Owner an Admin.
 

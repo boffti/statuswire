@@ -3,9 +3,9 @@
 // The whole catalogue as a grid of cards, to search and add from: every vendor with its logo, category and (with a feed
 // service) what its page says now, which walls it is on, and a box for pasting any feed. With one wall a press adds to it;
 // with several the button lists them to pick from. Changes go through lib/wall-store.ts only.
-// Reads: the bundled catalogue, this browser's walls, and with NEXT_PUBLIC_FEEDS_URL set the feed service's current.json
-// and logos (the same files the wall reads). Stores: the walls, in this browser. Sends: a pasted feed address is read
-// to check it.
+// Reads: the bundled catalogue, the person's walls, and with NEXT_PUBLIC_FEEDS_URL set the feed service's current.json
+// and logos (the same files the wall reads). Stores: the walls, through lib/walls.ts. Sends: a pasted feed address is read
+// to check it. A Viewer of an organization can look, and is told once why there is nothing to press.
 import { CheckIcon, ChevronDownIcon, PlusIcon, RssIcon, SearchIcon, XIcon } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
@@ -19,10 +19,14 @@ import { toastManager } from "@/components/ui/toast";
 import { LABEL, Logo, Signal } from "@/components/wall";
 import { POPULAR, type Source } from "@/lib/feeds";
 import { LIVE, loadSeeds } from "@/lib/live";
+import { T } from "@/lib/accounts-text";
 import { currentState, type State } from "@/lib/parse";
 import { cn } from "@/lib/utils";
 import { changeWall, checkFeed, customOf, findVendors, onWall, putBack, siteOf, titleOf, withSource } from "@/lib/wall-store";
-import { contents, find, load, onWalls, type Wall, wallsSnapshot } from "@/lib/walls";
+import { contents, find, load, onWalls, useCanEdit, useScoped, useWallsOrganization, type Saved, type Wall, wallsSnapshot } from "@/lib/walls";
+
+// Only in a build with Accounts mode (fixed at build time), so any other leaves out these words.
+const viewer = process.env.NEXT_PUBLIC_MODE === "accounts" ? T.walls.viewer : null;
 
 const CATEGORIES = Object.entries(Object.groupBy(POPULAR, (p) => p.category))
   .map(([c, l]) => ({ value: c, label: c, n: l!.length }))
@@ -33,31 +37,34 @@ const countOf = (w: Wall) => w.ids.length + w.custom.length;
 const PAGE = 24;
 
 export function Catalog() {
-  // This browser's walls, read again when they change here or in another tab. null until the page has loaded; "" in a
+  // The walls, read again when they change here, in another tab or on another computer. null until they are known; "" in a
   // browser that blocks saved data, where nothing can be added.
   const raw = useSyncExternalStore(onWalls, wallsSnapshot, () => null);
   const state = useMemo(() => (raw ? load(null, raw, () => "").state : null), [raw]);
   const walls = state?.walls ?? NO_WALLS;
   const several = walls.length > 1;
+  const org = useWallsOrganization();
+  const mayEdit = useCanEdit();
   const [q, setQ] = useState("");
   const [picked, setCategory] = useState("all"); // "all", a category, or "wall:" and a wall's id
   const only = walls.find((w) => `wall:${w.id}` === picked); // one wall: only what is on it now, your own feeds included
   const byWall = !!only;
   const category = picked.startsWith("wall:") && !only ? "all" : picked; // that wall was deleted in another tab
-  const [held, setHeld] = useState<Source | null>(null); // its list of walls is open: its card stays, whatever is unticked
+  const [held, setHeld, at, still] = useScoped<Source | null>(null); // its list of walls is open: its card stays, whatever is unticked
   const [states, setStates] = useState<Record<string, State> | null>(null); // null: no reading (no feed service, or not yet)
   const search = useRef<HTMLInputElement>(null);
 
   // False: that wall is gone, deleted in another tab. Taking one off can be undone: a pasted feed's address, or the parts
   // chosen, may be kept nowhere else.
   const put = (p: Source, wall: string, on: boolean) => {
+    const change = (f: (s: Saved) => Saved) => (still() ? changeWall(wall, f) : null); // else they are somebody else's by now
     const w = walls.find((x) => x.id === wall);
-    const after = changeWall(wall, (s) => withSource(s, p, on));
+    const after = change((s) => withSource(s, p, on));
     if (!on && w) {
       const was = contents(w);
-      toastManager.add({ title: `${p.name} removed from ${several ? titleOf(w) : "your wall"}`, actionProps: { children: "Undo", onClick: () => void changeWall(wall, (s) => putBack(s, p, was)) } });
+      toastManager.add({ title: `${p.name} removed from ${several ? titleOf(w) : "your wall"}`, actionProps: { children: "Undo", onClick: () => void change((s) => putBack(s, p, was)) } });
     }
-    return !!find(after, wall);
+    return !!after && !!find(after, wall);
   };
   const feedTo = { walls, current: state?.current ?? "", onAdd: (p: Source, wall: string) => put(p, wall, true) };
 
@@ -106,7 +113,7 @@ export function Catalog() {
     <div className="mx-auto w-full max-w-6xl px-5 pb-8 max-sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
         <p className="text-sm text-muted-foreground">
-          {POPULAR.length} status pages ready to add, or paste your own.{" "}
+          {viewer && org && !mayEdit ? viewer(org) : `${POPULAR.length} status pages ready to add, or paste your own.`}{" "}
           {raw === "" && <span className="text-foreground">This browser blocks saved data, so nothing can be added to a wall.</span>}
           {walls.length === 1 && (
             <button type="button" onClick={() => setCategory(`wall:${walls[0].id}`)} className="text-foreground underline-offset-4 hover:underline">
@@ -114,7 +121,7 @@ export function Catalog() {
             </button>
           )}
         </p>
-        <FeedDialog {...feedTo} />
+        {mayEdit && <FeedDialog key={at} {...feedTo} />}
       </div>
 
       {/* Search stays in reach while the cards scroll beneath it. */}
@@ -163,9 +170,11 @@ export function Catalog() {
             </Button>
           )}
           {/* Where a search comes up empty is where a pasted feed is wanted, so the form is right here. */}
-          <div className="mx-auto mt-6 max-w-3xl px-4 text-left">
-            <CustomFeed {...feedTo} />
-          </div>
+          {mayEdit && (
+            <div className="mx-auto mt-6 max-w-3xl px-4 text-left">
+              <CustomFeed key={at} {...feedTo} />
+            </div>
+          )}
         </div>
       ) : (
         // Boxed cells on hairlines, like the wall's chips: each cell draws its right and bottom edge, so a short last row
@@ -173,7 +182,7 @@ export function Catalog() {
         <ul role="list" className="grid grid-cols-1 border-t border-l sm:grid-cols-2 lg:grid-cols-3" aria-label="Vendors">
           {list.slice(0, shown).map((p) => (
             <li key={p.id} className="flex scroll-mt-24 border-r border-b">
-              <VendorCard source={p} walls={walls} live={!!states} state={states?.[p.id]} onPut={(wall, on) => put(p, wall, on)} onList={(open) => setHeld(open ? p : null)} />
+              <VendorCard key={at} source={p} walls={walls} live={!!states} state={states?.[p.id]} onPut={mayEdit ? (wall, on) => put(p, wall, on) : undefined} onList={(open) => setHeld(() => (open ? p : null))} />
             </li>
           ))}
         </ul>
@@ -189,7 +198,7 @@ export function Catalog() {
   );
 }
 
-function VendorCard({ source: p, walls, live, state, onPut, onList }: { source: Source; walls: Wall[]; live: boolean; state?: State; onPut: (wall: string, on: boolean) => void; onList: (open: boolean) => void }) {
+function VendorCard({ source: p, walls, live, state, onPut, onList }: { source: Source; walls: Wall[]; live: boolean; state?: State; onPut?: (wall: string, on: boolean) => void; onList: (open: boolean) => void }) {
   const custom = p.category === "Custom";
   const has = walls.filter((w) => onWall(w, p.id));
   const on = has.length > 0;
@@ -227,7 +236,9 @@ function VendorCard({ source: p, walls, live, state, onPut, onList }: { source: 
         <span className="truncate text-xs text-muted-foreground">{custom ? "Your own feed" : p.category}</span>
         {/* Several walls: a list of them, ticked where it is. It stays open, so one visit can put it on more than one.
             One wall: a toggle that says "On wall" while it is, and offers to take it off on hover or focus. */}
-        {walls.length > 1 ? (
+        {!onPut ? (
+          on && <span className="truncate text-xs text-muted-foreground">On {has.map(titleOf).join(", ")}</span>
+        ) : walls.length > 1 ? (
           <Menu onOpenChange={onList}>
             <MenuTrigger render={<Button variant={on ? "secondary" : "outline"} size="sm" className="min-w-0" />} aria-label={on ? `${p.name} is on ${has.map(titleOf).join(", ")}. Choose walls` : `Add ${p.name} to a wall`}>
               {on ? <CheckIcon strokeWidth={2} /> : <PlusIcon strokeWidth={1.5} />}

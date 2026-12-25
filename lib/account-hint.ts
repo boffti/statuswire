@@ -19,6 +19,17 @@ export const readHint = () => {
   }
 };
 
+// Whether anyone can be signed in here at all, sign-up open or not: every way in goes through a page that sets this. The
+// walls wait for /api/me only then, so for everyone else the wall shows at once (lib/walls.ts). lib/walls.ts is in every
+// build, and the mode is checked here so that an Open one leaves out the key as well.
+export const usedSignIn = () => {
+  try {
+    return process.env.NEXT_PUBLIC_MODE === "accounts" && localStorage.getItem(KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 export function hintAccount(on: boolean) {
   try {
     if (on === (localStorage.getItem(KEY) === "1")) return;
@@ -36,6 +47,10 @@ export function saidSignedOut() {
   signedOut = true;
   dispatchEvent(new Event(KEY));
 }
+
+// Another tab signed out, or deleted the account. With sign-up open the hint does not change here then, and a tab that
+// slept through it, and through the next person's sign-in, finds the hint as it was: what happened is what tells.
+export const onSignedOutElsewhere = (f: () => void) => addEventListener("storage", (e) => e.key === KEY && e.newValue === null && f());
 
 export const subscribeHint = (f: () => void) => {
   addEventListener("storage", f);

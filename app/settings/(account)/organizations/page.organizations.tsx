@@ -3,7 +3,8 @@
 // Every organization this person belongs to, making another, and the invitations sent to their address.
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
-import { Confirm, done, openOrganization, Pending, Problem, Row, Rows, Section, useAccount } from "@/components/settings";
+import { Confirm, done, Pending, Problem, Row, Rows, Section, useAccount } from "@/components/settings";
+import { leaveFrom, openOrganization } from "@/components/sign-out";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
@@ -30,15 +31,18 @@ export default function OrganizationsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const data = organizations.data;
 
-  async function run(id: string, f: () => Promise<Answer>) {
-    setBusy(id);
-    const r = await f();
+  const answered = (r: Answer) => setRefused(r.ok ? null : r);
+  async function open(o: Organization) {
+    setBusy(o.id);
+    await openOrganization(o.id, answered);
     setBusy(null);
-    setRefused(r.ok ? null : r);
-    return r.ok;
   }
   async function join(i: Invitation) {
-    if (await run(i.id, () => api(`${INVITATIONS}/${encodeURIComponent(i.id)}/accept`, {}))) done(O.joined(i.organization));
+    setBusy(i.id);
+    const r = await api(`${INVITATIONS}/${encodeURIComponent(i.id)}/accept`, {});
+    setBusy(null);
+    answered(r);
+    if (r.ok) done(O.joined(i.organization));
     await ask(INVITATIONS, ORGANIZATIONS, ME);
   }
 
@@ -61,7 +65,7 @@ export default function OrganizationsPage() {
                   {o.active ? (
                     <span className="text-xs text-muted-foreground">{O.openNow}</span>
                   ) : (
-                    <Button size="sm" variant="outline" aria-label={`${O.open} ${o.name}`} loading={busy === o.id} disabled={!!busy} onClick={() => run(o.id, () => openOrganization(o.id))}>
+                    <Button size="sm" variant="outline" aria-label={`${O.open} ${o.name}`} loading={busy === o.id} disabled={!!busy} onClick={() => open(o)}>
                       {O.open}
                     </Button>
                   )}
@@ -98,16 +102,19 @@ export default function OrganizationsPage() {
   );
 }
 
-const Leave = ({ organization: o }: { organization: Organization }) => (
-  <Confirm
-    trigger={<Button size="sm" variant="outline" aria-label={`${O.leave} ${o.name}`}>{O.leave}</Button>}
-    title={O.leaveTitle(o.name)}
-    text={O.leaveWhat}
-    go={O.leave}
-    act={() => api(`/api/organizations/${encodeURIComponent(o.id)}/leave`, {})}
-    after={() => ask(ORGANIZATIONS, ME)}
-  />
-);
+function Leave({ organization: o }: { organization: Organization }) {
+  const leave = () => api(`/api/organizations/${encodeURIComponent(o.id)}/leave`, {});
+  return (
+    <Confirm
+      trigger={<Button size="sm" variant="outline" aria-label={`${O.leave} ${o.name}`}>{O.leave}</Button>}
+      title={O.leaveTitle(o.name)}
+      text={O.leaveWhat}
+      go={O.leave}
+      act={(shown) => leaveFrom(shown, leave, o)}
+      after={() => ask(ORGANIZATIONS, ME)}
+    />
+  );
+}
 
 function DeclineInvitation({ invitation: i, after }: { invitation: Invitation; after: () => unknown }) {
   return (
@@ -136,11 +143,10 @@ function NewOrganization({ open, onClose }: { open: boolean; onClose: () => void
             e.preventDefault();
             setBusy(true);
             const r = await api<{ id: string }>("/api/organizations", { name: name.trim() });
-            const opened = r.ok && (await openOrganization(r.data.id)).ok;
+            if (r.ok) await openOrganization(r.data.id, (x) => x.ok && router.push("/settings/members"));
             setBusy(false);
             if (!r.ok) return setRefused(r);
             onClose();
-            if (opened) router.push("/settings/members");
           }}
         >
           <DialogHeader>

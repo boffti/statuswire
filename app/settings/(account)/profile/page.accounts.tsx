@@ -2,6 +2,7 @@
 
 // The signed-in person: their name, their address, since when, and deleting their account.
 import { Confirm, hasOrganizations, NameRow, Row, Rows, Section, useAccount } from "@/components/settings";
+import { leaveFrom } from "@/components/sign-out";
 import { Button } from "@/components/ui/button";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "@/components/ui/preview-card";
 import { hintAccount } from "@/lib/account-hint";
@@ -67,7 +68,7 @@ export default function Profile() {
               }
               go={P.delete}
               keep={P.deleteKeep}
-              act={() => api("/api/account/delete", {})}
+              act={(shown) => leaveFrom(shown, () => api("/api/account/delete", {}))}
               after={() => {
                 onDeleted();
                 hintAccount(false); // back to the plain wall (lib/account-hint.ts)

@@ -220,7 +220,9 @@ describe(`accounts on ${runtime}`, () => {
       assert.equal(after.slug, before.slug, "the slug is not changed");
       assert.ok(named(after));
       const me = await call(open, "/api/me", { cookie: await cookieOf(ctx) });
-      assert.deepEqual(me.body.organization, { name: "Acme Ops", role: "owner", named: true });
+      const { id, ...organization } = me.body.organization as { id: string };
+      assert.ok(id);
+      assert.deepEqual(organization, { name: "Acme Ops", role: "owner", named: true });
       // The welcome page does not show again, even when opened by hand.
       await page.goto(`${open.base}/welcome`);
       await page.waitForURL(`${open.base}/`);

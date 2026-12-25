@@ -10,11 +10,10 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Named } from "@/components/app-shell";
-import { signOut } from "@/components/sign-out";
-import { api, initials, type Organizations, said } from "@/lib/accounts-api";
-import { ask, ME, ORGANIZATIONS, useAnswer } from "@/lib/answers";
+import { openOrganization, signOut } from "@/components/sign-out";
+import { initials, type Organizations, said } from "@/lib/accounts-api";
+import { ORGANIZATIONS, useAnswer } from "@/lib/answers";
 import { T } from "@/lib/accounts-text";
-import { toastManager } from "@/components/ui/toast";
 import { signInHref, useMe } from "@/lib/use-me";
 
 export function ShellOrg() {
@@ -25,11 +24,6 @@ export function ShellOrg() {
   const [open, setOpen] = useState(false);
   // Asked for when the menu first opens, so a page load costs nothing extra.
   const { data, problem } = useAnswer<Organizations>(open ? ORGANIZATIONS : null);
-  async function change(id: string) {
-    const r = await api(`/api/organizations/${encodeURIComponent(id)}/open`, {});
-    if (!r.ok) toastManager.add({ title: said(r), type: "error" });
-    await ask(ME, ORGANIZATIONS);
-  }
   if (!org)
     return (
       <Named label={T.appName}>
@@ -55,7 +49,7 @@ export function ShellOrg() {
       </MenuTrigger>
       <MenuPopup align="start" className="w-64">
         {data ? (
-          <MenuRadioGroup value={data.organizations.find((o) => o.active)?.id ?? null} onValueChange={(id: string) => void change(id)}>
+          <MenuRadioGroup value={data.organizations.find((o) => o.active)?.id ?? null} onValueChange={(id: string) => void openOrganization(id)}>
             {data.organizations.map((o) => (
               <MenuRadioItem key={o.id} value={o.id} closeOnClick>
                 <span className="grid min-w-0 py-0.5 leading-tight">
@@ -111,7 +105,7 @@ export function ShellPerson() {
           </MenuTrigger>
           <MenuPopup side="top" align="start" className="min-w-56">
             <MenuLinkItem href="/settings/profile">{T.chip.account}</MenuLinkItem>
-            <MenuItem onClick={signOut}>{T.chip.signOut}</MenuItem>
+            <MenuItem onClick={() => signOut(() => location.reload())}>{T.chip.signOut}</MenuItem>
           </MenuPopup>
         </Menu>
       </SidebarMenuItem>

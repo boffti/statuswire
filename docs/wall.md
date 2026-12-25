@@ -39,7 +39,15 @@ The wall reports what the vendors wrote and when. It does not say what caused wh
 
 ## Your list
 
-Your vendor list lives in your browser. There is nothing to sign up for, and no server keeps the list, unless you set up an [alert](alerts.md): the feed service then keeps the services it covers. Accounts are optional: a copy you host can [turn them on](self-host-accounts.md), and sign-up on the hosted wall is closed.
+Without an account, your walls live in your browser. There is nothing to sign up for, and no server keeps the list, unless you set up an [alert](alerts.md): the feed service then keeps the services it covers. Accounts are optional: a copy you host can [turn them on](self-host-accounts.md), and sign-up on the hosted wall is closed.
+
+**Signed in, your walls are the same on every computer.** On a copy in Accounts mode they belong to the organization you have open, and everyone in it sees the same walls. Opening another organization shows its walls instead.
+
+- **Walls you made before signing in** are not uploaded by themselves. The wall asks whether to copy them. After "Not now", the Walls page keeps a Copy button. Either way they stay in this browser, and show again when you sign out.
+- **Who can change them.** The Owner, Admins and Members add, change and delete walls. A Viewer looks at them. Deleting a wall deletes it for everyone in the organization.
+- **A change made elsewhere** shows when you open the page, when you come back to it, and within about 5 minutes on a screen left open. If two people change one wall at the same time, both changes are kept; where they changed the same thing, the last one saved stays.
+- **Without a connection** the wall still shows and can be changed. A line at the bottom says the changes are not saved yet, and they are sent when the server can be reached.
+- **Which wall is on the screen** is each browser's own choice.
 
 In **Catalog**, search by name or browse by category. Every entry was checked to return a working feed. You can also paste any RSS or Atom status feed of your own.
 

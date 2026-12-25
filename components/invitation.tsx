@@ -7,6 +7,7 @@
 // anyone but the person invited.
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { openOrganization, signOut } from "@/components/sign-out";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
@@ -55,19 +56,17 @@ export function InvitationPage() {
     setRefused(null);
     const r = await api<{ organizationId: string }>(`/api/invitations/${encodeURIComponent(i.id)}/${how === "join" ? "accept" : "decline"}`, {});
     // Joined, but not opened: the sidebar can still switch to it, so that is not worth an error here.
-    if (r.ok && how === "join") await api(`/api/organizations/${encodeURIComponent(r.data.organizationId)}/open`, {});
+    if (r.ok && how === "join") await openOrganization(r.data.organizationId, () => {});
     setBusy(null);
     if (r.ok) return setShown(how === "join" ? { kind: "joined", organization: i.organization } : { kind: "declined" });
     if (r.data.error === "not_found") return setShown({ kind: "over", me: null });
     setRefused(r);
   }
 
-  async function signOut() {
+  async function change() {
     setBusy("switch");
-    const r = await api("/api/auth/sign-out", {});
-    if (r.ok) return void location.assign(signInPage());
+    await signOut(() => location.assign(signInPage()), setRefused);
     setBusy(null);
-    setRefused(r);
   }
 
   const wall = <Button variant="outline" render={<Link href="/" />}>{T.backToWall}</Button>;
@@ -128,7 +127,7 @@ export function InvitationPage() {
       ) : (
         <>
           <p className="text-sm break-words text-muted-foreground">{I.someoneElse(me.user.email, i.email)}</p>
-          <Button variant="outline" loading={busy === "switch"} onClick={signOut}>{I.switch}</Button>
+          <Button variant="outline" loading={busy === "switch"} onClick={change}>{I.switch}</Button>
         </>
       )}
     </Panel>

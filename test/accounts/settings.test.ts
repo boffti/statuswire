@@ -363,7 +363,7 @@ describe(`account settings on ${runtime}`, () => {
     // Kim deletes it.
     await k.getByRole("link", { name: "General" }).click();
     await button(k, "Delete organization").click();
-    await dialog(k).getByText("Northwind Story and its waiting invitations are removed now").waitFor();
+    await dialog(k).getByText("Northwind Story, its walls and its waiting invitations are removed now").waitFor();
     await dialog(k).getByRole("button", { name: "Delete organization" }).click();
     await k.waitForURL(`${s.base}/settings/organizations`);
     await row(k, "Northwind Story").waitFor({ state: "detached" });

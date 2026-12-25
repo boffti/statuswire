@@ -32,7 +32,7 @@ describe(`start-up on ${runtime}`, () => {
     if (runtime === "node") {
       const loaded = readFileSync(seen, "utf8");
       assert.match(loaded, /server\/app\.ts/, "the log saw the server start");
-      assert.doesNotMatch(loaded, /better-auth|drizzle|better-sqlite3|nodemailer|aws4fetch|server\/(accounts|auth|schema|organizations|organization-routes)\.ts/);
+      assert.doesNotMatch(loaded, /better-auth|drizzle|better-sqlite3|nodemailer|aws4fetch|server\/(accounts|auth|schema|organizations|organization-routes|wall-routes)\.ts/);
     }
   });
 

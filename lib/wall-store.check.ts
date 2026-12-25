@@ -13,7 +13,7 @@ assert.deepEqual(added.ids, ["github", "vercel"]);
 assert.equal(withVendor(added, "vercel", true), added, "adding twice changes nothing");
 const off = withVendor(added, "github", false);
 assert.deepEqual(off.ids, ["vercel"]);
-assert.deepEqual(off.pins?.github, [], "its pinned parts go with it");
+assert.deepEqual(off.pins, {}, "its pinned parts go with it, and so does its key");
 assert.deepEqual(off.order, []);
 assert.deepEqual(putBack(off, POPULAR.find((p) => p.id === "github")!, added), { ...added, ids: ["vercel", "github"] }, "undo brings back its parts and its place");
 const feedOnly: Saved = { ids: [], custom: [custom] };
@@ -23,6 +23,8 @@ const mine = withCustom(s, custom);
 assert.ok(onWall(mine, custom.id));
 assert.equal(withCustom(mine, custom), mine, "the same feed is not kept twice");
 assert.ok(!onWall(withVendor(mine, custom.id, false), custom.id), "a pasted feed comes off too");
+const arranged: Saved = { ...mine, pins: { [custom.id]: [] }, order: [custom.id, "github"] };
+assert.ok(!JSON.stringify(withVendor(arranged, custom.id, false)).includes(custom.url), "and nothing of its address stays behind");
 
 assert.ok(findVendors(POPULAR, "git", "all").some((p) => p.id === "github"));
 assert.ok(findVendors(POPULAR, "GITHUBSTATUS", "all").some((p) => p.id === "github"), "domain, any case");

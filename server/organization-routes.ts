@@ -14,10 +14,10 @@ export const Problem = z.object({ error: z.string(), retryAfter: z.number().opti
 const ID = z.string().min(1).max(64);
 const GIVEN_ROLE = z.enum(["admin", "member", "viewer"]);
 const NOTHING = z.object({}).strict();
-const Ok = z.object({ ok: z.literal(true) });
+export const Ok = z.object({ ok: z.literal(true) });
 const Invitation = z.object({ id: z.string(), organization: z.string(), role: z.string(), from: z.string(), email: z.string(), expiresAt: z.string() });
 
-const json = <T extends z.ZodType>(schema: T, description: string) => ({ content: { "application/json": { schema } }, description });
+export const json = <T extends z.ZodType>(schema: T, description: string) => ({ content: { "application/json": { schema } }, description });
 const problems = {
   400: json(Problem, "The request cannot be used"),
   401: json(Problem, "Not signed in"),
@@ -27,7 +27,9 @@ const problems = {
   429: json(Problem, "Too many"),
 };
 
-function route<M extends "get" | "post", P extends string, A extends z.ZodType, B extends z.ZodType = typeof NOTHING>(method: M, path: P, summary: string, answer: A, body?: B) {
+type Answers = Record<number, ReturnType<typeof json>>;
+// more: answers of this route's own, beside or in place of the ones in problems.
+export function route<M extends "get" | "post", P extends string, A extends z.ZodType, B extends z.ZodType = typeof NOTHING, R extends Answers = Record<never, never>>(method: M, path: P, summary: string, answer: A, body?: B, more?: R) {
   const params = z.object(Object.fromEntries([...path.matchAll(/\{(\w+)\}/g)].map((m) => [m[1], ID])));
   return createRoute({
     method,
@@ -37,11 +39,11 @@ function route<M extends "get" | "post", P extends string, A extends z.ZodType, 
       params: typeof params;
       body: { content: { "application/json": { schema: B } }; required: true };
     },
-    responses: { 200: json(answer, "Done"), ...problems },
+    responses: { 200: json(answer, "Done"), ...problems, ...(more as R) },
   });
 }
 
-const org = "/api/organizations/{id}";
+export const org = "/api/organizations/{id}";
 const routes = {
   list: route("get", "/api/organizations", "The signed-in person's organizations", z.object({ organizations: z.array(z.object({ id: z.string(), name: z.string(), role: z.string(), people: z.number(), active: z.boolean() })), canCreate: z.boolean() })),
   create: route("post", "/api/organizations", "Make an organization, as its Owner. Does not open it.", z.object({ ok: z.literal(true), id: z.string(), name: z.string() }), z.object({ name: z.string().max(1000) }).strict()),
@@ -87,6 +89,9 @@ type Kit = {
   post: (to: string, message: Email) => void;
 };
 
+// The gate and the answers to a refusal, for the routes in wall-routes.ts.
+export type OrganizationKit = ReturnType<typeof addOrganizationRoutes>;
+
 export function addOrganizationRoutes(app: OpenAPIHono, kit: Kit) {
   const { orgs } = kit;
   const signedOut = (c: Context) => c.json({ error: "signed_out" }, 401);
@@ -96,10 +101,13 @@ export function addOrganizationRoutes(app: OpenAPIHono, kit: Kit) {
     return c.json({ error: "too_many_requests", retryAfter }, 429);
   };
 
-  // Who is asking, then the gate, then (for what cannot be undone) a recent sign-in.
-  async function enter(c: Context, orgId: string, permission: Permission, needs: { fresh?: boolean } = {}) {
+  // Who is asking, then the gate, then (for what cannot be undone) a recent sign-in. as: who the page takes them for,
+  // since another tab can have signed somebody else in after the page was opened.
+  async function enter(c: Context, orgId: string, permission: Permission, needs: { fresh?: boolean; as?: string } = {}) {
     const who = await kit.person(c);
     if (!who) return { no: signedOut(c) };
+    // Before anything is said about the organization: "not found" would be about somebody else's place in it.
+    if (needs.as !== undefined && needs.as !== who.userId) return { no: refuse(c, { ok: false, status: 409, error: "someone_else" }) };
     const r = await orgs.enter(who.userId, orgId, permission);
     if (!r.ok) {
       log("warn", "organization_refused", { userId: who.userId, permission, reason: r.error });
@@ -300,4 +308,6 @@ export function addOrganizationRoutes(app: OpenAPIHono, kit: Kit) {
     log("info", "invitation_declined", { userId: who.userId, invitationId: id });
     return c.json({ ok: true as const }, 200);
   });
+
+  return { enter, refuse };
 }

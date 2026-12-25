@@ -41,6 +41,17 @@ export const LIMITS = {
   invitationSeconds: 7 * 24 * 60 * 60,
   // Invitations an organization can have waiting at one time.
   invitationsWaiting: 50,
+  // Walls an organization can keep.
+  wallsPerOrganization: 50,
+  // Requests that made walls, remembered for each organization so that one sent twice makes one wall. The newest stay.
+  wallRequests: 1000,
+  // The longest wall name, in code points. A longer one is cut (wall-routes.ts).
+  wallNameMax: 100,
+  // What one wall can hold: services from the catalogue (969 when this was written), pasted feeds, chosen parts over
+  // all its services, the characters in one part, name or category and in one address, and the bytes of all of it as
+  // JSON. The last is the one a real wall would meet: every service there is, in an order of its own, takes 21 KB. It
+  // also bounds the list of walls, which holds them all: 50 of 32 KB.
+  wall: { services: 1000, feeds: 50, parts: 1000, textLength: 500, addressLength: 2048, bytes: 32 * 1024 },
   // Invitation emails (sending one again counts) in a day: sent by one person, sent for one organization, and sent to
   // one address by anyone.
   invitationsPerPerson: { max: 20, window: 24 * 60 * 60 },

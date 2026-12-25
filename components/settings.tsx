@@ -217,7 +217,7 @@ export const outdated = (r: Answer) => ["not_found", "changed_meanwhile", "not_a
 
 // Asks before something is removed, and stays open with the reason when the server refuses. For what needs a recent
 // sign-in, the server's sign_in_again turns the dialog into signing in again, and then back into the question.
-export function Confirm({ trigger, title, text, go, keep, act, after }: { trigger: ReactElement; title: string; text: ReactNode; go: string; keep?: string; act: () => Promise<Answer>; after: () => unknown }) {
+export function Confirm({ trigger, title, text, go, keep, act, after }: { trigger: ReactElement; title: string; text: ReactNode; go: string; keep?: string; act: (shown: Answer | null) => Promise<Answer>; after: () => unknown }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<Answer | null>(null);
@@ -252,7 +252,7 @@ export function Confirm({ trigger, title, text, go, keep, act, after }: { trigge
               onClick={async () => {
                 setBusy(true);
                 reset();
-                const r = await act();
+                const r = await act(refused);
                 setBusy(false);
                 if (!r.ok) {
                   setRefused(r);
@@ -338,12 +338,6 @@ export function SignInAgain({ onDone }: { onDone?: () => void }) {
 }
 
 // ---------- organizations ----------
-
-export async function openOrganization(id: string): Promise<Answer> {
-  const r = await api(`/api/organizations/${encodeURIComponent(id)}/open`, {});
-  await ask(ME, ORGANIZATIONS);
-  return r;
-}
 
 // For the screens about one organization: the one that is open.
 export function WithOrganization({ children }: { children: (o: Organization, all: Organization[]) => ReactNode }) {

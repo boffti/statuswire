@@ -63,7 +63,7 @@ export const T = {
     unreachableTitle: "This did not load",
     tryAgain: "Try again",
     goneTitle: "Your account is deleted",
-    gone: "The wall in this browser stays as it is.",
+    gone: "This browser’s own walls stay as they are.",
     noOrganizationTitle: "No organization is open",
     noOrganization: "Open one from your list, or make a new one.",
     cancel: "Cancel",
@@ -88,7 +88,7 @@ export const T = {
     deleteTitle: "Delete your account?",
     deleteWhat: "Your profile, your sign-ins on every device and your place in every organization are removed now. There is no undo.",
     deleteWhatOwner: "Your profile and your sign-ins on every device are removed now. There is no undo.",
-    deleteOrgs: "Only you belong to these, so they go too:",
+    deleteOrgs: "Only you belong to these, so they go too, with their walls:",
     deleteKeep: "Keep my account",
   },
 
@@ -170,7 +170,7 @@ export const T = {
     deleteGo: "Delete organization",
     deleteTitle: (name: string) => `Delete ${name}?`,
     deleteWhat: (name: string, others: number) =>
-      `${name} and its waiting invitations are removed now, for you${others ? ` and the ${others === 1 ? "other person" : `${others} other people`} in it` : ""}. There is no undo.`,
+      `${name}, its walls and its waiting invitations are removed now, for you${others ? ` and the ${others === 1 ? "other person" : `${others} other people`} in it` : ""}. There is no undo.`,
     deleted: (name: string) => `${name} is deleted`,
   },
 
@@ -187,7 +187,7 @@ export const T = {
     inviteHint: (days: number) => `We email them a link. It works once, for ${days} days.`,
     email: "Email address",
     role: "Role",
-roleHint: "An Admin can also invite, change and remove Members and Viewers.",
+    roleHint: "An Admin can also invite, change and remove Members and Viewers. A Viewer can look at the walls, not change them.",
     inviteGo: "Send invitation",
     sent: (email: string) => `Invitation sent to ${email}`,
     waiting: "Waiting to join",
@@ -232,6 +232,63 @@ roleHint: "An Admin can also invite, change and remove Members and Viewers.",
     send: "Email me a code",
     sent: (email: string) => `A code is on its way to ${email}. Nothing has changed yet.`,
     done: "You are signed in again. Nothing has changed yet.",
+  },
+
+  // An organization's walls, on the pages that show them (components/account-walls.tsx, components/walls.tsx, app/page.tsx,
+  // app/catalog).
+  walls: {
+    untitled: "Untitled wall",
+    count: (n: number, organization: string) => `${n} ${n === 1 ? "wall" : "walls"} in ${organization}`,
+    // Said once on each page that hides something from a Viewer.
+    viewer: (organization: string) => `You are a Viewer in ${organization}, so you can look at its walls but not change them.`,
+    emptyViewer: "Nobody has added a service to it.",
+    deleteWhat: (organization: string) =>
+      `It goes for everyone in ${organization}, with its services, pasted feeds, chosen parts and order, and cannot be brought back. View links and embeds already copied keep working.`,
+    missingTitle: (organization: string) => `This wall is not in ${organization}`,
+    missing: "It may have been deleted, or belong to another organization.",
+    nameHint: (organization: string) => `What this wall is called for everyone in ${organization}.`,
+
+    // Asked after signing in, and nothing is sent without a yes.
+    ask: (n: number, to: string) => `You have ${n} ${n === 1 ? "wall" : "walls"} in this browser. Copy ${n === 1 ? "it" : "them"} to ${to}?`,
+    yourAccount: "your account",
+    askStays: (n: number) => `${n === 1 ? "The one" : "The ones"} in this browser ${n === 1 ? "stays as it is, and shows" : "stay as they are, and show"} again when you sign out.`,
+    askSeen: (organization: string) => `Everyone in ${organization} will see what is copied, including the addresses of pasted feeds.`,
+    copy: "Copy",
+    notNow: "Not now",
+    // On the Walls page, for later.
+    later: (n: number, organization: string) => `${n} ${n === 1 ? "wall" : "walls"} in this browser ${n === 1 ? "is" : "are"} not in ${organization}.`,
+    copied: (n: number, organization: string) => `${n} ${n === 1 ? "wall" : "walls"} copied to ${organization}`,
+    notCopied: (n: number) => `${n} ${n === 1 ? "wall was" : "walls were"} not copied`,
+    left: (names: string, why: string) => `${names}: ${why}.`,
+    // After the names of the walls it goes for.
+    why: {
+      feeds: (n: number) => `more than ${n} pasted feeds`,
+      parts: (n: number) => `more than ${n} chosen parts`,
+      address: (feed: string) => `the address of the pasted feed “${feed}” cannot be saved`,
+      big: "more than a saved wall can hold",
+      full: (organization: string, n: number) => `no room, since ${organization} has ${n} walls and that is the most`,
+      refused: "refused by the server",
+    },
+
+    // The one line under a page while something is not on the server.
+    notSaved: (organization: string) => `Your last changes are not saved to ${organization} yet. They are kept in this browser and sent when the server can be reached.`,
+    refused: (left: string, organization: string) => `Not saved to ${organization}, and kept in this browser. ${left}`,
+    notLoaded: (organization: string) => `The walls of ${organization} could not be loaded.`,
+    deleted: (name: string) => `“${name}” was deleted`,
+    deletedWhat: (organization: string) => `Someone in ${organization} deleted it, or you did on another computer.`,
+    deletedKept: (organization: string) => `Someone in ${organization} deleted it. You had changes that were not saved yet, so your copy is kept as a new wall.`,
+    lost: (names: string) => `Changes to ${names} were not saved`,
+    // Whose they were is not known to be the person who reads this.
+    lostSome: "Some changes to walls were not saved",
+    lostSignedOut: "You are signed out here.",
+    lostOrganization: (organization: string) => `You are no longer in ${organization}.`,
+    lostViewer: (organization: string) => `Your role in ${organization} is now Viewer.`,
+    lostRefused: "They could not be saved.",
+    // Before signing out or opening another organization.
+    leaving: (names: string) => `Changes to ${names} are not saved yet`,
+    leavingWhat: "They could not be saved, and are lost if you go on.",
+    signOutAnyway: "Sign out anyway",
+    openAnyway: "Open it anyway",
   },
 
   // What to say about each error the accounts server answers with (server/organization-routes.ts, server/accounts.ts).
