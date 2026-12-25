@@ -219,7 +219,7 @@ export function Live() {
         </div>
       </section>
 
-      <Where edge={EDGE} sets={sets} now={now} alerts={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
+      <Where logos={{ slack: byId.get("slack"), discord: byId.get("discord") }} edge={EDGE} sets={sets} now={now} alerts={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
 
       <VendorMap now={data?.now} failed={failed} edge={EDGE} />
 

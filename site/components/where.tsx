@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
+import { Logo } from "@/components/wall";
 import { Action, ActionSmall, checkCommand, STEP, Terminal, TerminalSmall } from "~/components/ask";
 import { AlertFull, AlertSmall, type Told, useTold } from "~/components/alerts";
 import type { Sets } from "~/components/live";
@@ -24,9 +25,11 @@ type Place = {
   className?: string; // in the bento
   copy?: string;
   link?: [href: string, label: string];
+  brand?: string; // the app's own colour, for the whole tile, with white on it
+  logo?: Source;
 };
 
-function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: Told | null | undefined): Place[] {
+function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: Told | null | undefined, logos: { slack?: Source; discord?: Source }): Place[] {
   const p = (k: keyof Sets): Props => ({ ...rest, sources: sets[k] });
   const asked = { sources: sets.cli, now };
   const alert = (to: "slack" | "discord" | "webhook") => ({
@@ -66,12 +69,16 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       title: "In Slack",
       words: "Pick the services you depend on. When one opens, updates or resolves an incident, your channel gets a new message in the vendor\u2019s own words.",
       ...alert("slack"),
+      brand: "border-[#4a154b] bg-[#4a154b] dark:border-[#6b3a6c]",
+      logo: logos.slack,
     },
     {
       id: "discord",
       title: "In Discord",
       words: "One message, edited as the incident changes, and a short one when it ends. No account needed, and a test message goes first, so you know it works.",
       ...alert("discord"),
+      brand: "border-[#5865f2] bg-[#5865f2]",
+      logo: logos.discord,
     },
     {
       id: "webhook",
@@ -129,8 +136,8 @@ function CopyIt({ text, what }: { text: string; what: string }) {
   );
 }
 
-const Out = ({ link: [href, label] }: { link: [string, string] }) => (
-  <a href={href} className="underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground">
+const Out = ({ link: [href, label], white }: { link: [string, string]; white?: boolean }) => (
+  <a href={href} className={cn("underline underline-offset-4", white ? "decoration-white/60 hover:decoration-white" : "decoration-border hover:text-foreground hover:decoration-foreground")}>
     {label}
   </a>
 );
@@ -144,13 +151,16 @@ function Bento({ list }: { list: Place[] }) {
       )}
     >
       {list.map((it) => (
-        <li key={it.id} id={it.id === "alerts" ? "alerts" : undefined} className={cn("flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border bg-card", it.className)}>
+        <li key={it.id} id={it.id === "alerts" ? "alerts" : undefined} className={cn("flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border", it.brand ? cn(it.brand, "text-white") : "bg-card", it.className)}>
           <div className="px-5 pt-4 text-[15px]">
             <div className="flex items-center gap-1">
-              <h3 className="mr-auto font-medium">{it.title}</h3>
+              <h3 className="mr-auto flex items-center gap-2 font-medium">
+                {it.logo && <Logo source={it.logo} small />}
+                {it.title}
+              </h3>
               {it.copy && <CopyIt text={it.copy} what={it.id === "ci" ? "Copy the step" : "Copy the command"} />}
               <Dialog>
-                <DialogTrigger render={<Button variant="ghost" size="icon-xs" className="-mr-1.5 text-muted-foreground" aria-label={`${it.title}, full size`} />}>
+                <DialogTrigger render={<Button variant="ghost" size="icon-xs" className={cn("-mr-1.5", it.brand ? "text-white hover:bg-white/15 hover:text-white dark:hover:bg-white/15 focus-visible:ring-white" : "text-muted-foreground")} aria-label={`${it.title}, full size`} />}>
                   <Maximize2Icon strokeWidth={1.5} />
                 </DialogTrigger>
                 <DialogPopup className={it.id === "phone" || it.id === "chat" ? "max-w-xl" : "max-w-6xl"}>
@@ -164,8 +174,8 @@ function Bento({ list }: { list: Place[] }) {
                 </DialogPopup>
               </Dialog>
             </div>
-            <p className="mt-1 max-w-[68ch] text-sm text-secondary-foreground">
-              {it.words} {it.link && <Out link={it.link} />}
+            <p className={cn("mt-1 max-w-[68ch] text-sm", !it.brand && "text-secondary-foreground")}>
+              {it.words} {it.link && <Out link={it.link} white={!!it.brand} />}
             </p>
           </div>
           <div className={cn("mt-4 min-h-[300px] flex-1 px-4", it.id === "phone" ? "h-[300px]" : "pb-4", it.id === "tv" && "flex min-h-0 flex-col justify-center")}>{it.small}</div>
@@ -175,7 +185,7 @@ function Bento({ list }: { list: Place[] }) {
   );
 }
 
-export function Where({ edge, sets, now, alerts, ...rest }: Omit<Props, "sources"> & { edge: string; sets?: Sets; now?: Snapshot; alerts: Source[] }) {
+export function Where({ edge, sets, now, alerts, logos, ...rest }: Omit<Props, "sources"> & { edge: string; sets?: Sets; now?: Snapshot; alerts: Source[]; logos: { slack?: Source; discord?: Source } }) {
   const [ref, told] = useTold(alerts, now);
   return (
     <section ref={ref} id="where" className={cn(edge, "scroll-mt-4 border-t py-24")} aria-labelledby="where-title">
@@ -185,7 +195,7 @@ export function Where({ edge, sets, now, alerts, ...rest }: Omit<Props, "sources
       <p className="mt-3 max-w-[60ch] text-pretty text-secondary-foreground">
         A wall in each place the app can put it, live, each with the services a team would put there. Alerts in your channel, and the same answers in your terminal and your CI.
       </p>
-      <div className="mt-10">{sets && now && <Bento list={places(sets, now, rest, told)} />}</div>
+      <div className="mt-10">{sets && now && <Bento list={places(sets, now, rest, told, logos)} />}</div>
     </section>
   );
 }
