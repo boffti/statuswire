@@ -7,33 +7,48 @@ export type Answer<T = Record<string, unknown>> = { ok: boolean; status: number;
 // Only those, where trying again is safe to suggest. A delete that is given up on may have happened.
 export const CODE_MS = 20_000;
 
-export async function api<T = Record<string, unknown>>(path: string, body?: unknown, { headers, giveUpMs }: { headers?: Record<string, string>; giveUpMs?: number } = {}): Promise<Answer<T>> {
+// No answer, or none that can be read.
+export const OFFLINE: Answer = { ok: false, status: 0, data: { error: "offline" } };
+
+export async function api<T = Record<string, unknown>>(path: string, body?: unknown, { headers, giveUpMs, keepalive }: { headers?: Record<string, string>; giveUpMs?: number; keepalive?: boolean } = {}): Promise<Answer<T>> {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? undefined : { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     cache: "no-store",
+    keepalive,
     signal: giveUpMs ? AbortSignal.timeout(giveUpMs) : undefined,
   }).catch(() => null);
-  if (!res) return { ok: false, status: 0, data: { error: "offline" } as T & { error?: string } };
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  return { ok: res.ok, status: res.status, data };
+  if (!res) return OFFLINE as Answer<T>;
+  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  // Said yes, but the rest was cut off or is something else's page: whatever was asked may have happened or not.
+  if (res.ok && (!data || typeof data !== "object")) return OFFLINE as Answer<T>;
+  return { ok: res.ok, status: res.status, data: data ?? ({} as T & { error?: string }) };
 }
 
+// The error of a step that was not taken, because walls with changes not saved yet would go with it.
+export const UNSAVED = "unsaved";
 // What to say about a request that was refused. instead: another way in, for when they have to wait.
 export function said(r: Answer<unknown>, instead?: string) {
-  const { error, retryAfter } = r.data as { error?: string; retryAfter?: number };
+  const { error, retryAfter, names } = r.data as { error?: string; retryAfter?: number; names?: string };
+  // Not from the server: leaving() in lib/wall-sync.ts, asked for the second time.
+  if (error === UNSAVED) return `${T.walls.leaving(names ?? "")}. ${T.walls.leavingWhat}`;
   if (r.status === 429) return T.tooMany(retryAfter ? inAbout(retryAfter) : null, instead);
   return T.errors[error ?? ""] ?? T.errorFallback;
 }
 
 export type Me = {
-  user: { name: string; email: string; instanceAdmin: boolean; memberSince: string };
-  organization: { name: string; role: string; named: boolean } | null;
+  user: { id: string; name: string; email: string; instanceAdmin: boolean; memberSince: string };
+  organization: { id: string; name: string; role: string; named: boolean } | null;
   signedInAt: string;
   freshUntil: string;
 };
+// Whose walls a page shows, and who may see them, hangs on this answer: one that is not whole is no answer.
+export function isMe(x: unknown): x is Me {
+  const { user, organization: o } = x as Partial<Me>;
+  return typeof user?.id === "string" && (o === null || [o?.id, o?.name, o?.role].every((v) => typeof v === "string"));
+}
 export type Organization = { id: string; name: string; role: string; people: number; active: boolean };
 export type Organizations = { organizations: Organization[]; canCreate: boolean };
 export type Member = { id: string; name: string; email: string; role: string; you: boolean; canManage: boolean; joinedAt: string };

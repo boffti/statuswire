@@ -93,6 +93,12 @@ function putOrg(s: Server, members: Record<string, string>) {
   run(s, "insert into organization (id, name, slug, created_at) values (?, 'Fixture Zebra', ?, ?)", id, crypto.randomUUID(), Date.now());
   return { id, memberOf: Object.fromEntries(Object.entries(members).map(([userId, role]) => [userId, putMember(s, id, userId, role)])) as Record<string, string> };
 }
+const EMPTY_WALL = { ids: [], custom: [] };
+function putWall(s: Server, orgId: string) {
+  const id = crypto.randomUUID();
+  run(s, "insert into wall (id, organization_id, name, contents, version, created_at, updated_at) values (?, ?, 'Lobby', ?, 1, 0, 0)", id, orgId, JSON.stringify(EMPTY_WALL));
+  return id;
+}
 const roleOf = (s: Server, orgId: string, userId: string) => one<{ role: string } | undefined>(s, "select role from member where organization_id = ? and user_id = ?", orgId, userId)?.role;
 const owners = (s: Server, orgId: string) => n(s, "select count(*) as n from member where organization_id = ? and role = 'owner'", orgId);
 const activeOf = (s: Server, w: Who) => one<{ a: string | null }>(s, "select active_organization_id as a from session where user_id = ?", w.id).a;
@@ -147,7 +153,7 @@ async function entered(s: Server, userId: string, orgId: string, permission: Par
 
 // ---- The table. For each route, the answer for: the Owner, an Admin, a Member, a Viewer, a member of another
 // organization, and someone signed out. {id} is the organization the first four are in. ----
-type Fixture = { org: string; target: string; invitation: string; elsewhere: string; strangerSession: string; token: string };
+type Fixture = { org: string; target: string; invitation: string; wall: string; me: string; elsewhere: string; strangerSession: string; token: string };
 type Row = { path?: (f: Fixture) => string; body?: (f: Fixture) => unknown; get: number[] };
 const inOrg = (rest: string) => (f: Fixture) => `/api/organizations/${f.org}${rest}`;
 const all = (status: number) => Array(6).fill(status) as number[];
@@ -167,6 +173,10 @@ const TABLE: Record<string, Row> = {
   "post /api/organizations/{id}/invitations": { path: inOrg("/invitations"), body: () => ({ email: address("table"), role: "member" }), get: [200, 200, 403, 403, 404, 401] },
   "post /api/organizations/{id}/invitations/{invitationId}/send": { path: (f) => inOrg(`/invitations/${f.invitation}/send`)(f), get: [200, 200, 403, 403, 404, 401] },
   "post /api/organizations/{id}/invitations/{invitationId}/cancel": { path: (f) => inOrg(`/invitations/${f.invitation}/cancel`)(f), get: [200, 200, 403, 403, 404, 401] },
+  "get /api/organizations/{id}/walls": { path: inOrg("/walls"), get: [200, 200, 200, 200, 404, 401] },
+  "post /api/organizations/{id}/walls": { path: inOrg("/walls"), body: (f) => ({ userId: f.me, request: crypto.randomUUID(), name: "Lobby", contents: EMPTY_WALL }), get: [200, 200, 200, 403, 404, 401] },
+  "post /api/organizations/{id}/walls/{wallId}/save": { path: (f) => inOrg(`/walls/${f.wall}/save`)(f), body: (f) => ({ userId: f.me, version: 1, name: "Lobby" }), get: [200, 200, 200, 403, 404, 401] },
+  "post /api/organizations/{id}/walls/{wallId}/delete": { path: (f) => inOrg(`/walls/${f.wall}/delete`)(f), body: (f) => ({ userId: f.me }), get: [200, 200, 200, 403, 404, 401] },
   "get /api/invitations": { get: signedIn(200) },
   // The secret is the pass: anyone who holds the link may see what it is for.
   "post /api/invitations/look": { body: (f) => ({ token: f.token }), get: all(200) },
@@ -204,17 +214,17 @@ describe(`organizations on ${runtime}`, () => {
       assert.deepEqual(served.filter((r) => !r.includes(" /api/auth/")).sort(), Object.keys(TABLE).sort());
       assert.deepEqual([...new Set(served.filter((r) => r.includes(" /api/auth/")).map((r) => r.split("/api/auth/")[1]))].sort(), LIBRARY);
       // Routes made without app.openapi are not in that document, so they are read from the source.
-      const plain = ["accounts.ts", "organization-routes.ts"].flatMap((f) =>
+      const plain = ["accounts.ts", "organization-routes.ts", "wall-routes.ts"].flatMap((f) =>
         [...readFileSync(new URL(`../../server/${f}`, import.meta.url), "utf8").matchAll(/\bapp\.(?!openapi\(|request|getOpenAPI|notFound|onError|use\()(\w+)\([^"]*"([^"]+)"/g)].map((m) => `${m[1]} ${m[2].startsWith("/") ? m[2] : `[${m[2]}]`}`),
       );
       assert.deepEqual(plain, ["post /api/auth/link-social", "on [GET]", "get /api/openapi.json"]);
     });
 
     test("only organizations.ts reads or writes organization data", () => {
-      for (const f of ["accounts.ts", "organization-routes.ts"]) {
+      for (const f of ["accounts.ts", "organization-routes.ts", "wall-routes.ts"]) {
         const code = readFileSync(new URL(`../../server/${f}`, import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
-        assert.doesNotMatch(code, /import \{[^}]*\b(organization|member|invitation)\b[^}]*\} from "\.\/schema/, f);
-        assert.doesNotMatch(code, /query\.(organization|member|invitation)\b|(FROM|INTO|UPDATE|JOIN) (organization|member|invitation)\b/, f);
+        assert.doesNotMatch(code, /import \{[^}]*\b(organization|member|invitation|wall|wallRequest)\b[^}]*\} from "\.\/schema/, f);
+        assert.doesNotMatch(code, /query\.(organization|member|invitation|wall|wallRequest)\b|(FROM|INTO|UPDATE|JOIN) (organization|member|invitation|wall|wall_request)\b/, f);
       }
     });
 
@@ -232,7 +242,7 @@ describe(`organizations on ${runtime}`, () => {
           for (const p of still) run(open, "update session set active_organization_id = ? where user_id = ?", org.id, p.id);
           const elsewhere = putOrg(open, { [stranger.id]: "owner" });
           const { id: invitation, token } = await invited(open, people[0], org.id, address("t-invited"));
-          const f: Fixture = { org: org.id, target: org.memberOf[target.id], invitation, token, elsewhere: elsewhere.id, strangerSession: one<{ id: string }>(open, "select id from session where user_id = ?", stranger.id).id };
+          const f: Fixture = { org: org.id, target: org.memberOf[target.id], invitation, token, wall: putWall(open, org.id), me: people[i]?.id ?? "nobody", elsewhere: elsewhere.id, strangerSession: one<{ id: string }>(open, "select id from session where user_id = ?", stranger.id).id };
           const r = await call(open, row.path?.(f) ?? name.split(" ")[1], { cookie: people[i]?.cookie, ...(name.startsWith("post") && { body: row.body?.(f) ?? {} }) });
           got.push(r.status);
           assert.ok(n(open, "select count(*) as n from organization where id = ?", org.id) === 0 || owners(open, org.id) === 1, "one Owner");
@@ -489,7 +499,7 @@ describe(`organizations on ${runtime}`, () => {
       const me = await call(open, "/api/me", { cookie: w.cookie });
       assert.equal(me.status, 200);
       assert.equal(activeOf(open, w), own);
-      assert.equal((me.body.organization as { role: string }).role, "owner");
+      assert.deepEqual([(me.body.organization as { id: string }).id, (me.body.organization as { role: string }).role], [own, "owner"]);
     });
 
     test("leaving, deleting and a person's only organization", async () => {
@@ -548,7 +558,7 @@ describe(`organizations on ${runtime}`, () => {
       const w = await person(open, "held");
       const sessionId = one<{ id: string }>(open, "select id from session where user_id = ?", w.id).id;
       type Org = Awaited<ReturnType<typeof entered>>;
-      type At = { target: string; invitation: string };
+      type At = { target: string; invitation: string; wall: string };
       const writes: Record<string, (o: Org, at: At) => Promise<{ ok: boolean }>> = {
         open: (o) => o.open(sessionId),
         rename: (o) => o.rename("Renamed"),
@@ -559,8 +569,11 @@ describe(`organizations on ${runtime}`, () => {
         invite: (o) => o.invite(address("held-new"), "member", crypto.randomUUID()),
         renewInvitation: (o, at) => o.renewInvitation(at.invitation, crypto.randomUUID()),
         cancelInvitation: (o, at) => o.cancelInvitation(at.invitation),
+        createWall: (o) => o.createWall(crypto.randomUUID(), "Lobby", EMPTY_WALL),
+        saveWall: (o, at) => o.saveWall(at.wall, 1, { name: "Renamed" }),
+        deleteWall: (o, at) => o.deleteWall(at.wall),
       };
-      const reads = ["members", "invitations", "inviteProblem", "findManageableInvitation"];
+      const reads = ["members", "walls", "invitations", "inviteProblem", "findManageableInvitation"];
       const setUp = () => {
         const [target, heir] = [putPerson(open, "held-target"), putPerson(open, "held-heir")];
         const org = putOrg(open, { [w.id]: "owner", [target.id]: "member", [heir.id]: "admin" });
@@ -570,10 +583,10 @@ describe(`organizations on ${runtime}`, () => {
           run(open, "update member set role = 'viewer' where id = ?", org.memberOf[w.id]);
           run(open, "update member set role = 'owner' where id = ?", org.memberOf[heir.id]);
         };
-        return { org, demote, at: { target: org.memberOf[target.id], invitation } };
+        return { org, demote, at: { target: org.memberOf[target.id], invitation, wall: putWall(open, org.id) } };
       };
       const rows = (orgId: string) =>
-        JSON.stringify(["organization where id", "member where organization_id", "invitation where organization_id"].map((t) => open.db().prepare(`select * from ${t} = ? order by id`).all(orgId))) +
+        JSON.stringify(["organization where id", "member where organization_id", "invitation where organization_id", "wall where organization_id", "wall_request where organization_id"].map((t) => open.db().prepare(`select * from ${t} = ? order by id`).all(orgId))) +
         JSON.stringify(one(open, "select active_organization_id from session where id = ?", sessionId));
       let methods: string[] = [];
       for (const [name, write] of Object.entries(writes)) {
@@ -662,7 +675,7 @@ describe(`organizations on ${runtime}`, () => {
       }
       const w = await person(open, "whole");
       const me = (await call(open, "/api/me", { cookie: w.cookie })).body.organization;
-      assert.deepEqual(me, { name: w.email.split("@")[0], role: "owner", named: false }, "and the welcome page still has it to name");
+      assert.deepEqual(me, { id: activeOf(open, w), name: w.email.split("@")[0], role: "owner", named: false }, "and the welcome page still has it to name");
     });
   });
 

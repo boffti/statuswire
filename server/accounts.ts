@@ -18,6 +18,7 @@ import { makeOrganizations } from "./organizations.ts";
 import { account, session, user, verification } from "./schema.ts";
 import type { Store } from "./store.ts";
 import { turnstilePassed } from "./turnstile.ts";
+import { addWallRoutes } from "./wall-routes.ts";
 
 const SESSION_COOKIE = "__Host-sw_session";
 const CLEAR_COOKIE = `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
@@ -125,8 +126,8 @@ const routes = {
     responses: {
       200: json(
         z.object({
-          user: z.object({ name: z.string(), email: z.string(), instanceAdmin: z.boolean(), memberSince: z.string() }),
-          organization: z.object({ name: z.string(), role: z.string(), named: z.boolean() }).nullable(),
+          user: z.object({ id: z.string(), name: z.string(), email: z.string(), instanceAdmin: z.boolean(), memberSince: z.string() }),
+          organization: z.object({ id: z.string(), name: z.string(), role: z.string(), named: z.boolean() }).nullable(),
           signedInAt: z.string(),
           freshUntil: z.string(),
         }),
@@ -423,8 +424,8 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     const signedInAt = new Date(s.session.createdAt);
     return c.json(
       {
-        user: { name: s.user.name, email: s.user.email, instanceAdmin: hasRole(s.user.role, "admin"), memberSince: new Date(s.user.createdAt).toISOString() },
-        organization: r.ok ? { name: r.org.name, role: r.org.role, named: r.org.named } : null,
+        user: { id: s.user.id, name: s.user.name, email: s.user.email, instanceAdmin: hasRole(s.user.role, "admin"), memberSince: new Date(s.user.createdAt).toISOString() },
+        organization: r.ok ? { id: r.org.id, name: r.org.name, role: r.org.role, named: r.org.named } : null,
         signedInAt: signedInAt.toISOString(),
         freshUntil: new Date(signedInAt.getTime() + LIMITS.freshSignInSeconds * 1000).toISOString(),
       },
@@ -477,8 +478,8 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
     return c.json({ ok: true as const }, 200);
   });
 
-  if (cfg.mode === "accounts")
-    addOrganizationRoutes(app, {
+  if (cfg.mode === "accounts") {
+    const kit = addOrganizationRoutes(app, {
       orgs,
       baseURL: cfg.baseURL,
       person: async (c) => {
@@ -494,6 +495,8 @@ export async function makeAccounts({ store, cfg, smtp, bg }: { store: Store; cfg
       limitLook: async (c) => limit("invitationLooksPerIp", await counters.key("invitation", ip(c)), LIMITS.invitationLooksPerIp),
       post,
     });
+    addWallRoutes(app, kit);
+  }
 
   // Asking for a sign-in code. The answer depends only on what the request itself says: the per-IP limit (429) first, so
   // a malformed address or a failed Turnstile check costs a try too and no IP makes the install call Cloudflare more

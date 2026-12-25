@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Confirm, done, NameRow, outdated, Pending, Problem, Row, Rows, Section, SignInAgain, WithOrganization } from "@/components/settings";
+import { leaveFrom } from "@/components/sign-out";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -62,7 +63,7 @@ function Owners({ organization: o, only }: { organization: Organization; only: b
               title={G.deleteTitle(o.name)}
               text={G.deleteWhat(o.name, o.people - 1)}
               go={G.deleteGo}
-              act={() => api(`${path}/delete`, {})}
+              act={(shown) => leaveFrom(shown, () => api(`${path}/delete`, {}), o)}
               after={async () => {
                 done(G.deleted(o.name));
                 router.push("/settings/organizations");

@@ -1,6 +1,6 @@
-// Every read and write the routes make of an organization's own data: its name, members and invitations. (Deleting a
-// person with the organizations only they are in is in auth.ts.) The routes
-// (organization-routes.ts, accounts.ts) hold none of these queries. To reach one organization they must go through
+// Every read and write the routes make of an organization's own data: its name, members, invitations and walls.
+// (Deleting a person with the organizations only they are in is in auth.ts.) The routes (organization-routes.ts,
+// wall-routes.ts, accounts.ts) hold none of these queries. To reach one organization they must go through
 // enter(), which checks that the signed-in person is a member with the permission needed, and hands back an object that
 // can act on that one organization only. The tables are not imported by the routes; a test checks that.
 //
@@ -9,8 +9,9 @@
 // conditions are in the SQL too: two requests at once are decided by the database, one after the other. Behind that,
 // two unique indexes (migrations/0002) allow one Owner per organization and one membership per person in each.
 import { and, eq, sql, type SQL } from "drizzle-orm";
+import type { Saved } from "../lib/walls.ts";
 import { LIMITS } from "./limits.ts";
-import { invitation, member, organization, user } from "./schema.ts";
+import { invitation, member, organization, user, wall, wallRequest } from "./schema.ts";
 import type { DB, Store } from "./store.ts";
 
 export type Role = "owner" | "admin" | "member" | "viewer";
@@ -20,9 +21,12 @@ export type GivenRole = Exclude<Role, "owner">;
 const ALL: readonly Role[] = ["owner", "admin", "member", "viewer"];
 const MANAGERS: readonly Role[] = ["owner", "admin"];
 const OWNER: readonly Role[] = ["owner"];
+const EDITORS: readonly Role[] = ["owner", "admin", "member"];
 const PERMISSIONS = {
   open: ALL,
   "read members": ALL,
+  "read walls": ALL,
+  "edit walls": EDITORS,
   leave: ALL,
   "manage members": MANAGERS,
   "manage invitations": MANAGERS,
@@ -37,12 +41,31 @@ const MANAGES: Record<Role, readonly GivenRole[]> = { owner: ["admin", "member",
 
 export type Refused = { ok: false; status: 403 | 404 | 409; error: string };
 const no = (status: Refused["status"], error: string): Refused => ({ ok: false, status, error });
-// One answer for an organization, member or invitation that does not exist and for one that is somebody else's.
+// One answer for an organization, member, invitation or wall that does not exist and for one that is somebody else's.
 const NOT_FOUND = no(404, "not_found");
 // The database refused a write that passed its check a moment before: another request got there first.
 const CHANGED = no(409, "changed_meanwhile");
 
 const list = (values: readonly string[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);
+
+// A wall's id: 10 characters, each one of 32 equally likely, without the letters i, l, o and u, so that it can be read
+// aloud and typed. It is an address, not a secret: what a person may see is decided by enter() alone.
+// ponytail: two alike would make the second create fail with a 500, and trying again works. At a million walls the
+// chance is one in a billion for each new one.
+const wallId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => "0123456789abcdefghjkmnpqrstvwxyz"[b % 32]).join("");
+
+// A wall's contents as they are stored. The wall page leaves something behind when a service is taken off (an empty list
+// of parts, sometimes a place in the order), and a pasted feed's id is its address, which may hold a key. So whatever is
+// about a pasted feed that is not on the wall is dropped, and so are empty lists.
+function toKeep(w: Saved): Saved {
+  const feeds = new Set(w.custom.map((f) => f.id));
+  const isHere = (id: string) => !id.startsWith("custom:") || feeds.has(id);
+  return {
+    ...w,
+    ...(w.pins && { pins: Object.fromEntries(Object.entries(w.pins).filter(([id, parts]) => parts.length && isHere(id))) }),
+    ...(w.order && { order: w.order.filter(isHere) }),
+  };
+}
 
 // An invitation (the row of table "invitation" in the statement around it) that still works: not run out, and its
 // sender not banned from the install since. Used, declined and cancelled invitations are deleted, so they are not here.
@@ -145,6 +168,19 @@ export function makeOrganizations(store: Store) {
         .where(and(eq(invitation.id, invitationId), eq(invitation.organizationId, orgId), works()))
         .get();
 
+    // The organization's walls, or which of them, oldest first; null for someone who may no longer read them. One
+    // statement answers both, from this person's own membership: no row means no membership, and one row without a wall
+    // means there are none.
+    async function findWalls(which?: SQL) {
+      const rows = await db
+        .select({ wall: { id: wall.id, name: wall.name, contents: wall.contents, version: wall.version } })
+        .from(member)
+        .leftJoin(wall, and(eq(wall.organizationId, member.organizationId), which))
+        .where(and(eq(member.organizationId, orgId), eq(member.userId, userId), isStill(PERMISSIONS["read walls"])))
+        .orderBy(wall.createdAt, wall.id);
+      return rows.length ? rows.flatMap((r) => r.wall ?? []) : null;
+    }
+
     return {
       id: orgId,
       name,
@@ -227,7 +263,7 @@ export function makeOrganizations(store: Store) {
         return owned >= LIMITS.organizationsOwned ? no(409, "they_own_too_many") : CHANGED;
       },
 
-      // Its members and invitations go with it (foreign keys with ON DELETE CASCADE). Not the person's only one.
+      // Its members, invitations and walls go with it (foreign keys with ON DELETE CASCADE). Not the person's only one.
       async remove() {
         const [done] = await store.atomic([sql`DELETE FROM organization WHERE id = ${orgId} AND ${holds} AND ${inAnother}`, moveSessions(orgId)]);
         if (done) return { ok: true as const };
@@ -299,6 +335,59 @@ export function makeOrganizations(store: Store) {
         if (!found.ok) return found;
         const [done] = await store.atomic([sql`DELETE FROM invitation WHERE id = ${invitationId} AND organization_id = ${orgId} AND role IN (${list(mine)}) AND ${holds}`]);
         return done ? { ok: true as const } : CHANGED;
+      },
+
+      async walls() {
+        const walls = await findWalls();
+        return walls ? { ok: true as const, walls } : NOT_FOUND;
+      },
+
+      // `request` is the page's own random id for this request. The first with it makes the wall. Any after it gets the
+      // same answer and makes nothing, whatever has become of the wall.
+      async createWall(request: string, name: string, contents: Saved) {
+        const id = wallId();
+        const now = Date.now();
+        const [, done] = await store.atomic([
+          sql`INSERT INTO wall_request (organization_id, id, wall_id, created_at) SELECT ${orgId}, ${request}, ${id}, ${now}
+            WHERE ${holds} AND (SELECT count(*) FROM wall WHERE organization_id = ${orgId}) < ${LIMITS.wallsPerOrganization}
+            ON CONFLICT DO NOTHING`,
+          sql`INSERT INTO wall (id, organization_id, name, contents, version, created_at, updated_at)
+            SELECT ${id}, ${orgId}, ${name}, ${JSON.stringify(toKeep(contents))}, 1, ${now}, ${now}
+            WHERE EXISTS (SELECT 1 FROM wall_request WHERE organization_id = ${orgId} AND id = ${request} AND wall_id = ${id})`,
+          sql`DELETE FROM wall_request WHERE organization_id = ${orgId} AND id NOT IN
+            (SELECT id FROM wall_request WHERE organization_id = ${orgId} ORDER BY created_at DESC, rowid DESC LIMIT ${LIMITS.wallRequests})`,
+        ]);
+        if (done) return { ok: true as const, id, version: 1, made: true };
+        const before = await db
+          .select({ id: wallRequest.wallId })
+          .from(wallRequest)
+          .where(and(eq(wallRequest.organizationId, orgId), eq(wallRequest.id, request), holds))
+          .get();
+        if (before) return { ok: true as const, id: before.id, version: 1, made: false };
+        // Counted only for someone who could still have made one: nobody else learns that the organization is full.
+        return (await db.$count(wall, and(eq(wall.organizationId, orgId), holds))) >= LIMITS.wallsPerOrganization ? no(409, "too_many_walls") : CHANGED;
+      },
+
+      // Written only over the version the change started from. If the wall has moved on, the answer has it as it is now,
+      // and the change can be made again on top of that.
+      async saveWall(id: string, from: number, to: { name?: string; contents?: Saved }) {
+        const [done] = await db
+          .update(wall)
+          .set({ name: to.name, contents: to.contents && toKeep(to.contents), version: from + 1, updatedAt: new Date() })
+          .where(and(eq(wall.id, id), eq(wall.organizationId, orgId), eq(wall.version, from), holds))
+          .returning({ name: wall.name, version: wall.version });
+        if (done) return { ok: true as const, ...done };
+        const now = (await findWalls(eq(wall.id, id)))?.[0];
+        if (!now) return NOT_FOUND;
+        return now.version === from ? CHANGED : { ...no(409, "wall_changed"), wall: now };
+      },
+
+      // Whatever its version: whoever deletes a wall means the whole wall, not one state of it, and there is nothing to
+      // make again on top. Somebody still changing it hears "not found" at their next save.
+      async deleteWall(id: string) {
+        const [done] = await store.atomic([sql`DELETE FROM wall WHERE id = ${id} AND organization_id = ${orgId} AND ${holds}`]);
+        if (done) return { ok: true as const };
+        return (await findWalls(eq(wall.id, id)))?.length ? CHANGED : NOT_FOUND;
       },
     };
   }

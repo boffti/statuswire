@@ -8,7 +8,7 @@ const all = files(out);
 const problems: string[] = [];
 
 for (const page of ["sign-in.html", "welcome.html", "account.html", "members.html", "setup.html", "invitation.html", "settings/profile.html", "settings/devices.html", "settings/organizations.html", "settings/general.html", "settings/members.html"]) if (all.includes(join(out, page))) problems.push(`out/${page} exists`);
-const marks = ["/api/me", "/api/auth", "/api/sign-in", "/api/organization", "/api/account", "/api/invitations", "statuswire:code-step", "__Host-sw_ask", "statuswire:used-sign-in", "__Host-sw_session", "better-auth", "Sign out all others", "Hand over", "Invite people", "Skip for now", "challenges.cloudflare.com"];
+const marks = ["/api/me", "/api/auth", "/api/sign-in", "/api/organization", "/api/account", "/api/invitations", "statuswire:code-step", "__Host-sw_ask", "statuswire:used-sign-in", "statuswire:account-walls", "statuswire:walls-copied", "__Host-sw_session", "better-auth", "Sign out all others", "Hand over", "Invite people", "Skip for now", "challenges.cloudflare.com", "You are a Viewer in"];
 for (const f of all.filter((f) => /\.(html|js|txt|json)$/.test(f))) {
   const text = readFileSync(f, "utf8");
   for (const m of marks) if (text.includes(m)) problems.push(`${f.slice(out.length + 1)} contains ${m}`);

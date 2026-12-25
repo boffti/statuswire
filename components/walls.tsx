@@ -1,11 +1,12 @@
 "use client";
 
-// The walls list (app/walls) and one wall's settings (app/walls/settings). Both read and write this browser's walls
-// through lib/walls.ts only; nothing here is sent anywhere. The list reads each vendor's state the way the wall does.
+// The walls list (app/walls) and one wall's settings (app/walls/settings). Both read and write the person's walls
+// through lib/walls.ts only: this browser's own, or those of the organization that is open, which a Viewer cannot change.
+// The list reads each vendor's state the way the wall does.
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, EllipsisIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
 import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/compone
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { Logo, Signal } from "@/components/wall";
+import { T } from "@/lib/accounts-text";
 import { feedReader } from "@/lib/adapters";
 import { type Health, loadHealth, pinFeed } from "@/lib/health";
 import { POPULAR, type Source } from "@/lib/feeds";
@@ -31,7 +33,12 @@ import { phoneSummary } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { inOrder, moved, wallState } from "@/lib/wall";
 import { encodeWall, printsOf, shareLinks } from "@/lib/wall-link";
-import { change, contents, create, duplicate, find, load, newId, onWalls, open, remove, rename, update, wallsSnapshot, type Saved, type Wall, type Walls } from "@/lib/walls";
+import { withVendor } from "@/lib/wall-store";
+import { change, contents, create, duplicate, find, load, newId, onWalls, open, remove, rename, update, useCanEdit, useScoped, useWallsOrganization, wallsSnapshot, type Saved, type Wall, type Walls } from "@/lib/walls";
+
+// Only in a build with Accounts mode (fixed at build time): any other leaves out these words, and the part that copies.
+const W = process.env.NEXT_PUBLIC_MODE === "accounts" ? T.walls : null;
+const CopyLater = process.env.NEXT_PUBLIC_MODE === "accounts" ? lazy(() => import("@/components/account-walls").then((m) => ({ default: m.CopyLater }))) : null;
 
 const NUMBER = NUMBERS as Record<string, number>;
 const named = (w: Wall) => w.name.trim() || "Untitled wall";
@@ -39,7 +46,7 @@ const named = (w: Wall) => w.name.trim() || "Untitled wall";
 const sourcesOf = (w: Saved) => inOrder([...POPULAR.filter((p) => w.ids.includes(p.id)), ...w.custom], w.order);
 
 const act = (f: (s: Walls) => Walls) => void change(f);
-// This browser's walls, kept up to date when they change here or in another tab. null until the page has loaded.
+// The walls, kept up to date when they change here, in another tab or on another computer. null until they are known.
 function useWalls() {
   const raw = useSyncExternalStore(onWalls, wallsSnapshot, () => null);
   const state = useMemo(() => (raw ? load(null, raw, newId).state : null), [raw]);
@@ -60,9 +67,10 @@ function useOpen() {
 
 // ---------- an empty wall ----------
 
-// A wall with nothing on it. own: this browser's wall, with the way to the catalog to fill it. tv: the same wall in wall mode,
+// A wall with nothing on it. own: the person's wall, with the way to the catalog to fill it. tv: the same wall in wall mode,
 // where there is nothing to click, so it says how to leave. link: a view link holding no service this copy knows.
 export function WallEmpty({ mode }: { mode: "own" | "tv" | "link" }) {
+  const mayEdit = useCanEdit(mode !== "link");
   return (
     <Empty className="h-full min-h-80">
       <EmptyHeader>
@@ -75,10 +83,10 @@ export function WallEmpty({ mode }: { mode: "own" | "tv" | "link" }) {
             ? "This link holds none of the services in this copy’s catalog."
             : mode === "tv"
               ? "Leave wall mode to add some: press W, or point at the top right corner for the button. On a touch screen, touch with two fingers to show it."
-              : "Pick vendors from the catalog, or paste any status page’s RSS or Atom feed."}
+              : W && !mayEdit ? W.emptyViewer : "Pick vendors from the catalog, or paste any status page’s RSS or Atom feed."}
         </EmptyDescription>
       </EmptyHeader>
-      {mode === "own" && (
+      {mode === "own" && mayEdit && (
         <EmptyContent className="flex-row flex-wrap justify-center gap-2">
           <Button size="sm" render={<Link href="/catalog" />}>
             Browse the catalog
@@ -177,13 +185,15 @@ function cellOf(feed: Feed | null | undefined, health: Health | null | undefined
 
 export function WallsList() {
   const [state] = useWalls();
+  const org = useWallsOrganization();
+  const mayEdit = useCanEdit();
   const { f: feeds, h: health, now } = useFeeds(state?.walls);
   const show = useOpen();
   const [q, setQ] = useState("");
   // A dialog keeps what it is about while it closes, so its words do not change during the closing animation.
   // `n` gives each opening a fresh name field.
-  const [naming, setNaming] = useState<{ n: number; open: boolean; wall?: Wall }>({ n: 0, open: false });
-  const [deleting, setDeleting] = useState<{ open: boolean; wall?: Wall }>({ open: false });
+  const [naming, setNaming] = useScoped<{ n: number; open: boolean; wall?: Wall }>({ n: 0, open: false });
+  const [deleting, setDeleting] = useScoped<{ open: boolean; wall?: Wall }>({ open: false });
   const list = state?.walls.filter((w) => named(w).toLowerCase().includes(q.trim().toLowerCase())) ?? [];
 
   return (
@@ -192,7 +202,7 @@ export function WallsList() {
       title={
         <div className="flex min-w-0 items-baseline gap-3">
           <h1 className="text-[15px] font-medium">Walls</h1>
-          {state && <span className="truncate text-sm text-muted-foreground max-sm:hidden">{state.walls.length} {state.walls.length === 1 ? "wall" : "walls"} in this browser</span>}
+          {state && <span className="truncate text-sm text-muted-foreground max-sm:hidden">{W && org ? W.count(state.walls.length, org) : `${state.walls.length} ${state.walls.length === 1 ? "wall" : "walls"} in this browser`}</span>}
         </div>
       }
       actions={
@@ -205,13 +215,21 @@ export function WallsList() {
               </InputGroupAddon>
             </InputGroup>
           )}
-          <Button size="sm" onClick={() => setNaming((x) => ({ n: x.n + 1, open: true }))}>
-            <PlusIcon strokeWidth={1.5} /> New wall
-          </Button>
+          {state && mayEdit && (
+            <Button size="sm" onClick={() => setNaming((x) => ({ n: x.n + 1, open: true }))}>
+              <PlusIcon strokeWidth={1.5} /> New wall
+            </Button>
+          )}
         </>
       }
     >
       <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4 p-5 max-sm:grid-cols-1 max-sm:p-4 lg:overflow-y-auto">
+        {W && org && !mayEdit && <p className="col-span-full text-sm text-muted-foreground">{W.viewer(org)}</p>}
+        {CopyLater && org && (
+          <Suspense fallback={null}>
+            <CopyLater />
+          </Suspense>
+        )}
         {!state
           ? [0, 1].map((i) => <Skeleton key={i} className="h-64 rounded-2xl" />)
           : list.map((w) => (
@@ -222,10 +240,11 @@ export function WallsList() {
                 feeds={feeds}
                 health={health}
                 now={now}
+                mayEdit={mayEdit}
                 onOpen={() => show(w.id)}
                 onRename={() => setNaming((x) => ({ n: x.n + 1, open: true, wall: w }))}
                 onDuplicate={() => act((s) => duplicate(s, w.id, newId()))}
-                onDelete={() => setDeleting({ open: true, wall: w })}
+                onDelete={() => setDeleting(() => ({ open: true, wall: w }))}
               />
             ))}
         {state && !list.length && <p className="text-sm text-muted-foreground">No wall is called “{q.trim()}”</p>}
@@ -255,7 +274,7 @@ export function WallsList() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleting.wall && named(deleting.wall)}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its services, pasted feeds, chosen parts and order go from this browser, and cannot be brought back. View links and embeds already copied keep working.
+              {W && org ? W.deleteWhat(org) : "Its services, pasted feeds, chosen parts and order go from this browser, and cannot be brought back. View links and embeds already copied keep working."}
               {state?.walls.length === 1 && " It is your only wall, so a new wall with the starter services takes its place."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -272,7 +291,7 @@ export function WallsList() {
 const PREVIEW = 8; // cells in a card's small picture of its wall
 const DOT: Record<Cell, string> = { ok: "bg-sig-ok", incident: "bg-sig-down", maintenance: "bg-sig-maint", unread: "bg-muted-foreground/50", waiting: "bg-muted-foreground/25" };
 
-function WallCard({ wall, current, feeds, health, now, onOpen, onRename, onDuplicate, onDelete }: { wall: Wall; current: boolean; feeds: Record<string, Feed | null>; health: Record<string, Health | null>; now: number; onOpen: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void }) {
+function WallCard({ wall, current, feeds, health, now, mayEdit, onOpen, onRename, onDuplicate, onDelete }: { wall: Wall; current: boolean; feeds: Record<string, Feed | null>; health: Record<string, Health | null>; now: number; mayEdit: boolean; onOpen: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void }) {
   const sources = sourcesOf(wall);
   const cells = sources.map((s) => ({ s, c: cellOf(feeds[s.id], health[s.id], wall.pins?.[s.id], now) }));
   const count = (c: Cell) => cells.filter((x) => x.c === c).length;
@@ -316,10 +335,14 @@ function WallCard({ wall, current, feeds, health, now, onOpen, onRename, onDupli
             <MenuPopup align="end">
               <MenuItem onClick={onOpen}>Open</MenuItem>
               <MenuItem render={<Link href={`/walls/settings?id=${encodeURIComponent(wall.id)}`} />}>Settings</MenuItem>
-              <MenuItem onClick={onRename}>Rename</MenuItem>
-              <MenuItem onClick={onDuplicate}>Duplicate</MenuItem>
-              <MenuSeparator />
-              <MenuItem variant="destructive" onClick={onDelete}>Delete</MenuItem>
+              {mayEdit && (
+                <>
+                  <MenuItem onClick={onRename}>Rename</MenuItem>
+                  <MenuItem onClick={onDuplicate}>Duplicate</MenuItem>
+                  <MenuSeparator />
+                  <MenuItem variant="destructive" onClick={onDelete}>Delete</MenuItem>
+                </>
+              )}
             </MenuPopup>
           </Menu>
         </div>
@@ -395,6 +418,8 @@ const SECTIONS = [
 
 export function WallSettings() {
   const [state] = useWalls();
+  const org = useWallsOrganization();
+  const mayEdit = useCanEdit();
   const show = useOpen();
   const id = useAddress(() => new URLSearchParams(location.search).get("id") ?? "");
   const origin = useAddress(() => location.origin) ?? "";
@@ -439,8 +464,8 @@ export function WallSettings() {
       <AppShell here="walls" title={crumbs}>
         <Empty>
           <EmptyHeader>
-            <EmptyTitle className="text-base font-medium">This wall is not in this browser</EmptyTitle>
-            <EmptyDescription>Walls are kept in the browser they were made in. It may have been deleted, or made somewhere else.</EmptyDescription>
+            <EmptyTitle className="text-base font-medium">{W && org ? W.missingTitle(org) : "This wall is not in this browser"}</EmptyTitle>
+            <EmptyDescription>{W && org ? W.missing : "Walls are kept in the browser they were made in. It may have been deleted, or made somewhere else."}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" size="sm" render={<Link href="/walls" />}>
@@ -454,8 +479,7 @@ export function WallSettings() {
   const sources = sourcesOf(wall);
   const edit = (f: (s: Saved) => Saved) => act((s) => update(s, wall.id, f(contents(find(s, wall.id) ?? wall))));
   const step = (i: number, by: -1 | 1) => edit((x) => ({ ...x, order: moved(sources.map((s) => s.id), sources[i].id, sources[i + by].id) }));
-  // As the wall's own Remove from wall does.
-  const drop = (s: Source) => edit((x) => ({ ...x, ids: x.ids.filter((i) => i !== s.id), custom: x.custom.filter((c) => c.id !== s.id), pins: { ...x.pins, [s.id]: [] }, order: x.order?.filter((i) => i !== s.id) }));
+  const drop = (s: Source) => edit((x) => withVendor(x, s.id, false));
 
   const ids = POPULAR.filter((p) => wall.ids.includes(p.id)).map((p) => NUMBER[p.id]);
   const links = shareLinks(encodeWall(ids, printsOf(wall.pins, NUMBER)), origin, "/");
@@ -475,10 +499,11 @@ export function WallSettings() {
         </nav>
 
         <div className="min-w-0 max-w-3xl flex-1 space-y-12">
-          <Section id="general" title="General" hint="What this wall is called in this browser.">
+          {W && org && !mayEdit && <p className="text-sm text-muted-foreground">{W.viewer(org)}</p>}
+          <Section id="general" title="General" hint={W && org ? W.nameHint(org) : "What this wall is called in this browser."}>
             <Field className="sm:grid sm:grid-cols-[200px_1fr] sm:items-center sm:gap-6">
               <FieldLabel>Name</FieldLabel>
-              <Input value={wall.name} placeholder="Untitled wall" maxLength={60} onChange={(e) => act((s) => rename(s, wall.id, e.target.value))} className="max-w-sm" />
+              <Input value={wall.name} placeholder="Untitled wall" maxLength={60} readOnly={!mayEdit} onChange={(e) => act((s) => rename(s, wall.id, e.target.value))} className="max-w-sm" />
             </Field>
           </Section>
 
@@ -500,26 +525,32 @@ export function WallSettings() {
                           Copy badge
                         </Button>
                       )}
-                      <Button variant="ghost" size="icon-xs" aria-label={`Move ${s.name} earlier`} disabled={i === 0} onClick={() => step(i, -1)}>
-                        <ArrowUpIcon strokeWidth={1.5} />
-                      </Button>
-                      <Button variant="ghost" size="icon-xs" aria-label={`Move ${s.name} later`} disabled={i === sources.length - 1} onClick={() => step(i, 1)}>
-                        <ArrowDownIcon strokeWidth={1.5} />
-                      </Button>
-                      <Button variant="ghost" size="icon-xs" aria-label={`Remove ${s.name}`} onClick={() => drop(s)}>
-                        <XIcon strokeWidth={1.5} />
-                      </Button>
+                      {mayEdit && (
+                        <>
+                          <Button variant="ghost" size="icon-xs" aria-label={`Move ${s.name} earlier`} disabled={i === 0} onClick={() => step(i, -1)}>
+                            <ArrowUpIcon strokeWidth={1.5} />
+                          </Button>
+                          <Button variant="ghost" size="icon-xs" aria-label={`Move ${s.name} later`} disabled={i === sources.length - 1} onClick={() => step(i, 1)}>
+                            <ArrowDownIcon strokeWidth={1.5} />
+                          </Button>
+                          <Button variant="ghost" size="icon-xs" aria-label={`Remove ${s.name}`} onClick={() => drop(s)}>
+                            <XIcon strokeWidth={1.5} />
+                          </Button>
+                        </>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button variant="outline" size="sm" render={<Link href="/catalog" />}>
-                Browse the catalog
-              </Button>
-              <span className="text-xs text-muted-foreground">Lists every vendor, takes any RSS or Atom feed, and adds each to the wall you pick. The parts of a service are chosen in its detail on the wall.</span>
-            </div>
+            {mayEdit && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Button variant="outline" size="sm" render={<Link href="/catalog" />}>
+                  Browse the catalog
+                </Button>
+                <span className="text-xs text-muted-foreground">Lists every vendor, takes any RSS or Atom feed, and adds each to the wall you pick. The parts of a service are chosen in its detail on the wall.</span>
+              </div>
+            )}
           </Section>
 
           <Section id="share" title="Share" hint={`Show this wall somewhere else, read-only. Each holds the wall's catalogue services and the parts chosen of them, and nothing else: no order or pasted feeds.${left ? ` Its ${left} pasted ${left === 1 ? "feed is" : "feeds are"} left out.` : ""}`}>

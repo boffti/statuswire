@@ -220,7 +220,9 @@ describe(`accounts on ${runtime}`, () => {
       assert.equal(after.slug, before.slug, "the slug is not changed");
       assert.ok(named(after));
       const me = await call(open, "/api/me", { cookie: await cookieOf(ctx) });
-      assert.deepEqual(me.body.organization, { name: "Acme Ops", role: "owner", named: true });
+      const { id, ...organization } = me.body.organization as { id: string };
+      assert.ok(id);
+      assert.deepEqual(organization, { name: "Acme Ops", role: "owner", named: true });
       // The welcome page does not show again, even when opened by hand.
       await page.goto(`${open.base}/welcome`);
       await page.waitForURL(`${open.base}/`);
@@ -696,9 +698,30 @@ describe(`accounts on ${runtime}`, () => {
       await page.goto(`${open.base}/`);
       await page.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
       assert.equal(await page.getByRole("link", { name: "Sign in" }).count(), 0);
-      // The tab left open still offers Sign in; pressed, it finds the session and comes straight back signed in.
-      await wall.locator("header").getByRole("link", { name: "Sign in" }).click();
+      // The tab left open notices by itself: the signed-in page has stored their walls, so it asks again who is here.
       await wall.getByRole("button", { name: /refused-first@example\.com/ }).waitFor();
+      assert.equal(await wall.locator("header").getByRole("link", { name: "Sign in" }).count(), 0);
+      assert.equal(new URL(wall.url()).pathname, "/");
+      await Promise.all([first.close(), ctx.close()]);
+    });
+
+    test("a wall tab that has not noticed the sign-in still offers Sign in; pressed, it comes straight back signed in", async () => {
+      const email = "not-noticed@example.com";
+      const first = await newContext(open);
+      await browserSignIn(open, await first.newPage(), email);
+      const ctx = await newContext(open);
+      const wall = await ctx.newPage();
+      await wall.goto(`${open.base}/sign-in`);
+      await wall.getByLabel("Email address").waitFor();
+      const heard = wall.waitForResponse((r) => new URL(r.url()).pathname === "/api/me");
+      await wall.goto(`${open.base}/`);
+      assert.equal((await heard).status(), 401);
+      const link = wall.locator("header").getByRole("link", { name: "Sign in" });
+      await link.waitFor();
+      // Signed in without a page that would store their walls and so tell this tab.
+      await ctx.addCookies(await first.cookies());
+      await link.click();
+      await wall.getByRole("button", { name: /not-noticed@example\.com/ }).waitFor();
       assert.equal(new URL(wall.url()).pathname, "/");
       await Promise.all([first.close(), ctx.close()]);
     });

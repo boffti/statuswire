@@ -1,4 +1,4 @@
-// The catalog's one way in to the walls of this browser (lib/walls.ts): what is on each, and adding a service to one of
+// The catalog's one way in to the walls (lib/walls.ts): what is on each, and adding a service to one of
 // them or taking it off. Only the wall that is named changes, and which wall is active stays as it is.
 import type { Source } from "./feeds.ts";
 import { loadFeed } from "./parse.ts";
@@ -11,7 +11,7 @@ export const titleOf = (w: Wall) => w.name.trim() || "Untitled wall";
 export function wallName(): string | null {
   try {
     const all = loadWalls();
-    return all.walls.length > 1 ? titleOf(currentWall(all)) : null;
+    return all && all.walls.length > 1 ? titleOf(currentWall(all)) : null;
   } catch {
     return null;
   }
@@ -25,16 +25,18 @@ export const changeWall = (id: string, f: (s: Saved) => Saved): Walls =>
 
 export const onWall = (s: Saved, id: string) => s.ids.includes(id) || s.custom.some((c) => c.id === id);
 
-// A catalogue vendor on or off. Taking one off clears what the wall kept about it, as the wall's own remove does.
+// A catalogue vendor on or off, and any service off. Taking one off leaves nothing of it on the wall: a pasted feed goes
+// by its address, which can hold a key, so an empty entry left behind would still show it to whoever gets the wall.
 export function withVendor(s: Saved, id: string, on: boolean): Saved {
   if (on) return s.ids.includes(id) ? s : { ...s, ids: [...s.ids, id] };
-  return { ...s, ids: s.ids.filter((i) => i !== id), custom: s.custom.filter((c) => c.id !== id), pins: { ...s.pins, [id]: [] }, order: s.order?.filter((i) => i !== id) };
+  const pins = s.pins && Object.fromEntries(Object.entries(s.pins).filter(([i]) => i !== id));
+  return { ...s, ids: s.ids.filter((i) => i !== id), custom: s.custom.filter((c) => c.id !== id), ...(pins && { pins }), ...(s.order && { order: s.order.filter((i) => i !== id) }) };
 }
 export const withCustom = (s: Saved, c: Source): Saved => (onWall(s, c.id) ? s : { ...s, custom: [...s.custom, c] });
 // Either kind on or off: a pasted feed is kept whole on its wall, a catalogue vendor by its id.
 export const withSource = (s: Saved, p: Source, on: boolean): Saved => (on && p.category === "Custom" ? withCustom(s, p) : withVendor(s, p.id, on));
 // Back on after being taken off, with the chosen parts and the place in the order it had then (`was`).
-export const putBack = (s: Saved, p: Source, was: Saved): Saved => ({ ...withSource(s, p, true), pins: { ...s.pins, [p.id]: was.pins?.[p.id] ?? [] }, ...(was.order && { order: was.order }) });
+export const putBack = (s: Saved, p: Source, was: Saved): Saved => ({ ...withSource(s, p, true), ...(was.pins?.[p.id] && { pins: { ...s.pins, [p.id]: was.pins[p.id] } }), ...(was.order && { order: was.order }) });
 // Every pasted feed on any of the walls, once each.
 export const customOf = (walls: Wall[]): Source[] => [...new Map(walls.flatMap((w) => w.custom).map((c) => [c.id, c])).values()];
 

@@ -5,7 +5,7 @@ A wall can sit inside another page: a wiki, an intranet page, a dashboard or a s
 ## Get your embed link
 
 1. Open your own wall. (While you are looking at someone else's view link, the menu has no embed option.)
-2. Open the ⋯ menu and select **Copy embed code**. It is greyed out until the page has loaded your wall from this browser, which takes a moment after the page opens.
+2. Open the ⋯ menu and select **Copy embed code**. It is greyed out until the page has loaded your wall, which takes a moment after the page opens.
 3. A message says how many services it holds. Where you chose parts of a service, only those count, as on your wall. Feeds you pasted yourself are not in it.
 
 <img src="embed-menu.png" alt="The wall's ⋯ menu open at the top right, with Get view link and Copy embed code as its first two items, above Notify me about incidents, Side panel, Theme and Wall mode" width="600" />

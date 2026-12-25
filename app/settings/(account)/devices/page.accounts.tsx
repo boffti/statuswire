@@ -7,8 +7,8 @@ import { MailIcon } from "lucide-react";
 import { ReloadOnBack } from "@/components/reload-on-back";
 import { GitHubLogo, GoogleLogo } from "@/components/provider-logos";
 import { Confirm, Pending, Problem, Row, Rows, Section, SignInAgain, useAccount } from "@/components/settings";
+import { signOut } from "@/components/sign-out";
 import { Button } from "@/components/ui/button";
-import { hintAccount } from "@/lib/account-hint";
 import { type Answer, api, said, type Session, when } from "@/lib/accounts-api";
 import { T } from "@/lib/accounts-text";
 import { ask, useAnswer } from "@/lib/answers";
@@ -106,15 +106,11 @@ function Signed() {
   const [busy, setBusy] = useState(false);
   const again = () => ask(SESSIONS);
 
-  async function signOut() {
+  async function leave() {
     setBusy(true);
-    const r = await api("/api/auth/sign-out", {});
-    if (r.ok) {
-      hintAccount(false); // back to the plain wall (lib/account-hint.ts)
-      return void location.replace("/");
-    }
+    setRefused(null);
+    await signOut(() => location.replace("/"), setRefused);
     setBusy(false);
-    setRefused(r);
   }
 
   // This device first, then the newest.
@@ -133,7 +129,7 @@ function Signed() {
               return (
                 <Row key={s.id} title={s.current ? D.thisDevice : D.other} note={D.signedIn(since) + (s.current ? "" : `, ${D.lastUsed(when(s.lastUsedAt))}`)}>
                   {s.current ? (
-                    <Button size="sm" variant="outline" loading={busy} onClick={signOut}>{D.signOut}</Button>
+                    <Button size="sm" variant="outline" loading={busy} onClick={leave}>{D.signOut}</Button>
                   ) : (
                     <Confirm
                       trigger={<Button size="sm" variant="outline" aria-label={`${D.signOut}: ${D.other}, ${D.signedIn(since)}`}>{D.signOut}</Button>}

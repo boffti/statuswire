@@ -86,7 +86,7 @@ The wall reads most status pages straight from your browser. The feed service, [
 ## Trust
 
 - **Reads** public status pages, and nothing in your accounts with those vendors.
-- **Stores** your list in your own browser. No account is needed, and a wall sets no cookies. If you add an alert, the feed service keeps its webhook address, encrypted, and the services it covers.
+- **Stores** your list in your own browser, or, signed in on a copy with accounts, with your organization on that copy's server. No account is needed, and a wall sets no cookies. If you add an alert, the feed service keeps its webhook address, encrypted, and the services it covers.
 - **Sends** nothing to this project from a copy you host, unless you point it at the hosted feed service. That service can see which vendors your wall asks about.
 - **Counts** page views on the hosted sites, without cookies. A copy you run counts nothing unless you turn it on.
 

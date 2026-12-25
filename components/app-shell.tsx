@@ -56,6 +56,8 @@ const accountsMode = mode === "accounts";
 // Whether this browser shows the account parts. Open builds never do, and leave out the code that asks.
 const useAccountParts = mode === "open" ? () => false : useAccountHint;
 const Org = accountsMode ? lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellOrg }))) : null;
+// Keeps the organization's walls in step with the server, for as long as a page that shows them is open.
+const AccountWalls = accountsMode ? lazy(() => import("@/components/account-walls").then((m) => ({ default: m.AccountWalls }))) : null;
 const Person = mode === "open" ? null : lazy(() => import("@/components/shell-account").then((m) => ({ default: m.ShellPerson })));
 
 export type Here = "wall" | "walls" | "catalog" | "activity" | "alerts" | "health" | "map" | "settings";
@@ -129,13 +131,14 @@ function Item({ item, here }: { item: Entry; here: Here }) {
 // title: a page's name, shown in a header with the sidebar's button; a node (a breadcrumb) is shown as it is. actions sit
 // at the header's other end. The wall leaves both out and puts that button in its own header instead. off: no sidebar
 // (the wall in TV mode, an embed, a view link, full screen). The frame around the page stays the same either way, so
-// turning the sidebar on or off never rebuilds the wall beneath it.
-export function AppShell({ here, title, actions, off, children }: { here: Here; title?: ReactNode; actions?: ReactNode; off?: boolean; children: ReactNode }) {
+// turning the sidebar on or off never rebuilds the wall beneath it. others: a view link or an embed, which has nothing to do
+// with this person's walls, so they are neither read nor asked for.
+export function AppShell({ here, title, actions, off, others, children }: { here: Here; title?: ReactNode; actions?: ReactNode; off?: boolean; others?: boolean; children: ReactNode }) {
   // Until a choice is made: collapsed to icons on the wall, so its tiles keep their width; open on every other page (the
   // walls pages have a title). The page's first HTML can't know the choice, so it starts from that default.
   const kept = useSyncExternalStore(onSidebar, () => localStorage.getItem(SIDEBAR_KEY), () => null);
   const open = kept ? kept === "open" : here !== "wall" || !!title;
-  const wall = useSyncExternalStore(onWalls, wallName, () => null);
+  const wall = useSyncExternalStore(onWalls, title ? wallName : () => null, () => null); // only the header says it
   return (
     <SidebarProvider open={open} onOpenChange={keepSidebar} className="lg:h-dvh">
       {!off && <Nav here={here} />}
@@ -149,6 +152,11 @@ export function AppShell({ here, title, actions, off, children }: { here: Here; 
           </header>
         )}
         {children}
+        {AccountWalls && !others && (
+          <Suspense fallback={null}>
+            <AccountWalls quiet={!!off} />
+          </Suspense>
+        )}
       </SidebarInset>
     </SidebarProvider>
   );
@@ -201,7 +209,7 @@ function Nav({ here }: { here: Here }) {
   const close = useClose();
   const parts = useAccountParts();
   const bottom: Entry[] = [parts && mode !== "open" ? ownSettings : settings];
-  // How many walls this browser has. The page's first HTML is the same for everyone, so it says one until it has loaded.
+  // How many walls there are. The page's first HTML is the same for everyone, so it says one until it has loaded.
   const walls = useSyncExternalStore(onWalls, wallCount, () => 1);
   // "Wall" stays one click from anywhere and opens the current one; "Walls" below it lists them all, and is where another
   // is made, so it shows even with one. It says how many once there are two.
