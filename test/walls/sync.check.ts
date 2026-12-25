@@ -369,6 +369,22 @@ for (const [way, go] of Object.entries(waysOut)) {
     assert.equal(w.S.list("o2"), "");
   });
 }
+await test("I: a yes does not cover what is changed after it, while the way out waits for its turn", async (w) => {
+  const t = await begin(w);
+  w.lose(isSave, { lost: "500", down: 4000 });
+  t.put("stripe");
+  void t.do((t) => t.leave.openOrganization("o2", () => {}));
+  await run(12_000);
+  t.do((t) => t.toasts.findLast((x) => x.actionProps)!.actionProps!.onClick());
+  await run(500);
+  t.put("npm");
+  await run(12_000);
+  assert.equal(names(t), "My wall[github,stripe,npm]");
+  assert.match(said(t), /My wall” are not saved yet/);
+  t.do((t) => t.toasts.findLast((x) => x.actionProps)!.actionProps!.onClick());
+  await run(12_000);
+  assert.doesNotMatch(w.ann.store.get(COPY) ?? "", /"o1"/);
+});
 await test("I: signing out is refused: everything is as it was", async (w) => {
   const t = await begin(w);
   w.lose((path) => path.includes("sign-out"), { lost: "500" });

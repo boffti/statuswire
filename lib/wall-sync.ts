@@ -429,6 +429,11 @@ export function unsaved(): string {
   const c = owed();
   return c ? quoted(unsentNames(c)) : "";
 }
+// The changes themselves, to tell whether there are others since.
+function changes(): string {
+  const c = owed();
+  return c ? JSON.stringify([unsent(c), c.gone]) : "";
+}
 
 // Whose the stored copy is, before it goes. A page without walls has not asked who is here, and one that slept, waiting
 // for its turn say, may have an old idea of it. False: it is not this person's, and the server cannot say if they still
@@ -449,10 +454,12 @@ async function sure(on: On): Promise<boolean> {
 
 // Everything after which this browser is not to hold the walls it holds now: signing out, deleting the account, opening,
 // leaving or deleting an organization, joining one. What is not saved yet is sent first. If some of it cannot be, nothing
-// is done and the answer names it (`unsaved`), for the page to ask; `accepted` are the names the person has been shown.
+// is done and the answer names it (`unsaved`), for the page to ask; `accepted` are the names the person has been shown. What
+// is changed after that yes, while this waits for its turn, is not covered by it, even in the same wall: they are asked again.
 // While `f` asks the server the pages show no walls, in any tab, so nothing can be changed that would then be lost. Once
 // it has, the copy goes before any other tab can put it back, and who is here has to be asked again.
 export async function leaving<R>(f: () => Promise<Answer<R>>, accepted?: string): Promise<Answer<R>> {
+  const then = changes();
   return lock(async (on) => {
     if (!(await sure(on))) return OFFLINE as Answer<R>;
     if (unsaved()) {
@@ -460,7 +467,7 @@ export async function leaving<R>(f: () => Promise<Answer<R>>, accepted?: string)
       if (!(await sure(on))) return OFFLINE as Answer<R>;
     }
     const names = unsaved();
-    if (names && names !== accepted) return { ok: false, status: 0, data: { error: UNSAVED, names } as unknown as Answer<R>["data"] };
+    if (names && (names !== accepted || changes() !== then)) return { ok: false, status: 0, data: { error: UNSAVED, names } as unknown as Answer<R>["data"] };
     const c = readCopy();
     const until = Date.now() + LEAVING_MS;
     if (c) tell(() => writeCopy({ ...c, leaving: until }));
