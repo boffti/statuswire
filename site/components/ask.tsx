@@ -1,0 +1,195 @@
+// The statuswire command and the GitHub Action, for "Put it where your team already looks" (where.tsx).
+// The answer under `check` is worked out from the page's own snapshot, in the words of statuswire-feeds/cli/statuswire.js.
+// The two answers about a failed build are the examples in the READMEs, word for word, and say so: a page has no build to ask about.
+// Vendor text is rendered as text only.
+import { CircleCheckIcon, CircleXIcon, TriangleAlertIcon } from "lucide-react";
+import type { Source } from "@/lib/feeds";
+import { cn } from "@/lib/utils";
+import { HUB, Marked, SYSTEM } from "~/components/placements";
+import type { Snapshot } from "~/lib/feed";
+
+const ids = (sources: Source[]) => sources.map((s) => s.id).join(" ");
+export const checkCommand = (sources: Source[]) => `npx statuswire check ${ids(sources)}`;
+
+// ---------- the command ----------
+
+type Entry = { label: "Incident" | "Unknown" | "Maintenance"; name: string; title: string; more: string[] };
+const RANK = ["Incident", "Unknown", "Maintenance"];
+const INK = { Incident: "text-[#ff8a80]", Unknown: "text-[#e3b778]", Maintenance: "text-[#8ab4ff]" };
+const services = (n: number) => `${n} service${n === 1 ? "" : "s"}`;
+
+function check(sources: Source[], now: Snapshot) {
+  const list = sources.flatMap((s): Entry[] => {
+    const v = now.vendors[s.id];
+    if (!v || v.unread) return [{ label: "Unknown", name: s.name, title: "The status page could not be read", more: [`Reason: ${v?.unread ?? "Not read"}`, s.page] }];
+    const open = (v.open ?? []).map((e): Entry => ({ label: v.state === "incident" && e.kind !== "maintenance" ? "Incident" : "Maintenance", name: s.name, title: e.title, more: [e.phase && `Status: ${e.phase}`, e.link].filter(Boolean) }));
+    if (v.state === "incident" && !open.some((e) => e.label === "Incident")) open.push({ label: "Incident", name: s.name, title: "The status page reports an incident", more: [s.page] });
+    if (v.state === "maintenance" && !open.length) open.push({ label: "Maintenance", name: s.name, title: "The status page reports maintenance", more: [s.page] });
+    return open;
+  });
+  list.sort((a, b) => RANK.indexOf(a.label) - RANK.indexOf(b.label));
+  const names = (label: string) => new Set(list.filter((e) => e.label === label).map((e) => e.name)).size;
+  const bad = names("Incident"), unread = names("Unknown");
+  const quiet = sources.filter((s) => !list.some((e) => e.name === s.name)).map((s) => s.name);
+  return { list, quiet, head: `Open incidents: ${bad ? `${bad} of ${services(sources.length)}` : "none reported"}.${unread ? ` ${services(unread)} could not be read.` : ""}` };
+}
+
+const Prompt = ({ children }: { children: string }) => (
+  <p className="text-white">
+    <span className="text-neutral-500 select-none">$ </span>
+    {children}
+  </p>
+);
+
+function Answer({ head, list, rest }: { head: string; list: Entry[]; rest?: string }) {
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="font-semibold text-white">{head}</p>
+      {list.map((e, k) => (
+        <div key={k}>
+          <p>
+            <span className={INK[e.label]}>{e.label}</span> {e.name}: {e.title}
+          </p>
+          {e.more.map((m) => (
+            <p key={m} className="pl-4 text-neutral-400">
+              {m}
+            </p>
+          ))}
+        </div>
+      ))}
+      {rest && <p>{rest}</p>}
+    </div>
+  );
+}
+
+const Screen = ({ className, children }: { className?: string; children: React.ReactNode }) => (
+  <div className={cn("overflow-hidden rounded-lg border border-black/40 bg-[#111113] font-mono text-neutral-300 wrap-anywhere dark:border-white/12", className)}>{children}</div>
+);
+
+type Asked = { sources: Source[]; now: Snapshot };
+export function TerminalSmall({ sources, now }: Asked) {
+  const a = check(sources, now);
+  // One entry in a tile. The full size has the rest.
+  const more = a.list.length - 1;
+  return (
+    <Screen className="h-full px-3.5 py-3 text-[11.5px] leading-[1.6]">
+      <Prompt>{checkCommand(sources)}</Prompt>
+      <Answer head={a.head} list={a.list.slice(0, 1)} rest={[more > 0 && `${more} more ${more === 1 ? "entry" : "entries"} in the full answer`, a.quiet.length && `Nothing reported: ${a.quiet.join(", ")}`].filter(Boolean).join(". ")} />
+    </Screen>
+  );
+}
+
+const Note = ({ children }: { children: React.ReactNode }) => <p className="mb-2 text-sm text-secondary-foreground">{children}</p>;
+
+export function Terminal({ sources, now }: Asked) {
+  const a = check(sources, now);
+  const box = "px-5 py-4 text-[13px] leading-[1.65]";
+  return (
+    <div className="grid gap-x-6 gap-y-8 lg:grid-cols-2">
+      <div className="min-w-0">
+        <Note>What they report right now. This is the live answer. Add --stop to exit 1 when one has an open incident.</Note>
+        <Screen className={box}>
+          <Prompt>{checkCommand(sources)}</Prompt>
+          <Answer head={a.head} list={a.list} rest={a.quiet.length ? `Nothing reported: ${a.quiet.join(", ")}` : undefined} />
+        </Screen>
+      </div>
+      <div className="min-w-0">
+        <Note>What they reported since a build started, for after it failed. An example, with a made-up incident.</Note>
+        <Screen className={box}>
+          <Prompt>npx statuswire why stripe github npm</Prompt>
+          <Answer
+            head="Incidents in the last hour (from 2026-12-23 13:05 UTC): 1 of 3 services."
+            list={[{ label: "Incident", name: "Stripe", title: "Elevated API errors", more: ["2026-12-23 13:12 to 13:40 UTC", "https://status.stripe.com/incidents/x"] }]}
+            rest="Nothing reported at that time: GitHub, npm"
+          />
+        </Screen>
+      </div>
+    </div>
+  );
+}
+
+// ---------- the Action ----------
+
+export const STEP = `- uses: boffti/statuswire-action@v1
+  with:
+    services: stripe github npm`;
+const JOB = `steps:
+${STEP.replace(/^/gm, "  ")}
+  - uses: actions/checkout@v7
+  - run: npm ci && npm test`;
+const STOP = `steps:
+  - uses: boffti/statuswire-action@v1
+    with:
+      services: aws cloudflare
+      stop: true
+  - uses: actions/checkout@v7
+  - run: ./deploy.sh`;
+const USES = /(boffti\/statuswire-action@v1)/;
+
+export function ActionSmall() {
+  return (
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border">
+      <pre className="shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+        <Marked code={STEP} mark={USES} />
+      </pre>
+      <div className={cn("flex flex-1 flex-col px-4 py-3.5 text-[13px] leading-snug", HUB)} style={{ fontFamily: SYSTEM }}>
+        <p className="flex items-center gap-2 font-semibold">
+          <CircleXIcon className="size-4 shrink-0 text-[#d1242f] dark:text-[#f85149]" strokeWidth={2} /> test failed
+        </p>
+        <div className="mt-2.5 rounded-md border border-(--line) px-3 py-2.5">
+          <p className="flex items-center gap-2 font-semibold">
+            <TriangleAlertIcon className="size-4 shrink-0 text-[#9a6700] dark:text-[#d29922]" strokeWidth={2} /> statuswire
+          </p>
+          <p className="mt-1.5">Stripe: Elevated API errors</p>
+          <p className="mt-0.5 text-(--quiet)">Since 13:07 UTC, still open</p>
+        </div>
+        <p className="mt-auto pt-3 text-xs text-(--quiet)">An example, with a made-up incident</p>
+      </div>
+    </div>
+  );
+}
+
+export function Action() {
+  const pre = "overflow-x-auto rounded-lg border bg-card px-5 py-4 font-mono text-[13px] leading-[1.65] text-muted-foreground";
+  return (
+    <div className="grid gap-x-6 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+      <div className="min-w-0 space-y-6">
+        <div>
+          <Note>Put it first in the job, and list the services the job needs.</Note>
+          <pre className={pre}>
+            <Marked code={JOB} mark={USES} />
+          </pre>
+        </div>
+        <div>
+          <Note>Or stop before a deploy, while one of them has an open incident.</Note>
+          <pre className={pre}>
+            <Marked code={STOP} mark={/(stop: true)/} />
+          </pre>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <Note>If the job fails, the end of its log says what they reported meanwhile. An example, with a made-up incident.</Note>
+        <div className={cn("overflow-hidden rounded-lg border border-(--line)", HUB)} style={{ fontFamily: SYSTEM }}>
+          <p className="flex items-center gap-2 border-b border-(--line) px-4 py-3 text-sm font-semibold">
+            <CircleXIcon className="size-4 text-[#d1242f] dark:text-[#f85149]" strokeWidth={2} /> test
+          </p>
+          <ul className="px-4 py-2 text-sm">
+            {(["Run boffti/statuswire-action@v1", "Run actions/checkout@v7", "Run npm ci && npm test", "Post Run boffti/statuswire-action@v1"] as const).map((step, k) => (
+              <li key={step} className="flex items-center gap-2 py-1.5">
+                {k === 2 ? <CircleXIcon className="size-4 shrink-0 text-[#d1242f] dark:text-[#f85149]" strokeWidth={2} /> : <CircleCheckIcon className="size-4 shrink-0 text-(--quiet)" strokeWidth={2} />} {step}
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-3 bg-[#0d1117] px-5 py-4 font-mono text-[12.5px] leading-[1.65] text-neutral-300 wrap-anywhere dark:border-t dark:border-(--line) dark:bg-[#010409]">
+            <p>This job failed. What the listed services reported since this step began:</p>
+            <Answer
+              head="Incidents in the last 12 minutes (from 2026-12-23 13:05 UTC): 1 of 3 services."
+              list={[{ label: "Incident", name: "Stripe", title: "Elevated API errors", more: ["Since 2026-12-23 13:07 UTC, still open", "https://status.stripe.com/incidents/example"] }]}
+              rest="Nothing reported at that time: GitHub, npm"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
