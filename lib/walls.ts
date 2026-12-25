@@ -95,7 +95,7 @@ export function remove(s: Walls, id: string, newId: string): Walls {
 // ---------- this browser ----------
 
 // Not crypto.randomUUID: that needs a secure context, and a self-hosted copy may be served over plain http.
-export const newId = () => `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+export const newId = () => `w${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(5, "0").slice(-5)}`;
 
 export function saveWalls({ skipped = [], ...s }: Walls) {
   localStorage.setItem(WALLS_KEY, JSON.stringify({ ...s, walls: [...s.walls, ...skipped] }));
