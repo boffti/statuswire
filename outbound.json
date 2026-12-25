@@ -19,5 +19,7 @@
   "evil.example": "A made-up other site in the accounts tests' open-redirect cases. Not a request.",
   "slack.com": "Only on the Alerts page, and only when the feed service has a Slack app set up. Add to Slack sends the browser to Slack's own consent page, slack.com/oauth/v2/authorize, asking only to post to one channel the person picks (the incoming-webhook scope). Slack sends the browser back to /alerts with a one-time code, which the page passes to the feed service.",
   "discord.com": "Only on the Alerts page, and only when the feed service has a Discord app set up. Add to Discord sends the browser to Discord's own consent page, discord.com/oauth2/authorize, asking only to add a webhook to one channel the person picks (the webhook.incoming scope). Discord sends the browser back to /alerts with a one-time code, which the page passes to the feed service.",
-  "hooks.slack.com": "An example address in the placeholder of the Alerts page's webhook field. Not a request: the dashboard never sends to a webhook address. The feed service does, and only to the address someone adds."
+  "hooks.slack.com": "An example address in the placeholder of the Alerts page's webhook field. Not a request: the dashboard never sends to a webhook address. The feed service does, and only to the address someone adds.",
+  "www.npmjs.com": "A link on the landing page to the statuswire command on npm. Not a request.",
+  "status.stripe.com": "An incident address in the landing page's example answers of the statuswire command and the GitHub Action. Not a request."
 }
