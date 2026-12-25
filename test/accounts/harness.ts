@@ -3,6 +3,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer, setGlobalProxyFromEnv } from "node:http";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 
@@ -21,6 +22,28 @@ export const scratch = process.env.TEST_SCRATCH || join(root, ".test-accounts");
 // Added to every port the suites use, so two checkouts can run them at the same time: TEST_PORT_OFFSET=200. Each file
 // has its own ports for each runtime, the sign-in stub's included, so RUNTIME=node and RUNTIME=worker can run at once.
 export const portOffset = Number(process.env.TEST_PORT_OFFSET ?? 0);
+
+// Where the internet is reached only through a proxy (a cloud coding session), Node uses it only when told to: here for
+// this process, and through the variable for the servers it starts. The Worker's local runtime cannot use one at all.
+export const behindProxy = Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
+if (behindProxy) {
+  process.env.NODE_USE_ENV_PROXY = "1";
+  setGlobalProxyFromEnv();
+}
+
+// Passes the Worker's Turnstile check on to Cloudflare from this process, which can use the proxy. Give its address as
+// STUB_URL. Cloudflare still gives the answer.
+export async function relayTurnstile(port: number): Promise<{ url: string; stop: () => void }> {
+  const relay = createServer(async (req, res) => {
+    if (req.url !== "/turnstile/siteverify") return void res.writeHead(404).end();
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const answer = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
+    res.writeHead(answer?.status ?? 502, { "content-type": "application/json" }).end(answer ? await answer.text() : "");
+  });
+  await new Promise<void>((resolve) => relay.listen(port, "localhost", resolve));
+  return { url: `http://localhost:${port}`, stop: () => void relay.close() };
+}
 
 // A new one each run: a fixed secret in the repo would be public, and the server refuses public secrets.
 export const SECRET = randomBytes(32).toString("base64");
