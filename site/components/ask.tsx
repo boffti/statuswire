@@ -1,8 +1,10 @@
-// The statuswire command and the GitHub Action, for "Put it where your team already looks" (where.tsx).
+// The statuswire command, the GitHub Action and the Claude plugin, for "Put it where your team already looks" (where.tsx).
 // The answer under `check` is worked out from the page's own snapshot, in the words of statuswire-feeds/cli/statuswire.js.
 // The two answers about a failed build are the examples in the READMEs, word for word, and say so: a page has no build to ask about.
+// Claude's answer is worked out from the same snapshot, by the rules of the plugin's own skill (matangilabs/statuswire-plugin,
+// plugin/skills/is-it-us-or-them): say what a service reports, never that it works, and that an incident is not proof.
 // Vendor text is rendered as text only.
-import { CircleCheckIcon, CircleXIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleCheckIcon, CircleXIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
 import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
 import { HUB, Marked, SYSTEM } from "~/components/placements";
@@ -189,6 +191,101 @@ export function Action() {
             />
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- the Claude plugin ----------
+
+// Claude's own colours and serif, kept inside the drawing.
+const CLAUDE = "[--quiet:#6b6a63] [--said:#f0eee6] [--line:#dedcd1] bg-[#faf9f5] text-[#141413] dark:[--quiet:#a6a498] dark:[--said:#141413] dark:[--line:#45443f] dark:bg-[#262624] dark:text-[#faf9f5]";
+const SERIF = { fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", serif' };
+const and = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const INSTALL = "/plugin install statuswire --marketplace matangilabs/statuswire-plugin";
+
+const Said = ({ children }: { children: React.ReactNode }) => <p className="max-w-[88%] self-end rounded-[14px] bg-(--said) px-3.5 py-2">{children}</p>;
+const Used = ({ children }: { children: React.ReactNode }) => (
+  <p className="flex items-center gap-2 self-start rounded-lg border border-(--line) px-2.5 py-1.5 text-xs text-(--quiet)">
+    <PlugIcon className="size-3.5 shrink-0" strokeWidth={1.75} /> {children}
+  </p>
+);
+
+function Asking({ sources, now, small }: Asked & { small?: boolean }) {
+  const { list, quiet } = check(sources, now);
+  const named = (label: Entry["label"]) => sources.map((s) => ({ name: s.name, titles: list.filter((e) => e.label === label && e.name === s.name).map((e) => e.title) })).filter((v) => v.titles.length);
+  const bad = named("Incident");
+  const unread = named("Unknown").map((v) => v.name);
+  const calm = sources.map((s) => s.name).filter((n) => !unread.includes(n) && !bad.some((v) => v.name === n));
+  return (
+    <>
+      <Said>Our checkout fails. We use {and.format(sources.map((s) => s.name))}. Is it us, or them?</Said>
+      <Used>statuswire: Current problems</Used>
+      <div className={cn("wrap-anywhere", small ? "space-y-2 text-[14px] leading-[1.45]" : "space-y-3 text-base leading-normal")} style={SERIF}>
+        {/* In a tile, the first service and its first incident. The full size has the rest. */}
+        {(small ? bad.slice(0, 1) : bad).map(({ name, titles }) => (
+          <div key={name}>
+            <p>
+              <b>{name}</b> reports {titles.length === 1 ? "an open incident" : `${titles.length} open incidents`}
+              {small && titles.length > 1 ? ", such as:" : ":"}
+            </p>
+            <ul className="list-disc pl-5">
+              {(small ? titles.slice(0, 1) : titles).map((t, k) => (
+                <li key={k}>
+                  <span className={cn(small && "line-clamp-2")}>{t}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {small && bad.length > 1 && <p>{and.format(bad.slice(1).map((v) => v.name))} {bad.length === 2 ? "reports" : "report"} one too.</p>}
+        {bad.length > 0 && calm.length > 0 && <p>{and.format(calm)} {calm.length === 1 ? "reports" : "report"} no open incident.</p>}
+        {unread.length > 0 && <p>I could not read the status {unread.length === 1 ? "page" : "pages"} of {and.format(unread)}.</p>}
+        {bad.length > 0 ? (
+          <p>An incident is a possible cause only if its time and the part it names fit your failure.</p>
+        ) : (
+          <p>{quiet.length === sources.length ? "None of them reports a problem right now" : "I see no open incident"}, so look at your own code, configuration and keys first.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function ClaudeSmall(p: Asked) {
+  return (
+    <div className={cn("flex h-full flex-col justify-center gap-3 rounded-lg border border-black/20 px-3.5 py-4 text-[13px] leading-snug", CLAUDE)} style={{ fontFamily: SYSTEM }}>
+      <Asking {...p} small />
+    </div>
+  );
+}
+
+export function Claude(p: Asked) {
+  return (
+    <div className="grid gap-x-6 gap-y-8 lg:grid-cols-2">
+      <div className="flex min-w-0 flex-col">
+        <Note>Start from a failure. The reports are live, the conversation is drawn.</Note>
+        <div className={cn("flex flex-1 flex-col gap-4 rounded-lg border px-5 py-5 text-[15px] leading-normal", CLAUDE)} style={{ fontFamily: SYSTEM }}>
+          <Asking {...p} />
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-col">
+        <Note>Or start from your code, in Claude Code. An example, with a made-up project.</Note>
+        <Screen className="flex-1 px-5 py-4 text-[13px] leading-[1.65]">
+          <p className="text-white">{INSTALL}</p>
+          <p className="mt-4 text-white">
+            <span className="text-neutral-500 select-none">&gt; </span>Check the services this project depends on before I deploy.
+          </p>
+          <div className="mt-3 space-y-3">
+            <p>I found 4 services, and none of them reports an open incident:</p>
+            <ul>
+              {[["Stripe", "package.json"], ["OpenAI", ".env.example"], ["GitHub", ".github/workflows"], ["Vercel", "vercel.json"]].map(([name, file]) => (
+                <li key={name} className="flex gap-3">
+                  <span className="w-16 shrink-0">{name}</span> <span className="text-neutral-400">{file}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Screen>
       </div>
     </div>
   );

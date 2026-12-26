@@ -10,7 +10,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, Dial
 import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/wall";
-import { Action, ActionSmall, checkCommand, STEP, Terminal, TerminalSmall } from "~/components/ask";
+import { Action, ActionSmall, checkCommand, Claude, ClaudeSmall, STEP, Terminal, TerminalSmall } from "~/components/ask";
 import { AlertFull, AlertSmall, type Told, useTold } from "~/components/alerts";
 import type { Sets } from "~/components/live";
 import { Chat, ChatSmall, Code, Phone, type Props, Readme, ReadmeSmall, Tv, Wiki, WikiSmall } from "~/components/placements";
@@ -29,7 +29,7 @@ type Place = {
   logo?: Source;
 };
 
-function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: Told | null | undefined, logos: { slack?: Source; discord?: Source }): Place[] {
+function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: Told | null | undefined, logos: { slack?: Source; discord?: Source; claude?: Source }): Place[] {
   const p = (k: keyof Sets): Props => ({ ...rest, sources: sets[k] });
   const asked = { sources: sets.cli, now };
   const alert = (to: "slack" | "discord" | "webhook") => ({
@@ -96,6 +96,16 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       link: ["https://www.npmjs.com/package/statuswire", "On npm"],
     },
     {
+      id: "claude",
+      title: "In Claude",
+      words: "Ask Claude: is it us, or them? The statuswire plugin is in Claude\u2019s plugin directory. It only reads, and needs no key.",
+      small: <ClaudeSmall sources={sets.claude} now={now} />,
+      full: <Claude sources={sets.claude} now={now} />,
+      link: ["https://claude.ai/plugins/id/7eea8ed1-8491-4851-bdeb-684f65c70388%40anthropic-plugin-directory?via=directory", "Get the plugin"],
+      brand: "border-[#ae5630] bg-[#ae5630]",
+      logo: logos.claude,
+    },
+    {
       id: "ci",
       title: "In GitHub Actions",
       words: "One step warns you when a service your build needs has an incident, and checks again if the build fails. It fails your build only if you ask.",
@@ -117,7 +127,6 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       words: "Copy embed code in the menu. Some tools want just the address in it.",
       small: <WikiSmall {...p("doc")} />,
       full: <Wiki {...p("doc")} />,
-      className: "lg:col-span-2",
     },
   ];
 }
@@ -185,7 +194,7 @@ function Bento({ list }: { list: Place[] }) {
   );
 }
 
-export function Where({ edge, sets, now, alerts, logos, ...rest }: Omit<Props, "sources"> & { edge: string; sets?: Sets; now?: Snapshot; alerts: Source[]; logos: { slack?: Source; discord?: Source } }) {
+export function Where({ edge, sets, now, alerts, logos, ...rest }: Omit<Props, "sources"> & { edge: string; sets?: Sets; now?: Snapshot; alerts: Source[]; logos: { slack?: Source; discord?: Source; claude?: Source } }) {
   const [ref, told] = useTold(alerts, now);
   return (
     <section ref={ref} id="where" className={cn(edge, "scroll-mt-4 border-t py-24")} aria-labelledby="where-title">
@@ -193,7 +202,7 @@ export function Where({ edge, sets, now, alerts, logos, ...rest }: Omit<Props, "
         Put it where your team already looks
       </h2>
       <p className="mt-3 max-w-[60ch] text-pretty text-secondary-foreground">
-        A wall in each place the app can put it, live, each with the services a team would put there. Alerts in your channel, and the same answers in your terminal and your CI.
+        A wall in each place the app can put it, live, each with the services a team would put there. Alerts in your channel, and the same answers in your terminal, your CI and Claude.
       </p>
       <div className="mt-10">{sets && now && <Bento list={places(sets, now, rest, told, logos)} />}</div>
     </section>

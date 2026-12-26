@@ -47,6 +47,7 @@ const SETS = {
   readme: { n: 4, pool: ["npm", "circleci", "docker", "codecov", "snyk", "browserstack"] },
   doc: { n: 9, pool: ["square", "paypal", "klarna", "plaid", "avalara", "easypost", "shipstation", "chargebee", "mailgun", "gocardless"] },
   cli: { n: 4, pool: ["github", "npm", "stripe", "vercel", "circleci", "docker", "square", "cloudflare", "openai", "twilio"] },
+  claude: { n: 3, pool: ["stripe", "aws", "twilio", "shopify", "algolia"] }, // what a checkout could run on, for the question in the drawing
   chat: { n: 5, pool: ["gitlab", "buildkite", "netlify", "launchdarkly", "auth0"] },
 };
 // The activity lanes' own eight: a mix of short incidents, long ones and maintenance, none of them shown elsewhere on the page.
@@ -219,7 +220,7 @@ export function Live() {
         </div>
       </section>
 
-      <Where logos={{ slack: byId.get("slack"), discord: byId.get("discord") }} edge={EDGE} sets={sets} now={now} alerts={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
+      <Where logos={{ slack: byId.get("slack"), discord: byId.get("discord"), claude: byId.get("anthropic") }} edge={EDGE} sets={sets} now={now} alerts={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
 
       <VendorMap now={data?.now} failed={failed} edge={EDGE} />
 
