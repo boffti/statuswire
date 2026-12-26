@@ -34,11 +34,14 @@ export default function Page() {
       <footer className={cn(EDGE, "flex flex-wrap items-center gap-x-7 gap-y-3 border-t pt-7 pb-10 text-sm text-muted-foreground")}>
         <FeedLine />
         <span>statuswire is MIT licensed. Vendor names belong to their owners.</span>
-        <span className="flex gap-6 sm:ml-auto">
+        <span className="flex flex-wrap gap-x-6 gap-y-3 sm:ml-auto">
           {[
             [GH, "GitHub"],
             [`${GH}/blob/main/TRUST.md`, "Trust"],
             [`${GH}/blob/main/SECURITY.md`, "Security"],
+            ["/privacy", "Privacy"],
+            ["/terms", "Terms"],
+            ["/support", "Support"],
           ].map(([href, label]) => (
             <a key={label} href={href} className="transition-colors duration-150 hover:text-foreground">
               {label}
