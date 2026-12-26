@@ -3,7 +3,7 @@
 // "Put it where your team already looks": every place statuswire can go, a tile for each, and a button that opens the
 // place at full size. On a phone or tablet the tiles are one row to swipe.
 // The drawings are placements.tsx, alerts.tsx and ask.tsx; the words are here.
-import { CheckIcon, CopyIcon, Maximize2Icon } from "lucide-react";
+import { CheckIcon, CopyIcon, Maximize2Icon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/wall";
 import { Action, ActionSmall, checkCommand, Claude, ClaudeSmall, STEP, Terminal, TerminalSmall } from "~/components/ask";
+import { ClipRun, usePlays } from "~/components/clip";
 import { AlertFull, AlertSmall, type Told, useTold } from "~/components/alerts";
 import type { Sets } from "~/components/live";
 import { Chat, ChatSmall, Code, Phone, type Props, Readme, ReadmeSmall, Tv, Wiki, WikiSmall } from "~/components/placements";
@@ -153,6 +154,58 @@ const Out = ({ link: [href, label], white }: { link: [string, string]; white?: b
   </a>
 );
 
+// The cards that play (clip.tsx).
+const CLIPS = new Set(["chat", "alerts", "claude", "discord", "terminal", "ci"]);
+const ink = (it: Place) => (it.brand ? "text-white hover:bg-white/15 hover:text-white dark:hover:bg-white/15 focus-visible:ring-white" : "text-muted-foreground");
+
+function Card({ it }: { it: Place }) {
+  const { ref, run, again } = usePlays();
+  return (
+    <li ref={ref} id={it.id === "alerts" ? "alerts" : undefined} style={{ "--area": it.id } as React.CSSProperties} className={cn("group/card flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border lg:[grid-area:var(--area)]", it.brand ? cn(it.brand, "text-white") : "bg-card", it.wide && "lg:grid lg:grid-cols-[42%_minmax(0,1fr)] lg:grid-rows-[auto_1fr]")}>
+      <div className={cn("px-5 pt-4 text-[15px]", it.wide && "lg:pr-2")}>
+        <div className="flex items-center gap-1">
+          <h3 className="mr-auto flex items-center gap-2 font-medium">
+            {it.logo && <Logo source={it.logo} small />}
+            {it.title}
+          </h3>
+          {CLIPS.has(it.id) && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className={cn("opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 motion-reduce:hidden pointer-coarse:opacity-100", ink(it))}
+              aria-label={`${it.title}, play again`}
+              onClick={again}
+            >
+              <RotateCcwIcon strokeWidth={1.5} />
+            </Button>
+          )}
+          {it.copy && <CopyIt text={it.copy} what={it.id === "ci" ? "Copy the step" : "Copy the command"} />}
+          <Dialog>
+            <DialogTrigger render={<Button variant="ghost" size="icon-xs" className={cn("-mr-1.5", ink(it))} aria-label={`${it.title}, full size`} />}>
+              <Maximize2Icon strokeWidth={1.5} />
+            </DialogTrigger>
+            <DialogPopup className={it.id === "phone" || it.id === "chat" ? "max-w-xl" : "max-w-6xl"}>
+              <DialogHeader>
+                <DialogTitle>{it.title}</DialogTitle>
+                <DialogDescription className="max-w-[70ch]">
+                  {it.words} {it.link && <Out link={it.link} />}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogPanel>{it.full}</DialogPanel>
+            </DialogPopup>
+          </Dialog>
+        </div>
+        <p className={cn("mt-1 max-w-[68ch] text-sm", !it.brand && "text-secondary-foreground")}>
+          {it.words} {it.link && <Out link={it.link} white={!!it.brand} />}
+        </p>
+      </div>
+      <div className={cn("mt-4 min-h-[300px] min-w-0 flex-1 px-4 lg:min-h-28", it.id === "phone" ? "h-[300px]" : "pb-4", it.id === "tv" && "flex min-h-0 flex-col justify-center", it.wide && "lg:contents")}>
+        <ClipRun value={run}>{it.small}</ClipRun>
+      </div>
+    </li>
+  );
+}
+
 // The bento from 1024 pixels up: three columns, then four. Each place takes the room its drawing wants: the Slack channel is
 // tall, the conversation is large, a command and its answer are wide, a badge is small. The order of the list in places()
 // is the order on a phone and for a keyboard, so keep the two alike.
@@ -171,35 +224,7 @@ function Bento({ list }: { list: Place[] }) {
       )}
     >
       {list.map((it) => (
-        <li key={it.id} id={it.id === "alerts" ? "alerts" : undefined} style={{ "--area": it.id } as React.CSSProperties} className={cn("lg:[grid-area:var(--area)] flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border", it.brand ? cn(it.brand, "text-white") : "bg-card", it.wide && "lg:grid lg:grid-cols-[42%_minmax(0,1fr)] lg:grid-rows-[auto_1fr]")}>
-          <div className={cn("px-5 pt-4 text-[15px]", it.wide && "lg:pr-2")}>
-            <div className="flex items-center gap-1">
-              <h3 className="mr-auto flex items-center gap-2 font-medium">
-                {it.logo && <Logo source={it.logo} small />}
-                {it.title}
-              </h3>
-              {it.copy && <CopyIt text={it.copy} what={it.id === "ci" ? "Copy the step" : "Copy the command"} />}
-              <Dialog>
-                <DialogTrigger render={<Button variant="ghost" size="icon-xs" className={cn("-mr-1.5", it.brand ? "text-white hover:bg-white/15 hover:text-white dark:hover:bg-white/15 focus-visible:ring-white" : "text-muted-foreground")} aria-label={`${it.title}, full size`} />}>
-                  <Maximize2Icon strokeWidth={1.5} />
-                </DialogTrigger>
-                <DialogPopup className={it.id === "phone" || it.id === "chat" ? "max-w-xl" : "max-w-6xl"}>
-                  <DialogHeader>
-                    <DialogTitle>{it.title}</DialogTitle>
-                    <DialogDescription className="max-w-[70ch]">
-                      {it.words} {it.link && <Out link={it.link} />}
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogPanel>{it.full}</DialogPanel>
-                </DialogPopup>
-              </Dialog>
-            </div>
-            <p className={cn("mt-1 max-w-[68ch] text-sm", !it.brand && "text-secondary-foreground")}>
-              {it.words} {it.link && <Out link={it.link} white={!!it.brand} />}
-            </p>
-          </div>
-          <div className={cn("mt-4 min-h-[300px] min-w-0 flex-1 px-4 lg:min-h-28", it.id === "phone" ? "h-[300px]" : "pb-4", it.id === "tv" && "flex min-h-0 flex-col justify-center", it.wide && "lg:contents")}>{it.small}</div>
-        </li>
+        <Card key={it.id} it={it} />
       ))}
     </ul>
   );

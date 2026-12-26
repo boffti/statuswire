@@ -21,6 +21,7 @@ import { encodeWall, shareLinks } from "@/lib/wall-link";
 import { currentState } from "@/lib/parse";
 import { cn } from "@/lib/utils";
 import og from "@/public/og.png";
+import { shown, useClip } from "~/components/clip";
 import { WallWindow } from "~/components/wall-window";
 
 const APP = "https://app.statuswire.foo";
@@ -362,17 +363,28 @@ export function WikiSmall(p: Props) {
 
 export function ChatSmall({ sources }: Props) {
   const link = shareLinks(codeOf(sources), APP, "/").view;
+  // 1: someone types. 2: their question. 3: the answer, with the link.
+  const step = useClip([500, 2000, 3600]);
   return (
     <div className="flex h-full flex-col items-end justify-center gap-1 overflow-hidden rounded-lg border bg-white px-3 py-4 text-sm lg:py-3 leading-[1.35] text-black dark:bg-[#1c1c1e] dark:text-white" style={{ fontFamily: SYSTEM }}>
-      <p className="mb-2 max-w-[90%] lg:mb-1 self-start rounded-[16px] bg-[#e9e9eb] px-3 py-1.5 dark:bg-[#3a3a3c]">Deploys are stuck. Is one of our vendors down?</p>
-      <p className="max-w-[90%] rounded-[16px] bg-[#007aff] px-3 py-1.5 text-white dark:bg-[#0a84ff]">
+      <div className="relative mb-2 max-w-[90%] self-start lg:mb-1">
+        <p className={cn("origin-bottom-left rounded-[16px] bg-[#e9e9eb] px-3 py-1.5 dark:bg-[#3a3a3c]", shown(step > 1, "scale-90"))}>Deploys are stuck. Is one of our vendors down?</p>
+        {step === 1 && (
+          <span aria-hidden className="absolute bottom-0 left-0 flex gap-1 rounded-full bg-[#e9e9eb] px-3 py-2.5 dark:bg-[#3a3a3c]">
+            {[0, 1, 2].map((k) => (
+              <span key={k} className="size-1.5 animate-pulse rounded-full bg-[#85858a]" style={{ animationDelay: `${k * 200}ms`, animationDuration: "1s" }} />
+            ))}
+          </span>
+        )}
+      </div>
+      <p className={cn("max-w-[90%] origin-bottom-right rounded-[16px] bg-[#007aff] px-3 py-1.5 text-white dark:bg-[#0a84ff]", shown(step > 2, "translate-y-2 scale-95"))}>
         They are all on here:{" "}
         <a href={link} target="_blank" rel="noopener" className={cn("rounded-[2px] wrap-anywhere underline underline-offset-2", FOCUS)}>
           {link}
         </a>
       </p>
       {/* No room for it in the bento's small card. The full size has it. */}
-      <div className="flex w-full justify-end lg:hidden">
+      <div className={cn("flex w-full justify-end lg:hidden", shown(step > 2, "translate-y-2"))}>
         <Preview link={link} />
       </div>
     </div>

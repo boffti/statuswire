@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ago, Logo, utcDay, utcTime } from "@/components/wall";
 import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
+import { shown, Thread, useClip } from "~/components/clip";
 import { Json } from "~/components/json";
 import { duration, headline, type Stage, stages, state, webhook } from "~/lib/alert-message";
 import { loadPast, type Past, type Snapshot } from "~/lib/feed";
@@ -358,28 +359,30 @@ const App = ({ round }: { round?: boolean }) => (
 );
 
 function SlackSmall({ told }: P) {
+  const steps = told ? [told.steps[0], ...told.steps.slice(1, -1).slice(-2), told.steps.at(-1)!] : [];
+  const step = useClip([400, 1700, 3000, 4300].slice(0, steps.length), !!told);
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border border-black/40 bg-[#1a1d21] text-[13px] leading-[1.45] text-[#d1d2d3]" style={{ fontFamily: 'Lato, "Helvetica Neue", Arial, sans-serif' }}>
       <p className="flex items-center gap-1 border-b border-white/10 px-3.5 py-2.5 text-[15px] font-bold text-white">
         <HashIcon className="size-3.5" strokeWidth={2.25} /> vendors
       </p>
-      <ul className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
+      <Thread className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
         {told ? (
-          [told.steps[0], ...told.steps.slice(1, -1).slice(-2), told.steps.at(-1)!].map((step, k, all) => (
-            <li key={step.at} className={cn("flex gap-2.5", k > 0 && k < all.length - 1 && "max-lg:hidden")}>
+          steps.map((s, k, all) => (
+            <li key={s.at} data-on={step > k} className={cn("flex gap-2.5", shown(step > k, ""), k > 0 && k < all.length - 1 && "max-lg:hidden")}>
               <App />
               <div className="min-w-0 flex-1 wrap-anywhere">
                 <p>
-                  <b className="text-white">statuswire</b> <span className="text-xs text-[#ababad]">{time(step.at)}</span>
+                  <b className="text-white">statuswire</b> <span className="text-xs text-[#ababad]">{time(s.at)}</span>
                 </p>
-                <p>{headline(told.source.name, step)}</p>
+                <p>{headline(told.source.name, s)}</p>
                 <div className="mt-1 flex gap-2.5">
-                  <span className="w-1 shrink-0 rounded-full" style={{ background: state(step.phase).color }} />
+                  <span className="w-1 shrink-0 rounded-full" style={{ background: state(s.phase).color }} />
                   <div className="min-w-0">
                     <A href={told.event.link} className={cn(S_LINK, "line-clamp-2 font-bold lg:line-clamp-1")}>
                       {told.event.title}
                     </A>
-                    <p className="line-clamp-2">{step.text}</p>
+                    <p className="line-clamp-2">{s.text}</p>
                   </div>
                 </div>
               </div>
@@ -388,30 +391,35 @@ function SlackSmall({ told }: P) {
         ) : (
           <Waiting />
         )}
-      </ul>
+      </Thread>
     </div>
   );
 }
 
+// The first message is edited at each stage, as the real one is, and then the short one comes.
 function DiscordSmall({ told }: P) {
   const end = told?.steps.at(-1);
+  const n = end?.timeline.length ?? 1;
+  const each = Math.min(1000, 4000 / n);
+  const step = useClip([...Array.from({ length: n }, (_, k) => 700 + k * each), 700 + n * each], !!told);
+  const now = end?.timeline[Math.max(0, Math.min(step, n) - 1)];
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border border-black/40 bg-[#313338] text-[13px] leading-[1.4] text-[#dbdee1]" style={{ fontFamily: '"gg sans", "Noto Sans", "Helvetica Neue", Arial, sans-serif' }}>
       <p className="flex items-center gap-1.5 border-b border-black/30 px-3.5 py-2.5 text-[15px] font-semibold text-[#f2f3f5]">
         <HashIcon className="size-4 text-[#80848e]" strokeWidth={2} /> vendors
       </p>
-      <ul className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
-        {told && end ? (
+      <Thread className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
+        {told && end && now ? (
           <>
-            <li className="flex gap-2.5">
+            <li data-on={step > 0} className={cn("flex gap-2.5", shown(step > 0, ""))}>
               <App round />
               <div className="min-w-0 flex-1 wrap-anywhere">
                 <p>
-                  <span className="font-medium text-[#f2f3f5]">statuswire</span> <span className="text-xs text-[#949ba4]">{time(told.steps[0].at)} (edited)</span>
+                  <span className="font-medium text-[#f2f3f5]">statuswire</span> <span className="text-xs text-[#949ba4]">{time(told.steps[0].at)} <span className={cn(step < 2 && "opacity-0")}>(edited)</span></span>
                 </p>
-                <div className="mt-1 rounded-[4px] border-l-4 bg-[#2b2d31] px-3 py-2.5" style={{ borderColor: state(end.phase).color }}>
+                <div className="mt-1 rounded-[4px] border-l-4 bg-[#2b2d31] px-3 py-2.5" style={{ borderColor: state(now.word).color }}>
                   <p className="font-semibold text-[#f2f3f5]">
-                    {told.source.name} · {state(end.phase).word}
+                    {told.source.name} · {now.word}
                   </p>
                   <A href={told.event.link} className={cn(D_LINK, "mt-1 line-clamp-2 font-semibold")}>
                     {told.event.title}
@@ -419,8 +427,8 @@ function DiscordSmall({ told }: P) {
                   <p className="mt-1.5">
                     {end.timeline.map((t, k) => (
                       <Fragment key={t.at}>
-                        {k > 0 && " → "}
-                        <span className="whitespace-nowrap">
+                        {k > 0 && <span className={cn(step <= k && "opacity-0")}> → </span>}
+                        <span className={cn("whitespace-nowrap", step <= k && "opacity-0")}>
                           {t.word} {time(t.at)}
                         </span>
                       </Fragment>
@@ -429,7 +437,7 @@ function DiscordSmall({ told }: P) {
                 </div>
               </div>
             </li>
-            <li className="flex gap-2.5">
+            <li data-on={step > n} className={cn("flex gap-2.5", shown(step > n, ""))}>
               <App round />
               <div className="min-w-0 flex-1 wrap-anywhere">
                 <p>
@@ -444,7 +452,7 @@ function DiscordSmall({ told }: P) {
         ) : (
           <Waiting />
         )}
-      </ul>
+      </Thread>
     </div>
   );
 }
