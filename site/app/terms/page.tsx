@@ -7,7 +7,7 @@ export default function Terms() {
   return (
     <DocPage title="Terms of service" lede="These terms cover the hosted statuswire services. If you use them, you agree to these terms." updated="26 December 2026">
       <Section title="The services">
-        <p>statuswire is run by Aneesh. The hosted services are this site, the wall at app.statuswire.foo, the feed service at feeds.statuswire.foo, and the statuswire plugin and connector for AI assistants. They are free.</p>
+        <p>statuswire is run by Aneesh Melkot. The hosted services are this site, the wall at app.statuswire.foo, the feed service at feeds.statuswire.foo, and the statuswire plugin and connector for AI assistants. They are free.</p>
       </Section>
       <Section title="What the information means">
         <p>statuswire repeats what other companies say on their own status pages. It does not test their services. Their pages can be late, wrong or incomplete, and we can fail to read them. Do not use statuswire as your only source for a decision where a mistake could cause harm or serious loss.</p>

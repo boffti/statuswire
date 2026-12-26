@@ -9,7 +9,7 @@ export default function Privacy() {
     <DocPage title="Privacy" lede="statuswire works without an account. It has no ads and sells no data." updated="26 December 2026">
       <Section title="What this covers">
         <p>
-          statuswire is run by Aneesh. This policy covers the services they host: this site, the wall at app.statuswire.foo, the feed service at feeds.statuswire.foo, and the statuswire plugin and connector for AI assistants. A copy that somebody else runs is their
+          statuswire is run by Aneesh Melkot. This policy covers the services they host: this site, the wall at app.statuswire.foo, the feed service at feeds.statuswire.foo, and the statuswire plugin and connector for AI assistants. A copy that somebody else runs is their
           responsibility.
         </p>
       </Section>
