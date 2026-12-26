@@ -14,7 +14,7 @@ export function TopBar({ edge }: { edge: string }) {
   const [away, setAway] = useState(false);
   useEffect(() => {
     const el = document.getElementById("hero-actions");
-    if (!el) return; // ponytail: the hero is always on this page
+    if (!el) return; // The privacy, terms and support pages have no hero
     const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting && e.boundingClientRect.top < 0));
     io.observe(el);
     return () => io.disconnect();
@@ -33,9 +33,9 @@ export function TopBar({ edge }: { edge: string }) {
       </Link>
       <nav className="ml-auto flex gap-6 text-sm text-secondary-foreground max-md:hidden">
         {[
-          ["#run", "Run your own"],
-          ["#feed", "The feed"],
-          ["#trust", "Trust"],
+          ["/#run", "Run your own"],
+          ["/#feed", "The feed"],
+          ["/#trust", "Trust"],
           [GH, "GitHub"],
         ].map(([href, label]) => (
           <a key={href} href={href} className="transition-colors duration-150 hover:text-foreground">
