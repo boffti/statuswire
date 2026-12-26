@@ -56,7 +56,8 @@ async function pageOf(origin) {
   return { origin, html: r.ok ? r.text : "" };
 }
 
-const isFeed = (t) => /^\s*(<\?xml[^>]*>\s*)?(<\?xml-stylesheet[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<(rss|feed|rdf:RDF)[\s>]/i.test(t);
+// A comment ends at its first "-->", so there is one way to read a run of them and a page that is not a feed fails fast.
+const isFeed = (t) => /^\s*(<\?xml[^>]*>\s*)?(<\?xml-stylesheet[^>]*>\s*)?(<!--(?:(?!-->)[\s\S])*-->\s*)*<(rss|feed|rdf:RDF)[\s>]/i.test(t);
 const feedTitle = (t) => (/<title[^>]*>(?:<!\[CDATA\[)?([^<\]]*)/i.exec(t)?.[1] ?? "").trim();
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 const read = (r) => ({ url: r.url, title: feedTitle(r.text), relay: r.cors !== "*", items: (r.text.match(/<(item|entry)[\s>]/g) ?? []).length });

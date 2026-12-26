@@ -4,7 +4,7 @@
 
 Please do not open a public issue for a security problem.
 
-Use GitHub's private vulnerability reporting for this repo:
+Use GitHub's private vulnerability reporting for this repo. The form is at <https://github.com/boffti/statuswire/security/advisories/new>. To find it by hand:
 
 1. Open the repo's **Security** tab. On current GitHub it may be named "Security and quality".
 2. Choose **Report a vulnerability**.

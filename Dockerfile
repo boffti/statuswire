@@ -1,6 +1,6 @@
 # statuswire dashboard, the wall. Build: docker build -t statuswire .    Run: docs/self-host.md
 # Settings are read when it starts, so one image fits every install: FEEDS_URL, WALL_URL, RELAY_CLIENT_IP_HEADER.
-FROM node:24.23.0-alpine3.23 AS build
+FROM node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35 AS build
 WORKDIR /app
 # pnpm version comes from package.json "packageManager".
 RUN corepack enable
@@ -18,7 +18,7 @@ RUN pnpm build \
  && rm -rf .next/standalone/node_modules/.pnpm/sharp@* .next/standalone/node_modules/.pnpm/@img* \
  && node --experimental-strip-types --no-warnings scripts/licences.ts > licences.txt
 
-FROM node:24.23.0-alpine3.23
+FROM node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \

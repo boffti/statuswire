@@ -1,7 +1,7 @@
 # The wall with accounts (MODE owner or accounts), served by server/node.ts with a SQLite file in /data.
 # Build from the repo root: docker build -f server/Dockerfile -t statuswire-accounts .
 # Run: see docs/self-host-accounts.md. For Open mode use the Dockerfile at the root.
-FROM node:24.23.0-alpine3.23 AS build
+FROM node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35 AS build
 WORKDIR /app
 # better-sqlite3's npm package holds a prebuilt binary for Linux on x64 and arm64 (musl included), and that is what
 # runs; on other processors it is compiled here, hence the compilers. Either way pnpm runs node-gyp for it, which
@@ -23,7 +23,7 @@ ARG WALL_URL=http://localhost:3000
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN MODE=$MODE SIGNUP=$SIGNUP pnpm build:static && CI=1 pnpm prune --prod
 
-FROM node:24.23.0-alpine3.23
+FROM node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35
 # The server runs in the mode and sign-up the pages were built for.
 ARG MODE=accounts
 ARG SIGNUP=closed

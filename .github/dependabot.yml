@@ -1,4 +1,5 @@
-# One pull request a week with every new version: npm packages ("npm" covers pnpm too) and the actions pinned in .github/workflows.
+# One pull request a week with every new version: npm packages ("npm" covers pnpm too), the actions pinned in .github/workflows
+# and the base images pinned in the two Dockerfiles.
 # Security fixes don't wait for it: Dependabot opens those as soon as a fix is out.
 # Format: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 version: 2
@@ -11,6 +12,14 @@ updates:
     directory: "/"
     patterns: ["*"]
     multi-ecosystem-group: "weekly-updates"
+  - package-ecosystem: "docker"
+    directories: ["/", "/server"]
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly-updates"
+    # The image's Node follows .nvmrc, so a new major comes with that, by hand.
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/"
     patterns: ["*"]
