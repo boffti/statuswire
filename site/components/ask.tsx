@@ -7,7 +7,7 @@
 import { CircleCheckIcon, CircleXIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
 import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
-import { HUB, Marked, SYSTEM } from "~/components/placements";
+import { HUB, Marked, SYSTEM, WIDE } from "~/components/placements";
 import type { Snapshot } from "~/lib/feed";
 
 const ids = (sources: Source[]) => sources.map((s) => s.id).join(" ");
@@ -74,7 +74,7 @@ export function TerminalSmall({ sources, now }: Asked) {
   // One entry in a tile. The full size has the rest.
   const more = a.list.length - 1;
   return (
-    <Screen className="h-full px-3.5 py-3 text-[11.5px] leading-[1.6]">
+    <Screen className={cn("h-full px-3.5 py-3 text-[11.5px] leading-[1.6]", WIDE.beside)}>
       <Prompt>{checkCommand(sources)}</Prompt>
       <Answer head={a.head} list={a.list.slice(0, 1)} rest={[more > 0 && `${more} more ${more === 1 ? "entry" : "entries"} in the full answer`, a.quiet.length && `Nothing reported: ${a.quiet.join(", ")}`].filter(Boolean).join(". ")} />
     </Screen>
@@ -130,11 +130,11 @@ const USES = /(boffti\/statuswire-action@v1)/;
 
 export function ActionSmall() {
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-lg border">
-      <pre className="shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border lg:contents">
+      <pre className={cn("shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-muted-foreground", WIDE.under)}>
         <Marked code={STEP} mark={USES} />
       </pre>
-      <div className={cn("flex flex-1 flex-col px-4 py-3.5 text-[13px] leading-snug", HUB)} style={{ fontFamily: SYSTEM }}>
+      <div className={cn("flex flex-1 flex-col px-4 py-3.5 text-[13px] leading-snug", HUB, WIDE.beside)} style={{ fontFamily: SYSTEM }}>
         <p className="flex items-center gap-2 font-semibold">
           <CircleXIcon className="size-4 shrink-0 text-[#d1242f] dark:text-[#f85149]" strokeWidth={2} /> test failed
         </p>
@@ -221,17 +221,17 @@ function Asking({ sources, now, small }: Asked & { small?: boolean }) {
     <>
       <Said>Our checkout fails. We use {and.format(sources.map((s) => s.name))}. Is it us, or them?</Said>
       <Used>statuswire: Current problems</Used>
-      <div className={cn("wrap-anywhere", small ? "space-y-2 text-[14px] leading-[1.45]" : "space-y-3 text-base leading-normal")} style={SERIF}>
-        {/* In a tile, the first service and its first incident. The full size has the rest. */}
+      <div className={cn("wrap-anywhere", small ? "space-y-2 text-[14px] leading-[1.45] lg:text-[15px]" : "space-y-3 text-base leading-normal")} style={SERIF}>
+        {/* On a phone's tile, the first service and its first incident. The bento's large card has up to three. */}
         {(small ? bad.slice(0, 1) : bad).map(({ name, titles }) => (
           <div key={name}>
             <p>
               <b>{name}</b> reports {titles.length === 1 ? "an open incident" : `${titles.length} open incidents`}
-              {small && titles.length > 1 ? ", such as:" : ":"}
+              {small && titles.length > 3 ? ", such as:" : small && titles.length > 1 ? <><span className="lg:hidden">, such as</span>:</> : ":"}
             </p>
             <ul className="list-disc pl-5">
-              {(small ? titles.slice(0, 1) : titles).map((t, k) => (
-                <li key={k}>
+              {(small ? titles.slice(0, 3) : titles).map((t, k) => (
+                <li key={k} className={cn(small && k > 0 && "max-lg:hidden")}>
                   <span className={cn(small && "line-clamp-2")}>{t}</span>
                 </li>
               ))}
@@ -253,7 +253,7 @@ function Asking({ sources, now, small }: Asked & { small?: boolean }) {
 
 export function ClaudeSmall(p: Asked) {
   return (
-    <div className={cn("flex h-full flex-col justify-center gap-3 rounded-lg border border-black/20 px-3.5 py-4 text-[13px] leading-snug", CLAUDE)} style={{ fontFamily: SYSTEM }}>
+    <div className={cn("flex h-full flex-col justify-center gap-3 rounded-lg border border-black/20 px-3.5 py-4 text-[13px] leading-snug lg:px-6 lg:text-sm", CLAUDE)} style={{ fontFamily: SYSTEM }}>
       <Asking {...p} small />
     </div>
   );

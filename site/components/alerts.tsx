@@ -348,7 +348,8 @@ export function AlertFull({ to, ...p }: P & { to: keyof typeof FULL }) {
   );
 }
 
-// ---------- small enough for a tile: the same incident, its first and last message ----------
+// ---------- small enough for a tile: the same incident, its first and last message. In the bento, where Slack's card is
+// tall, also the latest ones between ----------
 
 const App = ({ round }: { round?: boolean }) => (
   <span className={cn("grid size-7 shrink-0 place-items-center bg-white", round ? "rounded-full" : "rounded-[6px]")}>
@@ -364,8 +365,8 @@ function SlackSmall({ told }: P) {
       </p>
       <ul className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
         {told ? (
-          [told.steps[0], told.steps.at(-1)!].map((step) => (
-            <li key={step.at} className="flex gap-2.5">
+          [told.steps[0], ...told.steps.slice(1, -1).slice(-2), told.steps.at(-1)!].map((step, k, all) => (
+            <li key={step.at} className={cn("flex gap-2.5", k > 0 && k < all.length - 1 && "max-lg:hidden")}>
               <App />
               <div className="min-w-0 flex-1 wrap-anywhere">
                 <p>
@@ -375,7 +376,7 @@ function SlackSmall({ told }: P) {
                 <div className="mt-1 flex gap-2.5">
                   <span className="w-1 shrink-0 rounded-full" style={{ background: state(step.phase).color }} />
                   <div className="min-w-0">
-                    <A href={told.event.link} className={cn(S_LINK, "line-clamp-2 font-bold")}>
+                    <A href={told.event.link} className={cn(S_LINK, "line-clamp-2 font-bold lg:line-clamp-1")}>
                       {told.event.title}
                     </A>
                     <p className="line-clamp-2">{step.text}</p>

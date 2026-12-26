@@ -22,7 +22,7 @@ type Place = {
   words: React.ReactNode;
   small: React.ReactNode;
   full: React.ReactNode;
-  className?: string; // in the bento
+  wide?: boolean; // two columns by one row in the bento: the words and what you paste beside what it turns into (WIDE in placements.tsx)
   copy?: string;
   link?: [href: string, label: string];
   brand?: string; // the app's own colour, for the whole tile, with white on it
@@ -48,7 +48,6 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       ),
       small: <Tv {...p("tv")} />,
       full: <Tv {...p("tv")} />,
-      className: "lg:col-span-2",
     },
     {
       id: "phone",
@@ -65,35 +64,19 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       full: <Chat {...p("chat")} />,
     },
     {
+      id: "readme",
+      title: "In a README",
+      words: "Open a service and select Copy badge. The line you paste shows as a live badge.",
+      small: <ReadmeSmall {...p("readme")} />,
+      full: <Readme {...p("readme")} />,
+    },
+    {
       id: "alerts",
       title: "In Slack",
       words: "Pick the services you depend on. When one opens, updates or resolves an incident, your channel gets a new message in the vendor\u2019s own words.",
       ...alert("slack"),
       brand: "border-[#4a154b] bg-[#4a154b] dark:border-[#6b3a6c]",
       logo: logos.slack,
-    },
-    {
-      id: "discord",
-      title: "In Discord",
-      words: "One message, edited as the incident changes, and a short one when it ends. No account needed, and a test message goes first, so you know it works.",
-      ...alert("discord"),
-      brand: "border-[#5865f2] bg-[#5865f2]",
-      logo: logos.discord,
-    },
-    {
-      id: "webhook",
-      title: "Any other webhook",
-      words: "The same incident as signed JSON, for your own code. Stop any time, from a link in the message.",
-      ...alert("webhook"),
-    },
-    {
-      id: "terminal",
-      title: "In your terminal",
-      words: "Is it your build, or is it GitHub? One command asks. It needs Node.js 22 or newer, and no key or sign-up.",
-      small: <TerminalSmall {...asked} />,
-      full: <Terminal {...asked} />,
-      copy: checkCommand(sets.cli),
-      link: ["https://www.npmjs.com/package/statuswire", "On npm"],
     },
     {
       id: "claude",
@@ -106,8 +89,33 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       logo: logos.claude,
     },
     {
+      id: "discord",
+      title: "In Discord",
+      words: "One message, edited as the incident changes, and a short one when it ends. No account needed, and a test message goes first, so you know it works.",
+      ...alert("discord"),
+      brand: "border-[#5865f2] bg-[#5865f2]",
+      logo: logos.discord,
+    },
+    {
+      id: "terminal",
+      title: "In your terminal",
+      wide: true,
+      words: "Is it your build, or is it GitHub? One command asks. It needs Node.js 22 or newer, and no key or sign-up.",
+      small: <TerminalSmall {...asked} />,
+      full: <Terminal {...asked} />,
+      copy: checkCommand(sets.cli),
+      link: ["https://www.npmjs.com/package/statuswire", "On npm"],
+    },
+    {
+      id: "webhook",
+      title: "Any other webhook",
+      words: "The same incident as signed JSON, for your own code. Stop any time, from a link in the message.",
+      ...alert("webhook"),
+    },
+    {
       id: "ci",
       title: "In GitHub Actions",
+      wide: true,
       words: "One step warns you when a service your build needs has an incident, and checks again if the build fails. It fails your build only if you ask.",
       small: <ActionSmall />,
       full: <Action />,
@@ -115,15 +123,9 @@ function places(sets: Sets, now: Snapshot, rest: Omit<Props, "sources">, told: T
       link: ["https://github.com/boffti/statuswire-action", "On GitHub"],
     },
     {
-      id: "readme",
-      title: "In a README",
-      words: "Open a service and select Copy badge. The line you paste shows as a live badge.",
-      small: <ReadmeSmall {...p("readme")} />,
-      full: <Readme {...p("readme")} />,
-    },
-    {
       id: "wiki",
       title: "In a wiki page",
+      wide: true,
       words: "Copy embed code in the menu. Some tools want just the address in it.",
       small: <WikiSmall {...p("doc")} />,
       full: <Wiki {...p("doc")} />,
@@ -151,17 +153,26 @@ const Out = ({ link: [href, label], white }: { link: [string, string]; white?: b
   </a>
 );
 
+// The bento from 1024 pixels up: three columns, then four. Each place takes the room its drawing wants: the Slack channel is
+// tall, the conversation is large, a command and its answer are wide, a badge is small. The order of the list in places()
+// is the order on a phone and for a keyboard, so keep the two alike.
+const AREAS = [
+  "lg:[grid-template-areas:'tv_tv_phone'_'tv_tv_phone'_'alerts_claude_claude'_'alerts_claude_claude'_'alerts_terminal_terminal'_'discord_ci_ci'_'discord_chat_webhook'_'wiki_wiki_readme']",
+  "xl:[grid-template-areas:'tv_tv_phone_chat'_'tv_tv_phone_readme'_'alerts_claude_claude_discord'_'alerts_claude_claude_discord'_'alerts_terminal_terminal_webhook'_'ci_ci_wiki_wiki']",
+];
+
 function Bento({ list }: { list: Place[] }) {
   return (
     <ul
       className={cn(
-        "grid gap-4 lg:grid-cols-3 xl:grid-cols-4",
+        "grid gap-4 lg:auto-rows-[minmax(236px,auto)] lg:grid-cols-3 xl:grid-cols-4",
+        AREAS,
         "max-lg:-mx-5 max-lg:snap-x max-lg:snap-mandatory max-lg:scroll-px-5 max-lg:auto-cols-[86%] max-lg:grid-flow-col max-lg:overflow-x-auto max-lg:px-5 max-lg:pb-3 sm:max-lg:auto-cols-[46%]",
       )}
     >
       {list.map((it) => (
-        <li key={it.id} id={it.id === "alerts" ? "alerts" : undefined} className={cn("flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border", it.brand ? cn(it.brand, "text-white") : "bg-card", it.className)}>
-          <div className="px-5 pt-4 text-[15px]">
+        <li key={it.id} id={it.id === "alerts" ? "alerts" : undefined} style={{ "--area": it.id } as React.CSSProperties} className={cn("lg:[grid-area:var(--area)] flex scroll-mt-20 min-w-0 snap-start flex-col overflow-hidden rounded-xl border", it.brand ? cn(it.brand, "text-white") : "bg-card", it.wide && "lg:grid lg:grid-cols-[42%_minmax(0,1fr)] lg:grid-rows-[auto_1fr]")}>
+          <div className={cn("px-5 pt-4 text-[15px]", it.wide && "lg:pr-2")}>
             <div className="flex items-center gap-1">
               <h3 className="mr-auto flex items-center gap-2 font-medium">
                 {it.logo && <Logo source={it.logo} small />}
@@ -187,7 +198,7 @@ function Bento({ list }: { list: Place[] }) {
               {it.words} {it.link && <Out link={it.link} white={!!it.brand} />}
             </p>
           </div>
-          <div className={cn("mt-4 min-h-[300px] flex-1 px-4", it.id === "phone" ? "h-[300px]" : "pb-4", it.id === "tv" && "flex min-h-0 flex-col justify-center")}>{it.small}</div>
+          <div className={cn("mt-4 min-h-[300px] min-w-0 flex-1 px-4 lg:min-h-28", it.id === "phone" ? "h-[300px]" : "pb-4", it.id === "tv" && "flex min-h-0 flex-col justify-center", it.wide && "lg:contents")}>{it.small}</div>
         </li>
       ))}
     </ul>
