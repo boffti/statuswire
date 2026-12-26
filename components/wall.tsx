@@ -769,7 +769,7 @@ export function Tile({ source, result, tick, box, index, movable, onOpen }: { so
           ) : (
             <span className="size-2 rounded-full bg-muted-foreground/40" />
           )}
-          <span className="truncate text-[clamp(15px,6.5cqw,34px)] font-medium leading-tight tracking-tight">{source.name}</span>
+          <span className="truncate text-[clamp(15px,min(6.5cqw,27cqh),34px)] font-medium leading-tight tracking-tight">{source.name}</span>
           {result.error ? (
             <span className="ml-auto shrink-0 font-mono text-[clamp(10px,2.8cqw,13px)] text-muted-foreground">No feed</span>
           ) : (
@@ -942,24 +942,30 @@ export function IncidentCard({ source, result, tick, onOpen, named }: { source: 
         <div className="flex items-center gap-[clamp(8px,1.5cqw,12px)]">
           <Signal state="incident" live className="size-[clamp(9px,1.6cqw,14px)]" />
           <span className="truncate text-[clamp(18px,4.2cqw,34px)] font-medium leading-tight tracking-tight">{source.name}</span>
-          {named && (
-            <span className="ml-auto shrink-0">
-              <NamedBy named={named} />
+          {/* The count is always here, because a short card has no room to list the others. */}
+          {(named || openNow.length > 1) && (
+            <span className="ml-auto flex shrink-0 items-center gap-3">
+              {openNow.length > 1 && <span className="text-[clamp(11px,2.8cqw,13px)] text-foreground">{openNow.length} open</span>}
+              {named && <NamedBy named={named} />}
             </span>
           )}
         </div>
 
         {/* One column in a narrow card; in a wide one the words sit left and the numbers right. */}
         <div className="flex flex-col gap-[clamp(8px,3cqh,16px)] lg:min-h-0 lg:flex-1 @4xl:flex-row @4xl:gap-12">
-          <div className="flex flex-col gap-[clamp(6px,2.5cqh,12px)] lg:min-h-0 lg:flex-1">
-            <p className="tile-title line-clamp-2 text-[clamp(15px,2.9cqw,22px)] leading-snug font-medium">{item.title}</p>
+          {/* Never shorter than its title: in a short card the list of parts gives up its rows first. */}
+          <div className="flex flex-col gap-[clamp(6px,2.5cqh,12px)] lg:flex-1">
+            <p className="tile-title line-clamp-2 shrink-0 text-[clamp(15px,2.9cqw,22px)] leading-snug font-medium">{item.title}</p>
             {/* The vendor's latest words. Takes whatever room is left and ends on a whole line. */}
-            <div className="tile-update flex flex-col overflow-hidden max-lg:max-h-40 lg:min-h-0 lg:flex-1">
+            <div className="tile-update flex flex-col overflow-hidden max-lg:max-h-40 lg:min-h-0 lg:flex-[1_1_0px]">
               <FitLines className="max-w-[75ch] text-[clamp(13px,2cqw,15px)] leading-relaxed text-secondary-foreground">{item.update}</FitLines>
+              {openNow.length > 1 && <span className="shrink-[9999] basis-3" />}
               {openNow.length > 1 && (
-                <ul className="mt-3 shrink-0 space-y-1 text-[13px]">
+                // Whole rows only: a row that does not fit wraps into a second column, which is out of sight. The empty
+                // `before` lets the first row wrap too.
+                <ul className="flex min-h-0 flex-col flex-wrap gap-y-1 overflow-hidden text-[13px] before:h-0 before:w-full before:content-['']">
                   {openNow.slice(1).map((o) => (
-                    <li key={itemKey(o)} className="flex min-w-0 items-baseline gap-2">
+                    <li key={itemKey(o)} className="flex w-full min-w-0 items-baseline gap-2">
                       <span className="shrink-0 text-sig-down">Also open</span>
                       <span className="truncate">{o.title}</span>
                       <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{dur(tick - o.start.getTime())}</span>
@@ -970,9 +976,10 @@ export function IncidentCard({ source, result, tick, onOpen, named }: { source: 
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-col justify-end gap-[clamp(8px,3cqh,16px)] @4xl:w-[36%]">
+          <div className="flex flex-col justify-end gap-[clamp(8px,3cqh,16px)] max-lg:shrink-0 lg:min-h-0 @4xl:w-[36%] @4xl:shrink-0">
             {bad.length > 0 && (
-              <ul className="tile-since flex max-h-10 flex-wrap gap-x-4 overflow-hidden text-xs leading-5">
+              // Rows are 20px. When the card squeezes this list, the clip hides what is left of a row that no longer fits.
+              <ul className="tile-since flex max-h-10 min-h-0 flex-wrap gap-x-4 overflow-hidden text-xs leading-5 [clip-path:inset(0_0_mod(100%+0.5px,20px)_0)]">
                 {bad.map((p, i) => (
                   <li key={i} className="flex items-center gap-1.5">
                     <span className={cn("size-1.5 rounded-full", PART[p.status])} />
@@ -1023,7 +1030,7 @@ export function Stages({ item }: { item: Item }) {
   const reached = STAGES.map((_, k) => (k === 0 ? item.start : item.steps.find((s) => stageOf(s.phase) === k)?.at));
   const exact = item.steps.length > 0;
   return (
-    <ol className="tile-update grid grid-cols-4 gap-1">
+    <ol className="tile-update grid shrink-0 grid-cols-4 gap-1">
       {STAGES.map((name, k) => (
         <li key={name} className="min-w-0">
           <span className={cn("block h-[clamp(3px,1cqh,5px)] rounded-full", k < stage ? (done ? "bg-sig-ok/50" : "bg-sig-down/50") : k === stage ? (done ? "bg-sig-ok" : "bg-sig-down") : "bg-tick")} />
