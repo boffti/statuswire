@@ -15,20 +15,22 @@ export default function Page() {
       <TopBar edge={EDGE} />
 
       <main>
-        <Live />
-
-        <section id="trust" className={cn(EDGE, "scroll-mt-4 border-t py-24")}>
-          <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-            <div>
-              <h2 className="max-w-[16ch] text-[clamp(32px,4.4vw,64px)] leading-[1.02] font-medium tracking-[-0.04em] text-balance">What it reads, stores and sends</h2>
-              <p className={LEDE}>No hidden traffic.</p>
-            </div>
-            <Button variant="outline" render={<a href={`${GH}/blob/main/TRUST.md`} />}>
-              Read the trust page
-            </Button>
-          </div>
-          <NetworkPanel />
-        </section>
+        <Live
+          trust={
+            <section id="trust" className={cn(EDGE, "scroll-mt-4 border-t py-24")}>
+              <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+                <div>
+                  <h2 className="max-w-[16ch] text-[clamp(32px,4.4vw,64px)] leading-[1.02] font-medium tracking-[-0.04em] text-balance">What it reads, stores and sends</h2>
+                  <p className={LEDE}>No hidden traffic.</p>
+                </div>
+                <Button variant="outline" render={<a href={`${GH}/blob/main/TRUST.md`} />}>
+                  Read the trust page
+                </Button>
+              </div>
+              <NetworkPanel />
+            </section>
+          }
+        />
       </main>
 
       <footer className={cn(EDGE, "flex flex-wrap items-center gap-x-7 gap-y-3 border-t pt-7 pb-10 text-sm text-muted-foreground")}>

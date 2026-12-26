@@ -33,9 +33,9 @@ export function TopBar({ edge }: { edge: string }) {
       </Link>
       <nav className="ml-auto flex gap-6 text-sm text-secondary-foreground max-md:hidden">
         {[
+          ["/#trust", "Trust"],
           ["/#run", "Run your own"],
           ["/#feed", "The feed"],
-          ["/#trust", "Trust"],
           [GH, "GitHub"],
         ].map(([href, label]) => (
           <a key={href} href={href} className="transition-colors duration-150 hover:text-foreground">
