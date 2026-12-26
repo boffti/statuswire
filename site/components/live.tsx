@@ -3,7 +3,7 @@
 // Everything on the page that reads the live feed: the wall in the hero, the same wall where a team would see it, every
 // service as a logo. One component, so clicking a logo puts that service on the wall above.
 // Vendor text is only ever rendered as text: it comes from other people's status pages.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DAY_MS, type Result } from "@/components/wall";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -64,7 +64,8 @@ function pick(d: { sources: Source[]; now: Snapshot }, { n, pool }: { n: number;
   return [...(lead ? [lead] : []), ...has.filter((id) => id !== lead)].slice(0, n).map((id) => d.sources.find((s) => s.id === id)!);
 }
 
-export function Live() {
+// `trust` comes from app/page.tsx, which keeps it out of the client code. It sits here because the price and the commands follow it.
+export function Live({ trust }: { trust: ReactNode }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof snapshot>> | null>(null);
   const [failed, setFailed] = useState(false);
   const [ids, setIds] = useState<string[]>([]);
@@ -222,7 +223,10 @@ export function Live() {
 
       <Where logos={{ slack: byId.get("slack"), discord: byId.get("discord"), claude: byId.get("anthropic") }} edge={EDGE} sets={sets} now={now} alerts={ALERTS.map((id) => byId.get(id)).filter((s): s is Source => !!s)} results={{ ...seeded, ...results }} tick={tick} checked={now ? Date.parse(now.at) : 0} />
 
-      <VendorMap now={data?.now} failed={failed} edge={EDGE} />
+      <section className={cn(EDGE, "border-t py-24")} aria-labelledby="catalogue">
+        <Catalogue sources={groups.flatMap(([, list]) => list)} now={now} onWall={ids} onPick={ask} />
+        {failed && !data && <p className="mt-6 text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>}
+      </section>
 
       <section className={cn(EDGE, "border-t py-24")} aria-labelledby="activity-title">
         <h2 id="activity-title" className="max-w-[20ch] text-[clamp(30px,4vw,56px)] leading-[1.08] font-medium tracking-[-0.035em] text-balance">
@@ -239,10 +243,9 @@ export function Live() {
         </div>
       </section>
 
-      <section className={cn(EDGE, "border-t py-24")} aria-labelledby="catalogue">
-        <Catalogue sources={groups.flatMap(([, list]) => list)} now={now} onWall={ids} onPick={ask} />
-        {failed && !data && <p className="mt-6 text-muted-foreground">The feed could not be read just now. Try again in a minute.</p>}
-      </section>
+      <VendorMap now={data?.now} failed={failed} edge={EDGE} />
+
+      {trust}
 
       <section className={cn(EDGE, "border-t py-32")} aria-labelledby="price">
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
