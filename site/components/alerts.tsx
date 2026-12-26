@@ -100,7 +100,7 @@ function SlackMessage({ told: { source, event }, step }: { told: Told; step: Sta
             </dl>
             <p className="text-[13px] text-[#ababad]">
               {step.timeline.map((t, k) => (
-                <Fragment key={t.at}>
+                <Fragment key={k}>
                   {k > 0 && " → "}
                   <span className="whitespace-nowrap">
                     {t.word} {time(t.at)}
@@ -254,7 +254,7 @@ function Discord({ told, tick }: { told?: Told | null; tick: number }) {
                     <Field name="Duration">{duration(end.end! - end.start)}</Field>
                     <Field name="Timeline" wide>
                       {end.timeline.map((t, k) => (
-                        <Fragment key={t.at}>
+                        <Fragment key={k}>
                           {k > 0 && " → "}
                           <span className="whitespace-nowrap">
                             {t.word} {time(t.at)}
@@ -369,7 +369,7 @@ function SlackSmall({ told }: P) {
       <Thread className="flex flex-1 flex-col justify-evenly gap-3 px-3.5 py-3">
         {told ? (
           steps.map((s, k, all) => (
-            <li key={s.at} data-on={step > k} className={cn("flex gap-2.5", shown(step > k, ""), k > 0 && k < all.length - 1 && "max-lg:hidden")}>
+            <li key={k} data-on={step > k} className={cn("flex gap-2.5", shown(step > k, ""), k > 0 && k < all.length - 1 && "max-lg:hidden")}>
               <App />
               <div className="min-w-0 flex-1 wrap-anywhere">
                 <p>
@@ -426,7 +426,7 @@ function DiscordSmall({ told }: P) {
                   </A>
                   <p className="mt-1.5">
                     {end.timeline.map((t, k) => (
-                      <Fragment key={t.at}>
+                      <Fragment key={k}>
                         {k > 0 && <span className={cn(step <= k && "opacity-0")}> → </span>}
                         <span className={cn("whitespace-nowrap", step <= k && "opacity-0")}>
                           {t.word} {time(t.at)}
