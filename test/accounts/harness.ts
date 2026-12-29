@@ -108,8 +108,10 @@ export async function start(runtime: Runtime, name: string, port: number, vars: 
       return join(d, f);
     };
   }
-  child.stdout?.pipe(out);
-  child.stderr?.pipe(out);
+  // Two pipes share one file, so neither may end it: the first to finish would, and the other would write after the end.
+  child.stdout?.pipe(out, { end: false });
+  child.stderr?.pipe(out, { end: false });
+  child.once("close", () => out.end());
   await waitFor(base, child);
   let handle: Database.Database | undefined;
   return {
