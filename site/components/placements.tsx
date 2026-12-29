@@ -21,6 +21,7 @@ import { encodeWall, shareLinks } from "@/lib/wall-link";
 import { currentState } from "@/lib/parse";
 import { cn } from "@/lib/utils";
 import og from "@/public/og.png";
+import { shown, useClip } from "~/components/clip";
 import { WallWindow } from "~/components/wall-window";
 
 const APP = "https://app.statuswire.foo";
@@ -111,10 +112,12 @@ const INSTALL = ["pnpm install", "pnpm dev"];
 const badgeOf = (s: Source) => `[![${s.name} status](${FEED}/v1/badge/${s.id}.svg)](${s.page || s.url})`;
 
 // The feed's own badges, in the page's theme.
-const Badges = ({ sources }: { sources: Source[] }) => (
+// `small`: two of them in the bento's small card, all of them on a phone.
+const Badges = ({ sources, small }: { sources: Source[]; small?: boolean }) => (
   <p className="flex flex-wrap gap-x-1.5 gap-y-2">
     {LIVE &&
-      sources.map((s) => {
+      sources.map((s, k) => {
+        const hide = small && k > 1 && "lg:hidden";
         const src = `${LIVE}/v1/badge/${encodeURIComponent(s.id)}.svg?theme=`;
         const badge = (
           <picture>
@@ -123,11 +126,11 @@ const Badges = ({ sources }: { sources: Source[] }) => (
           </picture>
         );
         return /^https:/.test(s.page) ? (
-          <a key={s.id} href={s.page} target="_blank" rel="noopener" className={cn("rounded-full", FOCUS)}>
+          <a key={s.id} href={s.page} target="_blank" rel="noopener" className={cn("rounded-full", FOCUS, hide)}>
             {badge}
           </a>
         ) : (
-          <span key={s.id}>{badge}</span>
+          <span key={s.id} className={cn(hide)}>{badge}</span>
         );
       })}
   </p>
@@ -320,8 +323,14 @@ export function Chat({ sources }: Props) {
 
 // ---------- the same three, small enough for a tile: what you paste, over what it turns into ----------
 
-const Pasted = ({ code, mark }: { code: string; mark: RegExp }) => (
-  <pre className="shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+// In a wide card of the bento (where.tsx) the drawing's box is gone and its two parts sit in the card's own grid.
+export const WIDE = {
+  under: "lg:mt-3 lg:mr-2 lg:mb-4 lg:ml-4 lg:self-end lg:rounded-lg lg:border",
+  beside: "lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:my-4 lg:mr-4 lg:ml-2 lg:h-auto lg:rounded-lg lg:border",
+};
+
+const Pasted = ({ code, mark, className }: { code: string; mark: RegExp; className?: string }) => (
+  <pre className={cn("shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-muted-foreground", className)}>
     <Marked code={code} mark={mark} />
   </pre>
 );
@@ -330,10 +339,10 @@ export function ReadmeSmall({ sources }: Props) {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border">
       <Pasted code={badgeOf(sources[0])} mark={/(https:[^)]+)/} />
-      <div className={cn("flex-1 px-4 py-4", HUB)} style={{ fontFamily: SYSTEM }}>
-        <p className="border-b border-(--line) pb-1.5 text-lg leading-tight font-semibold">Service status</p>
-        <div className="mt-3">
-          <Badges sources={sources} />
+      <div className={cn("flex flex-1 flex-col justify-center px-4 py-4 max-lg:justify-start lg:px-3.5 lg:py-3", HUB)} style={{ fontFamily: SYSTEM }}>
+        <p className="border-b border-(--line) pb-1.5 text-lg leading-tight font-semibold lg:hidden">Service status</p>
+        <div className="max-lg:mt-3">
+          <Badges sources={sources} small />
         </div>
       </div>
     </div>
@@ -343,9 +352,9 @@ export function ReadmeSmall({ sources }: Props) {
 export function WikiSmall(p: Props) {
   const { ref, w, hot, shown, code } = useEmbed(p);
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-lg border">
-      <Pasted code={code} mark={/(https:[^"]+)/} />
-      <div ref={ref} className="flex min-h-[190px] flex-1 flex-col lg:min-h-[300px] bg-background">
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border lg:contents">
+      <Pasted code={code} mark={/(https:[^"]+)/} className={WIDE.under} />
+      <div ref={ref} className={cn("flex min-h-[190px] min-w-0 flex-1 flex-col overflow-hidden bg-background", WIDE.beside)}>
         {p.tick > 0 && w > 0 && <PhoneWall sources={shown} results={p.results} hot={hot} tick={p.tick} onOpen={visit} fit />}
       </div>
     </div>
@@ -354,16 +363,30 @@ export function WikiSmall(p: Props) {
 
 export function ChatSmall({ sources }: Props) {
   const link = shareLinks(codeOf(sources), APP, "/").view;
+  // 1: someone types. 2: their question. 3: the answer, with the link.
+  const step = useClip([500, 2000, 3600]);
   return (
-    <div className="flex h-full flex-col items-end justify-center gap-1 overflow-hidden rounded-lg border bg-white px-3 py-4 text-sm leading-[1.35] text-black dark:bg-[#1c1c1e] dark:text-white" style={{ fontFamily: SYSTEM }}>
-      <p className="mb-2 max-w-[90%] self-start rounded-[16px] bg-[#e9e9eb] px-3 py-1.5 dark:bg-[#3a3a3c]">Deploys are stuck. Is one of our vendors down?</p>
-      <p className="max-w-[90%] rounded-[16px] bg-[#007aff] px-3 py-1.5 text-white dark:bg-[#0a84ff]">
+    <div className="flex h-full flex-col items-end justify-center gap-1 overflow-hidden rounded-lg border bg-white px-3 py-4 text-sm lg:py-3 leading-[1.35] text-black dark:bg-[#1c1c1e] dark:text-white" style={{ fontFamily: SYSTEM }}>
+      <div className="relative mb-2 max-w-[90%] self-start lg:mb-1">
+        <p className={cn("origin-bottom-left rounded-[16px] bg-[#e9e9eb] px-3 py-1.5 dark:bg-[#3a3a3c]", shown(step > 1, "scale-90"))}>Deploys are stuck. Is one of our vendors down?</p>
+        {step === 1 && (
+          <span aria-hidden className="absolute bottom-0 left-0 flex gap-1 rounded-full bg-[#e9e9eb] px-3 py-2.5 dark:bg-[#3a3a3c]">
+            {[0, 1, 2].map((k) => (
+              <span key={k} className="size-1.5 animate-pulse rounded-full bg-[#85858a]" style={{ animationDelay: `${k * 200}ms`, animationDuration: "1s" }} />
+            ))}
+          </span>
+        )}
+      </div>
+      <p className={cn("max-w-[90%] origin-bottom-right rounded-[16px] bg-[#007aff] px-3 py-1.5 text-white dark:bg-[#0a84ff]", shown(step > 2, "translate-y-2 scale-95"))}>
         They are all on here:{" "}
         <a href={link} target="_blank" rel="noopener" className={cn("rounded-[2px] wrap-anywhere underline underline-offset-2", FOCUS)}>
           {link}
         </a>
       </p>
-      <Preview link={link} />
+      {/* No room for it in the bento's small card. The full size has it. */}
+      <div className={cn("flex w-full justify-end lg:hidden", shown(step > 2, "translate-y-2"))}>
+        <Preview link={link} />
+      </div>
     </div>
   );
 }

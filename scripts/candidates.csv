@@ -562,3 +562,178 @@ turbopuffer,turbopuffer.com,Data
 Twingate,twingate.com,Security
 YugabyteDB,yugabyte.com,Data,status.yugabyte.cloud
 Zilliz,zilliz.com,Data
+Cursor,cursor.com,AI
+Exa,exa.ai,AI
+Augment Code,augmentcode.com,AI
+Tabnine,tabnine.com,AI
+Character.AI,character.ai,AI
+Writer,writer.com,AI
+DeepInfra,deepinfra.com,AI
+Cerebrium,cerebrium.ai,AI
+Beam,beam.cloud,AI
+Roboflow,roboflow.com,AI
+Clarifai,clarifai.com,AI
+Dust,dust.tt,AI
+Lindy,lindy.ai,AI
+LlamaIndex,llamaindex.ai,AI
+Photoroom,photoroom.com,AI
+Relevance AI,relevanceai.com,AI
+Vellum,vellum.ai,AI
+Greptile,greptile.com,AI
+Codacy,codacy.com,Dev tools
+Code Climate,codeclimate.com,Dev tools
+DeepSource,deepsource.com,Dev tools
+Buddy,buddy.works,Dev tools
+CloudBees,cloudbees.com,Dev tools
+Sonatype,sonatype.com,Dev tools
+Gradle,gradle.com,Dev tools
+Val Town,val.town,Dev tools
+Tuist,tuist.dev,Dev tools
+Porter,porter.run,Dev tools
+mabl,mabl.com,Dev tools
+Katalon,katalon.com,Dev tools
+TestRail,testrail.com,Dev tools
+Rainforest QA,rainforestqa.com,Dev tools
+Ghost Inspector,ghostinspector.com,Dev tools
+DevCycle,devcycle.com,Dev tools
+GrowthBook,growthbook.io,Dev tools
+Unleash,getunleash.io,Dev tools
+Merge,merge.dev,Dev tools
+Prismatic,prismatic.io,Dev tools
+Tyk,tyk.io,Dev tools
+Gravitee,gravitee.io,Dev tools
+Stellate,stellate.co,Dev tools
+Instabug,instabug.com,Dev tools
+Embrace,embrace.io,Dev tools
+Backendless,backendless.com,Dev tools
+OutSystems,outsystems.com,Dev tools
+Mendix,mendix.com,Dev tools
+Transifex,transifex.com,Dev tools
+Browserless,browserless.io,Dev tools
+Zenhub,zenhub.com,Dev tools
+Plane,plane.so,Dev tools
+CloudConvert,cloudconvert.com,Dev tools
+Kontent.ai,kontent.ai,Dev tools
+ButterCMS,buttercms.com,Dev tools
+Agility CMS,agilitycms.com,Dev tools
+Cosmic,cosmicjs.com,Dev tools
+Umbraco,umbraco.com,Dev tools,status.umbraco.io
+LogicMonitor,logicmonitor.com,Monitoring
+Sematext,sematext.com,Monitoring
+Squadcast,squadcast.com,Monitoring
+Catchpoint,catchpoint.com,Monitoring
+Uptime.com,uptime.com,Monitoring
+Mezmo,mezmo.com,Monitoring
+SigNoz,signoz.io,Monitoring
+BigPanda,bigpanda.io,Monitoring
+Oh Dear,ohdear.app,Monitoring
+Scout APM,scoutapm.com,Monitoring
+Moesif,moesif.com,Monitoring
+SailPoint,sailpoint.com,Security
+Akeyless,akeyless.io,Security
+Malwarebytes,malwarebytes.com,Security
+Huntress,huntress.io,Security
+Arctic Wolf,arcticwolf.com,Security
+Orca Security,orcasecurity.io,Security
+Cato Networks,catonetworks.com,Security
+Detectify,detectify.com,Security
+Intruder,intruder.io,Security
+StackHawk,stackhawk.com,Security
+FOSSA,fossa.com,Security
+Mend.io,mend.io,Security
+Ory,ory.sh,Security
+Mimecast,mimecast.com,Security
+Netskope,netskope.com,Security
+SentinelOne,sentinelone.com,Security
+Materialize,materialize.com,Data
+Hevo Data,hevodata.com,Data
+Census,getcensus.com,Data
+Monte Carlo,getmontecarlo.com,Data
+Collibra,collibra.com,Data
+Keboola,keboola.com,Data
+Cube,cube.dev,Data
+ThoughtSpot,thoughtspot.com,Data
+ScyllaDB,scylladb.com,Data
+IPinfo,ipinfo.io,Data
+MaxMind,maxmind.com,Data
+Druva,druva.com,Cloud
+Rubrik,rubrik.com,Cloud
+Acronis,acronis.com,Cloud
+Nutanix,nutanix.com,Cloud
+Citrix,cloud.com,Cloud
+Juniper Mist,mist.com,Cloud
+CacheFly,cachefly.com,Cloud
+Tigris,tigris.dev,Cloud
+phoenixNAP,phoenixnap.com,Cloud
+IONOS Cloud,ionos.cloud,Cloud
+Crusoe,crusoecloud.com,Cloud
+Porkbun,porkbun.com,Hosting
+Fortrabbit,fortrabbit.com,Hosting
+Scalingo,scalingo.com,Hosting
+Liquid Web,liquidweb.com,Hosting
+Flywheel,getflywheel.com,Hosting
+RunCloud,runcloud.io,Hosting
+Ploi,ploi.io,Hosting
+SpinupWP,spinupwp.com,Hosting
+ConnectWise,connectwise.com,Support
+Datto,datto.com,Support
+IT Glue,itglue.com,Support
+Syncro,syncromsp.com,Support
+TOPdesk,topdesk.com,Support
+Gladly,gladly.com,Support
+Dixa,dixa.io,Support
+Re:amaze,reamaze.com,Support
+UserVoice,uservoice.com,Support
+Addigy,addigy.com,Security
+Automox,automox.com,Security
+Snipe-IT,snipeitapp.com,Productivity
+Lansweeper,lansweeper.com,Productivity
+Five9,five9.com,Communication
+8x8,8x8.com,Communication
+OpenPhone,openphone.com,Communication
+JustCall,justcall.io,Communication
+Whereby,whereby.com,Communication
+Rocket.Chat,rocket.chat,Communication
+Sendbird,sendbird.com,Communication
+Novu,novu.co,Communication
+Missive,missiveapp.com,Communication
+SMTP2GO,smtp2go.com,Email
+SocketLabs,socketlabs.com,Email
+Elastic Email,elasticemail.com,Email
+MailerSend,mailersend.com,Email
+Mailtrap,mailtrap.io,Email
+EmailOctopus,emailoctopus.com,Email
+Slite,slite.com,Productivity
+Nuclino,nuclino.com,Productivity
+Mentimeter,mentimeter.com,Productivity
+Slido,slido.com,Productivity
+Pitch,pitch.com,Productivity
+Formstack,formstack.com,Productivity
+Paperform,paperform.co,Productivity
+Knack,knack.com,Productivity
+Parabola,parabola.io,Productivity
+Zeroheight,zeroheight.com,Design
+Marvel,marvelapp.com,Design
+Personio,personio.de,HR
+Culture Amp,cultureamp.com,HR
+15Five,15five.com,HR
+Tipalti,tipalti.com,Payments
+Spreedly,spreedly.com,Payments
+Primer,primer.io,Payments
+Finix,finix.com,Payments
+Increase,increase.com,Payments
+Column,column.com,Payments
+Alpaca,alpaca.markets,Payments
+Fireblocks,fireblocks.com,Payments
+ShipEngine,shipengine.com,Commerce
+AfterShip,aftership.com,Commerce
+ShipBob,shipbob.com,Commerce
+Ecwid,ecwid.com,Commerce
+mParticle,mparticle.com,Analytics
+Tealium,tealium.com,Analytics
+Snowplow,snowplow.io,Analytics
+VWO,vwo.com,Analytics
+AB Tasty,abtasty.com,Analytics
+Mouseflow,mouseflow.com,Analytics
+Quizlet,quizlet.com,Productivity
+Panopto,panopto.com,Media

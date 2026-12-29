@@ -1,11 +1,14 @@
-// The statuswire command and the GitHub Action, for "Put it where your team already looks" (where.tsx).
+// The statuswire command, the GitHub Action and the Claude plugin, for "Put it where your team already looks" (where.tsx).
 // The answer under `check` is worked out from the page's own snapshot, in the words of statuswire-feeds/cli/statuswire.js.
 // The two answers about a failed build are the examples in the READMEs, word for word, and say so: a page has no build to ask about.
+// Claude's answer is worked out from the same snapshot, by the rules of the plugin's own skill (matangilabs/statuswire-plugin,
+// plugin/skills/is-it-us-or-them): say what a service reports, never that it works, and that an incident is not proof.
 // Vendor text is rendered as text only.
-import { CircleCheckIcon, CircleXIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleCheckIcon, CircleXIcon, LoaderCircleIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
 import type { Source } from "@/lib/feeds";
 import { cn } from "@/lib/utils";
-import { HUB, Marked, SYSTEM } from "~/components/placements";
+import { shown, useClip, Written } from "~/components/clip";
+import { HUB, Marked, SYSTEM, WIDE } from "~/components/placements";
 import type { Snapshot } from "~/lib/feed";
 
 const ids = (sources: Source[]) => sources.map((s) => s.id).join(" ");
@@ -34,19 +37,20 @@ function check(sources: Source[], now: Snapshot) {
   return { list, quiet, head: `Open incidents: ${bad ? `${bad} of ${services(sources.length)}` : "none reported"}.${unread ? ` ${services(unread)} could not be read.` : ""}` };
 }
 
-const Prompt = ({ children }: { children: string }) => (
+const Prompt = ({ children }: { children: React.ReactNode }) => (
   <p className="text-white">
     <span className="text-neutral-500 select-none">$ </span>
     {children}
   </p>
 );
 
-function Answer({ head, list, rest }: { head: string; list: Entry[]; rest?: string }) {
+function Answer({ head, list, rest, step = 9 }: { head: string; list: Entry[]; rest?: string; step?: number }) {
+  const line = (k: number) => cn(step < k && "opacity-0"); // a terminal has no fades
   return (
     <div className="mt-3 space-y-3">
-      <p className="font-semibold text-white">{head}</p>
+      <p className={cn("font-semibold text-white", line(1))}>{head}</p>
       {list.map((e, k) => (
-        <div key={k}>
+        <div key={k} className={line(2)}>
           <p>
             <span className={INK[e.label]}>{e.label}</span> {e.name}: {e.title}
           </p>
@@ -57,7 +61,7 @@ function Answer({ head, list, rest }: { head: string; list: Entry[]; rest?: stri
           ))}
         </div>
       ))}
-      {rest && <p>{rest}</p>}
+      {rest && <p className={line(3)}>{rest}</p>}
     </div>
   );
 }
@@ -66,15 +70,23 @@ const Screen = ({ className, children }: { className?: string; children: React.R
   <div className={cn("overflow-hidden rounded-lg border border-black/40 bg-[#111113] font-mono text-neutral-300 wrap-anywhere dark:border-white/12", className)}>{children}</div>
 );
 
+const KEY = 34; // milliseconds a letter
 type Asked = { sources: Source[]; now: Snapshot };
 export function TerminalSmall({ sources, now }: Asked) {
   const a = check(sources, now);
   // One entry in a tile. The full size has the rest.
   const more = a.list.length - 1;
+  const command = checkCommand(sources);
+  const typed = 700 + command.length * KEY;
+  const step = useClip([400, typed + 700, typed + 950, typed + 1200, typed + 1500]);
   return (
-    <Screen className="h-full px-3.5 py-3 text-[11.5px] leading-[1.6]">
-      <Prompt>{checkCommand(sources)}</Prompt>
-      <Answer head={a.head} list={a.list.slice(0, 1)} rest={[more > 0 && `${more} more ${more === 1 ? "entry" : "entries"} in the full answer`, a.quiet.length && `Nothing reported: ${a.quiet.join(", ")}`].filter(Boolean).join(". ")} />
+    <Screen className={cn("h-full px-3.5 py-3 text-[11.5px] leading-[1.6]", WIDE.beside)}>
+      <Prompt>
+        <Written on={step > 0} by="letter" ms={KEY}>
+          {command}
+        </Written>
+      </Prompt>
+      <Answer step={step - 1} head={a.head} list={a.list.slice(0, 1)} rest={[more > 0 && `${more} more ${more === 1 ? "entry" : "entries"} in the full answer`, a.quiet.length && `Nothing reported: ${a.quiet.join(", ")}`].filter(Boolean).join(". ")} />
     </Screen>
   );
 }
@@ -126,24 +138,46 @@ const STOP = `steps:
   - run: ./deploy.sh`;
 const USES = /(boffti\/statuswire-action@v1)/;
 
+// The job's steps finish one after the other, the tests fail, and the step at the end says what was open meanwhile.
+const Tick = ({ state }: { state: "waiting" | "running" | "ok" | "failed" }) =>
+  state === "running" ? (
+    <LoaderCircleIcon className="size-4 shrink-0 animate-spin text-[#9a6700] motion-reduce:animate-none dark:text-[#d29922]" strokeWidth={2} />
+  ) : state === "failed" ? (
+    <CircleXIcon className="size-4 shrink-0 text-[#d1242f] dark:text-[#f85149]" strokeWidth={2} />
+  ) : state === "ok" ? (
+    <CircleCheckIcon className="size-4 shrink-0 text-(--quiet)" strokeWidth={2} />
+  ) : (
+    <span className="m-0.5 size-3 shrink-0 rounded-full border-[1.5px] border-(--quiet) opacity-60" />
+  );
+const JOB_STEPS = ["statuswire-action@v1", "checkout@v7", "npm ci && npm test"];
+
 export function ActionSmall() {
+  // 1: the job starts. 2, 3: a step is done. 4: the tests fail. 5: the note.
+  const step = useClip([300, 1300, 2000, 4000, 4700]);
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-lg border">
-      <pre className="shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border lg:contents">
+      <pre className={cn("shrink-0 border-b bg-card px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-muted-foreground", WIDE.under)}>
         <Marked code={STEP} mark={USES} />
       </pre>
-      <div className={cn("flex flex-1 flex-col px-4 py-3.5 text-[13px] leading-snug", HUB)} style={{ fontFamily: SYSTEM }}>
+      <div className={cn("flex flex-1 flex-col px-4 py-3.5 text-[13px] leading-snug", HUB, WIDE.beside)} style={{ fontFamily: SYSTEM }}>
         <p className="flex items-center gap-2 font-semibold">
-          <CircleXIcon className="size-4 shrink-0 text-[#d1242f] dark:text-[#f85149]" strokeWidth={2} /> test failed
+          <Tick state={step > 3 ? "failed" : step ? "running" : "waiting"} /> {step > 3 ? "test failed" : step ? "test in progress" : "test queued"}
         </p>
-        <div className="mt-2.5 rounded-md border border-(--line) px-3 py-2.5">
+        <ul className="mt-2 space-y-1 pl-1">
+          {JOB_STEPS.map((name, k) => (
+            <li key={name} className={cn("flex items-center gap-2", step <= k && "text-(--quiet)")}>
+              <Tick state={step <= k ? "waiting" : step === k + 1 ? "running" : k === 2 ? "failed" : "ok"} /> {name}
+            </li>
+          ))}
+        </ul>
+        <div className={cn("mt-2.5 rounded-md border border-(--line) px-3 py-2", shown(step > 4))}>
           <p className="flex items-center gap-2 font-semibold">
             <TriangleAlertIcon className="size-4 shrink-0 text-[#9a6700] dark:text-[#d29922]" strokeWidth={2} /> statuswire
           </p>
-          <p className="mt-1.5">Stripe: Elevated API errors</p>
+          <p className="mt-1">Stripe: Elevated API errors</p>
           <p className="mt-0.5 text-(--quiet)">Since 13:07 UTC, still open</p>
         </div>
-        <p className="mt-auto pt-3 text-xs text-(--quiet)">An example, with a made-up incident</p>
+        <p className="mt-auto pt-2.5 text-xs text-(--quiet)">An example, with a made-up incident</p>
       </div>
     </div>
   );
@@ -189,6 +223,105 @@ export function Action() {
             />
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- the Claude plugin ----------
+
+// Claude's own colours and serif, kept inside the drawing.
+const CLAUDE = "[--quiet:#6b6a63] [--said:#f0eee6] [--line:#dedcd1] bg-[#faf9f5] text-[#141413] dark:[--quiet:#a6a498] dark:[--said:#141413] dark:[--line:#45443f] dark:bg-[#262624] dark:text-[#faf9f5]";
+const SERIF = { fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", serif' };
+const and = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const INSTALL = "/plugin install statuswire --marketplace matangilabs/statuswire-plugin";
+
+const Said = ({ on, children }: { on: boolean; children: React.ReactNode }) => <p className={cn("max-w-[88%] self-end rounded-[14px] bg-(--said) px-3.5 py-2", shown(on, "translate-y-2"))}>{children}</p>;
+const Used = ({ on, busy, children }: { on: boolean; busy: boolean; children: React.ReactNode }) => (
+  <p className={cn("flex items-center gap-2 self-start rounded-lg border border-(--line) px-2.5 py-1.5 text-xs text-(--quiet)", shown(on))}>
+    {busy ? <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" strokeWidth={1.75} /> : <PlugIcon className="size-3.5 shrink-0" strokeWidth={1.75} />} {children}
+  </p>
+);
+
+function Asking({ sources, now, small }: Asked & { small?: boolean }) {
+  const { list, quiet } = check(sources, now);
+  const named = (label: Entry["label"]) => sources.map((s) => ({ name: s.name, titles: list.filter((e) => e.label === label && e.name === s.name).map((e) => e.title) })).filter((v) => v.titles.length);
+  const bad = named("Incident");
+  const unread = named("Unknown").map((v) => v.name);
+  const calm = sources.map((s) => s.name).filter((n) => !unread.includes(n) && !bad.some((v) => v.name === n));
+  // 1: the question. 2: the tool. 3: its answer is in, and Claude writes.
+  const step = useClip([300, 1300, 2900]);
+  return (
+    <>
+      <Said on={step > 0}>Our checkout fails. We use {and.format(sources.map((s) => s.name))}. Is it us, or them?</Said>
+      <Used on={step > 1} busy={step === 2}>statuswire: Current problems</Used>
+      <div className={cn("wrap-anywhere", small ? "space-y-2 text-[14px] leading-[1.45] lg:text-[15px]" : "space-y-3 text-base leading-normal")} style={SERIF}>
+        <Written on={step > 2} by="word" ms={45}>
+          {/* On a phone's tile, the first service and its first incident. The bento's large card has up to three. */}
+          {(small ? bad.slice(0, 1) : bad).map(({ name, titles }) => (
+            <div key={name}>
+              <p>
+                <b>{name}</b> reports {titles.length === 1 ? "an open incident" : `${titles.length} open incidents`}
+                {small && titles.length > 3 ? ", such as:" : small && titles.length > 1 ? <><span className="lg:hidden">, such as</span>:</> : ":"}
+              </p>
+              <ul className="list-disc pl-5">
+                {(small ? titles.slice(0, 3) : titles).map((t, k) => (
+                  <li key={k} className={cn(small && k > 0 && "max-lg:hidden")}>
+                    <span className={cn(small && "line-clamp-2")}>{t}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {small && bad.length > 1 && <p>{and.format(bad.slice(1).map((v) => v.name))} {bad.length === 2 ? "reports" : "report"} one too.</p>}
+          {bad.length > 0 && calm.length > 0 && <p>{and.format(calm)} {calm.length === 1 ? "reports" : "report"} no open incident.</p>}
+          {unread.length > 0 && <p>I could not read the status {unread.length === 1 ? "page" : "pages"} of {and.format(unread)}.</p>}
+          {bad.length > 0 ? (
+            <p>An incident is a possible cause only if its time and the part it names fit your failure.</p>
+          ) : (
+            <p>{quiet.length === sources.length ? "None of them reports a problem right now" : "I see no open incident"}, so look at your own code, configuration and keys first.</p>
+          )}
+        </Written>
+      </div>
+    </>
+  );
+}
+
+export function ClaudeSmall(p: Asked) {
+  return (
+    <div className={cn("flex h-full flex-col justify-center gap-3 rounded-lg border border-black/20 px-3.5 py-4 text-[13px] leading-snug lg:px-6 lg:text-sm", CLAUDE)} style={{ fontFamily: SYSTEM }}>
+      <Asking {...p} small />
+    </div>
+  );
+}
+
+export function Claude(p: Asked) {
+  return (
+    <div className="grid gap-x-6 gap-y-8 lg:grid-cols-2">
+      <div className="flex min-w-0 flex-col">
+        <Note>Start from a failure. The reports are live, the conversation is drawn.</Note>
+        <div className={cn("flex flex-1 flex-col gap-4 rounded-lg border px-5 py-5 text-[15px] leading-normal", CLAUDE)} style={{ fontFamily: SYSTEM }}>
+          <Asking {...p} />
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-col">
+        <Note>Or start from your code, in Claude Code. An example, with a made-up project.</Note>
+        <Screen className="flex-1 px-5 py-4 text-[13px] leading-[1.65]">
+          <p className="text-white">{INSTALL}</p>
+          <p className="mt-4 text-white">
+            <span className="text-neutral-500 select-none">&gt; </span>Check the services this project depends on before I deploy.
+          </p>
+          <div className="mt-3 space-y-3">
+            <p>I found 4 services, and none of them reports an open incident:</p>
+            <ul>
+              {[["Stripe", "package.json"], ["OpenAI", ".env.example"], ["GitHub", ".github/workflows"], ["Vercel", "vercel.json"]].map(([name, file]) => (
+                <li key={name} className="flex gap-3">
+                  <span className="w-16 shrink-0">{name}</span> <span className="text-neutral-400">{file}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Screen>
       </div>
     </div>
   );

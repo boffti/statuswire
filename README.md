@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://statuswire.foo">Website</a> ·
   <a href="https://app.statuswire.foo"><b>Open the wall</b></a> ·
+  <a href="#use-it-where-you-work">Terminal, CI, Claude</a> ·
   <a href="docs/self-host.md">Self-host</a> ·
   <a href="#docs">Docs</a> ·
   <a href="TRUST.md">Trust</a>
@@ -19,6 +20,14 @@
   <a href="https://app.statuswire.foo/health"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ffeeds.statuswire.foo%2Fv1%2Fhealth.json&query=%24.totals.working&label=read%20right%20now&style=flat-square&labelColor=171717&color=16a34a" alt="Number of status pages being read right now"></a>
   <a href="https://github.com/boffti/statuswire/actions/workflows/ci.yml"><img src="https://github.com/boffti/statuswire/actions/workflows/ci.yml/badge.svg" alt="Checks on the main branch"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-52525b?style=flat-square&labelColor=171717" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/statuswire"><img src="https://img.shields.io/npm/v/statuswire?label=npm&logo=npm&logoColor=white&style=flat-square&labelColor=171717&color=cb3837" alt="The statuswire command on npm"></a>
+  <a href="https://github.com/boffti/statuswire-action"><img src="https://img.shields.io/github/v/release/boffti/statuswire-action?label=GitHub%20Action&logo=githubactions&logoColor=white&style=flat-square&labelColor=171717&color=2088ff" alt="Latest release of the GitHub Action"></a>
+  <a href="https://claude.ai/plugins/id/7eea8ed1-8491-4851-bdeb-684f65c70388%40anthropic-plugin-directory?via=directory"><img src="https://img.shields.io/badge/Claude-plugin-ae5630?logo=claude&logoColor=white&style=flat-square&labelColor=171717" alt="The statuswire plugin in Claude&#39;s directory"></a>
+  <a href="https://github.com/boffti/statuswire-feeds/blob/main/docs/mcp.md"><img src="https://img.shields.io/badge/MCP-server-52525b?logo=modelcontextprotocol&logoColor=white&style=flat-square&labelColor=171717" alt="A remote MCP server for AI assistants"></a>
+  <a href="docs/self-host.md"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ed?logo=docker&logoColor=white&style=flat-square&labelColor=171717" alt="Docker images on ghcr.io"></a>
 </p>
 
 <p align="center">
@@ -39,7 +48,7 @@ Your team depends on services other people run. When something breaks, the first
 <a href="https://app.statuswire.foo/map"><picture><source media="(min-width: 1012px) and (prefers-color-scheme: dark)" srcset="docs/images/map-dark.webp"><source media="(max-width: 1011px) and (prefers-color-scheme: dark)" srcset="docs/images/map-dark.webp" width="100%"><source media="(max-width: 1011px)" srcset="docs/images/map-light.webp" width="100%"><img src="docs/images/map-light.webp" width="49%" alt="Who depends on whom: a map of vendors grouped by sector, with lines from Cloudflare to the vendors that list it as a provider"></picture></a>
 <a href="https://app.statuswire.foo/catalog"><picture><source media="(min-width: 1012px) and (prefers-color-scheme: dark)" srcset="docs/images/catalog-dark.webp"><source media="(max-width: 1011px) and (prefers-color-scheme: dark)" srcset="docs/images/catalog-dark.webp" width="100%"><source media="(max-width: 1011px)" srcset="docs/images/catalog-light.webp" width="100%"><img src="docs/images/catalog-light.webp" width="49%" alt="969 status pages, or paste your own: catalogue cards with a logo, a state and an Add to wall button; Claude is on the wall"></picture></a>
 <a href="docs/embed-anywhere.md"><picture><source media="(min-width: 1012px) and (prefers-color-scheme: dark)" srcset="docs/images/embed-dark.webp"><source media="(max-width: 1011px) and (prefers-color-scheme: dark)" srcset="docs/images/embed-dark.webp" width="100%"><source media="(max-width: 1011px)" srcset="docs/images/embed-light.webp" width="100%"><img src="docs/images/embed-light.webp" width="49%" alt="Badges and embeds: a project README with live status badges for GitHub, Stripe, OpenAI and Supabase; OpenAI shows an incident"></picture></a>
-<a href="https://github.com/boffti/statuswire-feeds/blob/main/docs/mcp.md"><picture><source media="(min-width: 1012px) and (prefers-color-scheme: dark)" srcset="docs/images/assistant-dark.webp"><source media="(max-width: 1011px) and (prefers-color-scheme: dark)" srcset="docs/images/assistant-dark.webp" width="100%"><source media="(max-width: 1011px)" srcset="docs/images/assistant-light.webp" width="100%"><img src="docs/images/assistant-light.webp" width="49%" alt="Ask an AI assistant: the question Is it us, or is OpenAI down, and the answer the statuswire tool gave: state, incident"></picture></a>
+<a href="#from-claude-or-another-ai-assistant"><picture><source media="(min-width: 1012px) and (prefers-color-scheme: dark)" srcset="docs/images/assistant-dark.webp"><source media="(max-width: 1011px) and (prefers-color-scheme: dark)" srcset="docs/images/assistant-dark.webp" width="100%"><source media="(max-width: 1011px)" srcset="docs/images/assistant-light.webp" width="100%"><img src="docs/images/assistant-light.webp" width="49%" alt="Ask an AI assistant: the question Is it us, or is OpenAI down, and the answer the statuswire tool gave: state, incident"></picture></a>
 </p>
 
 - **Only the parts you use.** Tick the parts of a service you depend on, and the wall ignores the rest.
@@ -47,7 +56,66 @@ Your team depends on services other people run. When something breaks, the first
 - **How long it usually takes.** Each service shows its record: the last incident, how often they happen and how long they usually last.
 - **Planned maintenance.** It is on the same timeline as incidents, before it starts.
 - **A wall for each team.** Keep several, and share one read-only with a link. The list is in the link itself, so there is nothing to sign up for.
+- **One log.** [Activity](https://app.statuswire.foo/activity) lists the incidents and maintenance of every service on your wall, for the past 24 hours, 7 days or 30 days.
 - **Any other status page.** Paste its RSS or Atom address and it joins the wall.
+
+## Use it where you work
+
+The wall is one way to ask. These give the same answers, with no account and no key.
+
+| Where | What you get |
+| --- | --- |
+| **Slack, Discord or a webhook** | [A message](docs/alerts.md) when a vendor you pick opens, updates or resolves an incident |
+| **A terminal** | [`npx statuswire`](#from-a-terminal), one command from [npm](https://www.npmjs.com/package/statuswire) |
+| **GitHub Actions** | [One step](#in-github-actions) that warns about incidents, and checks again if the job fails |
+| **Claude** | [A plugin](#from-claude-or-another-ai-assistant) that answers "is it us, or them?" |
+| **Any app that takes an MCP server** | [Four read-only tools](#from-claude-or-another-ai-assistant) at one address |
+| **A README, a wiki or a dashboard** | [A live badge, or the whole wall](docs/embed-anywhere.md) |
+| **Your own code** | [Open data](https://github.com/boffti/statuswire-feeds/blob/main/docs/api.md) as plain JSON files |
+
+### From a terminal
+
+It needs Node.js 22 or newer.
+
+```bash
+npx statuswire check stripe github npm   # what they report right now
+npx statuswire why stripe github npm     # after a failed build: which had an incident since it started
+```
+
+```text
+Open incidents: none reported.
+
+Nothing reported: Stripe, GitHub, npm
+```
+
+It only warns. Add `--stop` to `check` to exit 1 when a listed service has an open incident. [The command](https://github.com/boffti/statuswire-feeds/blob/main/cli/README.md) has every option, and an example for CI.
+
+### In GitHub Actions
+
+```yaml
+steps:
+  - uses: boffti/statuswire-action@v1
+    with:
+      services: stripe github npm
+```
+
+Put it first in the job. It never fails your build unless you ask. [statuswire-action](https://github.com/boffti/statuswire-action) has the recipes, such as stopping before a deploy.
+
+### From Claude or another AI assistant
+
+[Get the plugin](https://claude.ai/plugins/id/7eea8ed1-8491-4851-bdeb-684f65c70388%40anthropic-plugin-directory?via=directory) in Claude's directory. In Claude Code, version 2.1.275 or later:
+
+```text
+/plugin install statuswire --marketplace matangilabs/statuswire-plugin
+```
+
+Then ask "our checkout fails, is it us or Stripe?", or "check the services this project depends on". [statuswire-plugin](https://github.com/matangilabs/statuswire-plugin) shows what it can do.
+
+For any other app that takes a remote MCP server, add this address with no authentication:
+
+```text
+https://feeds.statuswire.foo/mcp
+```
 
 ## Is it for you?
 
@@ -78,7 +146,7 @@ flowchart LR
     V --> B[Your wall]
     F --> B
     F --> A[Alerts]
-    F --> M[Badges, AI]
+    F --> M[Badges, terminal, CI, AI]
 ```
 
 The wall reads most status pages straight from your browser. The feed service, [statuswire-feeds](https://github.com/boffti/statuswire-feeds), reads all of them on a timer and gives the wall its first paint, plus the few pages a browser may not read. If it stops, the wall says so and reads the vendors itself.
@@ -87,7 +155,7 @@ The wall reads most status pages straight from your browser. The feed service, [
 
 - **Reads** public status pages, and nothing in your accounts with those vendors.
 - **Stores** your list in your own browser, or, signed in on a copy with accounts, with your organization on that copy's server. No account is needed, and a wall sets no cookies. If you add an alert, the feed service keeps its webhook address, encrypted, and the services it covers.
-- **Sends** nothing to this project from a copy you host, unless you point it at the hosted feed service. That service can see which vendors your wall asks about.
+- **Sends** nothing to this project from a copy you host, unless you point it at the hosted feed service. That service can see which vendors your wall asks about. The command, the Action and the plugin ask it about the services you name.
 - **Counts** page views on the hosted sites, without cookies. A copy you run counts nothing unless you turn it on.
 
 [TRUST.md](TRUST.md) lists every connection, every stored key and how long it is kept. It is written for the person who has to approve it.
@@ -96,10 +164,18 @@ The wall reads most status pages straight from your browser. The feed service, [
 
 | | |
 | --- | --- |
-| **Use it** | [What the wall shows](docs/wall.md) · [On a TV](docs/wall-on-a-tv.md) · [Inside other tools](docs/embed-anywhere.md) · [Alerts](docs/alerts.md) · [From an AI assistant](https://github.com/boffti/statuswire-feeds/blob/main/docs/mcp.md) |
+| **Use it** | [What the wall shows](docs/wall.md) · [On a TV](docs/wall-on-a-tv.md) · [Inside other tools](docs/embed-anywhere.md) · [Alerts](docs/alerts.md) · [From a terminal](https://github.com/boffti/statuswire-feeds/blob/main/cli/README.md) · [From an AI assistant](https://github.com/boffti/statuswire-feeds/blob/main/docs/mcp.md) |
 | **Host it** | [With its own feed service](docs/self-host.md) · [The wall alone](docs/self-host.md#the-wall-alone) · [Settings](docs/settings.md) · [Accounts](docs/self-host-accounts.md) |
 | **Build on it** | [From source](docs/build.md) · [How it is deployed](docs/deploy.md) · [The open data](https://github.com/boffti/statuswire-feeds/blob/main/docs/api.md) |
 | **Check it** | [Trust](TRUST.md) · [Accounts and threats](docs/accounts-threats.md) · [Security](SECURITY.md) |
+
+## The rest of statuswire
+
+| | |
+| --- | --- |
+| [**statuswire-feeds**](https://github.com/boffti/statuswire-feeds) | The feed service, the open data, the command and the MCP server |
+| [**statuswire-action**](https://github.com/boffti/statuswire-action) | The step for GitHub Actions |
+| [**statuswire-plugin**](https://github.com/matangilabs/statuswire-plugin) | The plugin for Claude |
 
 ## Contributing
 

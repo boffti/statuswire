@@ -68,6 +68,7 @@ const WHERE: Record<keyof typeof outbound, Where> = {
   "statuswire.invalid": "never",
   "evil.example": "never",
   "www.npmjs.com": "never",
+  "claude.ai": "never",
   "status.stripe.com": "never",
 };
 

@@ -19,3 +19,16 @@ html { scroll-padding-top: 4rem; }
 html {
   overflow-x: clip;
 }
+
+/* A letter or a word in the bento's clips (site/components/clip.tsx): hidden until its turn, then there. */
+@keyframes written {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cursor {
+  from,
+  to {
+    background: currentColor;
+  }
+}
