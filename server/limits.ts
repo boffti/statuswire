@@ -47,11 +47,11 @@ export const LIMITS = {
   wallRequests: 1000,
   // The longest wall name, in code points. A longer one is cut (wall-routes.ts).
   wallNameMax: 100,
-  // What one wall can hold: services from the catalogue (969 when this was written), pasted feeds, chosen parts over
+  // What one wall can hold: services from the catalogue (1,062 when this was written), pasted feeds, chosen parts over
   // all its services, the characters in one part, name or category and in one address, and the bytes of all of it as
-  // JSON. The last is the one a real wall would meet: every service there is, in an order of its own, takes 21 KB. It
+  // JSON. The last is the one a real wall would meet: every service there is, in an order of its own, takes about 23 KB. It
   // also bounds the list of walls, which holds them all: 50 of 32 KB.
-  wall: { services: 1000, feeds: 50, parts: 1000, textLength: 500, addressLength: 2048, bytes: 32 * 1024 },
+  wall: { services: 1500, feeds: 50, parts: 1000, textLength: 500, addressLength: 2048, bytes: 32 * 1024 },
   // Invitation emails (sending one again counts) in a day: sent by one person, sent for one organization, and sent to
   // one address by anyone.
   invitationsPerPerson: { max: 20, window: 24 * 60 * 60 },
