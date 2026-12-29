@@ -5,7 +5,7 @@ import { LIMITS } from "../server/limits.ts";
 import type { OrganizationKit } from "../server/organization-routes.ts";
 import { addWallRoutes } from "../server/wall-routes.ts";
 import { type Asked, cannot, copyIn, isAsked, isStarter, merge, prepare, refreshed, same, taken, toOffer, tooMuch, unsent, unsentNames } from "./account-walls.ts";
-import type { Source } from "./feeds.ts";
+import { POPULAR, type Source } from "./feeds.ts";
 import { type Copy, type Saved, type SavedWall, starter, type Wall } from "./walls.ts";
 
 let n = 0;
@@ -26,6 +26,13 @@ assert.deepEqual(prepare(clean), clean, "preparing twice changes nothing");
 assert.ok(same(messy, clean));
 assert.equal(prepare(wall("l", { custom: [feed("https://a.example/", "x".repeat(900))] })).contents.custom[0].name.length, LIMITS.wall.textLength);
 assert.ok(prepare(wall("e", { custom: [feed("https://a.example/", `${"x".repeat(499)}😀`)] })).contents.custom[0].name.isWellFormed(), "no half of an emoji");
+
+// The whole catalogue fits on one saved wall, in an order of its own. If this fails, raise LIMITS.wall.
+{
+  const ids = POPULAR.map((v) => v.id);
+  assert.ok(ids.length <= LIMITS.wall.services, `${ids.length} services in the catalogue, ${LIMITS.wall.services} allowed on a wall`);
+  assert.equal(tooMuch(w({ ids, order: ids.toReversed() })), null);
+}
 
 const feeds = (k: number) => Array.from({ length: k }, (_, i) => feed(`https://f${i}.example/`));
 const parts = (k: number) => Array.from({ length: k }, (_, i) => `p${i}`);
