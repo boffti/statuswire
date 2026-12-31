@@ -459,7 +459,8 @@ import { currentState as stateOf, loadFeed } from "./parse.ts";
   assert.equal(seeded.odd, undefined);
   assert.equal(seeded.blind, undefined); // the reader could not read it: never painted green
   assert.ok(seeded.calm.items[0].upcoming && seeded.calm.items[1].end); // planned work is not "now"; the last incident is closed
-  assert.deepEqual(seeds(snap, t + 6 * 60_000), {}); // the reader has stopped: a stale snapshot paints nothing
+  assert.deepEqual(seeds(snap, t + 11 * 60_000), {}); // the reader has stopped: a stale snapshot paints nothing
+  assert.ok(seeds(snap, t + 9 * 60_000).calm); // a quiet reader writes every 5 minutes: 9 minutes old is still alive
   assert.deepEqual(seeds({ ...snap, v: 2 }, t), {}); // a shape this wall does not know
 
   // The reader's 30 days for a page this browser cannot read: used only while fresh and in step with the snapshot.
@@ -469,12 +470,12 @@ import { currentState as stateOf, loadFeed } from "./parse.ts";
   assert.deepEqual(days?.items.map((i) => [i.title, i.state, i.update, i.steps.length]), [["down", "incident", "Looking", 2], ["old", "ok", "Looking", 2]]); // newest first, with the last thing said
   assert.equal(history({ v: 1, at, state: "incident", incidents: [was] }, seeded.hot, t + 60_000), null); // the snapshot says incident, the file does not: no guess
   assert.equal(history({ v: 1, at, state: "ok", incidents: [was, is] }, seeded.calm, t + 60_000), null);
-  assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t + 6 * 60_000), null); // stale
+  assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t + 11 * 60_000), null); // stale
   assert.ok(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t + 60_000));
   assert.equal(history({ v: 1, at, state: "ok", unread: "The status page answered 429", incidents: [was] }, seeded.calm, t + 60_000), null); // the reader could not read it
   assert.equal(history({ v: 1, at, state: "incident", incidents: [was] }, seeded.calm, t + 60_000), null); // the file's verdict is not the snapshot's
-  assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t - 6 * 60_000), null); // a slow clock does not make an old file fresh
-  assert.deepEqual(seeds(snap, t - 6 * 60_000), {});
+  assert.equal(history({ v: 1, at, state: "ok", incidents: [was] }, seeded.calm, t - 11 * 60_000), null); // a slow clock does not make an old file fresh
+  assert.deepEqual(seeds(snap, t - 11 * 60_000), {});
   console.log("live: all checks passed");
 }
 
@@ -485,8 +486,8 @@ import { freshness } from "./live.ts";
   const m = 60_000;
   const base = { online: true, feed: true, read: t - m, now: t };
   assert.deepEqual(freshness({ ...base, at: t - 40_000 }), { kind: "live", at: t - 40_000 }); // fresh
-  assert.deepEqual(freshness({ ...base, at: t - 7 * m }), { kind: "delayed", at: t - 7 * m }); // stale by 7 minutes
-  assert.deepEqual(freshness({ ...base, at: t + 7 * m }), { kind: "delayed", at: t + 7 * m }); // a clock 7 minutes out is no fresher
+  assert.deepEqual(freshness({ ...base, at: t - 11 * m }), { kind: "delayed", at: t - 11 * m }); // stale by 11 minutes
+  assert.deepEqual(freshness({ ...base, at: t + 11 * m }), { kind: "delayed", at: t + 11 * m }); // a clock 11 minutes out is no fresher
   assert.deepEqual(freshness({ ...base, at: null }), { kind: "unreachable" }); // the feed could not be read
   assert.deepEqual(freshness({ ...base, online: false, at: t - 40_000 }), { kind: "offline", read: t - m }); // offline wins, with the last real read
   assert.deepEqual(freshness({ ...base, online: false, read: undefined, at: null }), { kind: "offline", read: undefined }); // nothing read yet: no time
