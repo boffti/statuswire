@@ -31,7 +31,7 @@ These are fixed in the pages. Set them on the command line or in the environment
 
 The wall paints from a feed service first when it has one, through `FEEDS_URL` or `NEXT_PUBLIC_FEEDS_URL`. Set the second to your own, or to the hosted one at `https://feeds.statuswire.foo`.
 
-The header says "Live" while the feed service is fresh. When it is more than 5 minutes old or cannot be reached, the header says so and the wall reads each vendor's own page instead. When the browser is offline, the wall keeps what it last read and says when that was.
+The header says "Live" while the feed service is fresh. When it is more than 10 minutes old or cannot be reached, the header says so and the wall reads each vendor's own page instead. When the browser is offline, the wall keeps what it last read and says when that was.
 
 The dashboard asks it for five kinds of data:
 

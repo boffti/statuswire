@@ -20,7 +20,10 @@ export const LIVE: string =
       : document.documentElement?.dataset.feeds
         ? location.origin + document.documentElement.dataset.feeds
         : "");
-const FRESH_MS = 5 * 60_000; // the reader writes every minute; older than this and it has stopped, so it is not used
+// The reader writes when something changes, and otherwise every 5 minutes. This must be well over that: a browser or a
+// proxy may keep the file 30 seconds, and the wall reads it every 2 minutes and judges its age in between. Older than
+// this and the reader has stopped, so it is not used.
+const FRESH_MS = 10 * 60_000;
 const fresh = (at: string | number, now: number) => Math.abs(now - new Date(at).getTime()) < FRESH_MS;
 
 type Event = { title: string; link: string; kind: Kind; phase: string; at: string };
