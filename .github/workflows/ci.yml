@@ -86,23 +86,6 @@ jobs:
       - name: Run the checks
         run: pnpm check
 
-      # The catalogue, vendor numbers, adapters and feed parser are kept in both repositories, so a pull request is
-      # compared with statuswire-feeds' main. Merge a change there first. Pull requests only: a difference must not
-      # stop a deploy from main.
-      - name: Check out statuswire-feeds
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: boffti/statuswire-feeds
-          path: statuswire-feeds
-          persist-credentials: false
-
-      - name: Compare with statuswire-feeds
-        if: github.event_name == 'pull_request'
-        run: node --experimental-strip-types --no-warnings scripts/feeds-drift.check.ts
-        env:
-          FEEDS_REPO: statuswire-feeds
-
       - name: Lint the changed files
         if: github.event_name == 'pull_request'
         env:
@@ -149,6 +132,24 @@ jobs:
         run: pnpm test:account-analytics
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+      # The catalogue, vendor numbers, adapters and feed parser are kept in both repositories, so a pull request is
+      # compared with statuswire-feeds' main. Merge a change there first. Pull requests only: a difference must not
+      # stop a deploy from main. Keep these two steps last: the builds type-check every .ts file under this folder,
+      # and would take in the other repository's too.
+      - name: Check out statuswire-feeds
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: boffti/statuswire-feeds
+          path: statuswire-feeds
+          persist-credentials: false
+
+      - name: Compare with statuswire-feeds
+        if: github.event_name == 'pull_request'
+        run: node --experimental-strip-types --no-warnings scripts/feeds-drift.check.ts
+        env:
+          FEEDS_REPO: statuswire-feeds
 
   deploy:
     name: Deploy the hosted wall
